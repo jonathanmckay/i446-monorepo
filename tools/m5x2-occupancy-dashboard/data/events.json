@@ -9628,5 +9628,15 @@
     "unit": "33",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-11-29",
+    "effective": "2026-11-28",
+    "kind": "moveout",
+    "unit_id": "1428",
+    "prop": "c702",
+    "unit": "J206",
+    "tenant": null,
+    "baseline": false
   }
 ]
