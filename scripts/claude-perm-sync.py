@@ -35,7 +35,6 @@ import json
 import os
 import shutil
 import socket
-import subprocess
 import sys
 import tempfile
 import time
@@ -79,31 +78,6 @@ def neon_copy(path=None):
         return {"mtime": None, "error": None}
     except OSError as e:
         return {"mtime": None, "error": "%s: %s" % (type(e).__name__, e.strerror or e)}
-
-
-def onedrive_kick(state_dir, host, run=subprocess.run, sleep=time.sleep):
-    """One-shot OneDrive restart requested from Ix (2026-11-29). Ix cannot
-    ssh to Straylight, so it writes "restart" to .perm-sync/onedrive-kick-<host>.txt;
-    this host's next hourly run quits and relaunches OneDrive, parks the file on
-    "noop" (so it fires once) and appends the outcome to onedrive-kick-<host>.log.
-    Only the user's own app restart; nothing else. Never raises."""
-    trig = state_dir / f"onedrive-kick-{host}.txt"
-    try:
-        if not trig.exists() or trig.read_text().strip().lower() != "restart":
-            return None
-        trig.write_text("noop\n")
-        run(["osascript", "-e", 'quit app "OneDrive"'], capture_output=True, timeout=30)
-        sleep(5)
-        run(["open", "-a", "OneDrive"], capture_output=True, timeout=30)
-        sleep(10)
-        up = run(["pgrep", "-x", "OneDrive"], capture_output=True, text=True, timeout=10)
-        result = "running" if up.returncode == 0 else "NOT running after relaunch"
-    except Exception as e:  # noqa: BLE001
-        result = f"error: {type(e).__name__}: {e}"
-    with open(state_dir / f"onedrive-kick-{host}.log", "a") as fh:
-        fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} restart -> {result}\n")
-    log(f"onedrive kick: {result}")
-    return result
 
 
 def read_json(path, default):
@@ -199,7 +173,6 @@ def sync(host, claude_dir, state_dir, now=None):
     if not tomb_path.exists() or tomb_path.read_text() != tomb_text:
         atomic_write(tomb_path, tomb_text)
 
-    onedrive_kick(state_dir, host)
     state = {
         "host": host,
         "synced_at": int(now if now is not None else time.time()),
