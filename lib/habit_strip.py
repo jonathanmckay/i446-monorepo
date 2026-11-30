@@ -34,6 +34,8 @@ HABIT_STRIP_SKIP = {
     "词汇", "slack github", "问学",
     # Retired 0n column (2026-11-24).
     "qft",
+    # Kid time sums, not a daily need (JM 2026-11-30).
+    "xk20", "xk22",
 }
 # Minimum-commitment habits: a ±N YTD standing (0n!AQ375:AS375), never a
 # daily done/pending chip.

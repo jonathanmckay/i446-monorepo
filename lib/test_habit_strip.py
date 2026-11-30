@@ -11,15 +11,21 @@ sys.path.insert(0, str(HERE))
 import habit_strip as hs  # noqa: E402
 
 ROW = [("睡觉", "449.0"), ("cpap", "0.0"), ("hiit", ""), ("ص", "8.0"), ("teams", "1.0"),
-       ("词汇", ""), ("o314", "-3"), ("xk20", ""), ("n color", "x"), ("odd", "n/a"), ("", "1")]
+       ("词汇", ""), ("o314", "-3"), ("xk26", ""), ("n color", "x"), ("odd", "n/a"), ("", "1")]
 
 
 def test_parse_rules():
     out = hs.parse_habit_row([n for n, _ in ROW], [v for _, v in ROW])
-    assert out["pending"] == ["hiit", "xk20", "odd"]      # blank or unparseable
+    assert out["pending"] == ["hiit", "xk26", "odd"]      # blank or unparseable
     assert out["done"] == [("睡觉", 449.0), ("teams", 1.0)]
     assert out["prayer"] == 8.0
     assert hs.parse_habit_row(["ص", "hiit"], ["", ""])["prayer"] == 0.0
+
+
+def test_kid_time_sums_are_not_daily_habits():
+    # JM 2026-11-30: xk20/xk22 are sums, never a pending daily chip.
+    out = hs.parse_habit_row(["xk20", "xk22", "xk26"], ["", "", ""])
+    assert out["pending"] == ["xk26"]
 
 
 def test_parity_with_the_terminal_loop(monkeypatch):

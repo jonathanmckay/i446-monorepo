@@ -6,7 +6,7 @@ import datetime as dt
 
 from test_mobile import jm  # noqa: F401
 
-HDR = ["睡觉", "cpap", "hiit", "ص", "teams", "词汇", "o314", "xk20"]
+HDR = ["睡觉", "cpap", "hiit", "ص", "teams", "词汇", "o314", "xk26"]
 ROW = ["449.0", "0.0", "", "8.0", "1.0", "", "-3", ""]
 
 
@@ -41,9 +41,9 @@ def test_strip_lists_only_pending_habits_then_ytd_owed_then_prayer(jm, monkeypat
     _stub_excel(jm, monkeypatch)
     jm._HABIT_HEADER_CACHE.clear()
     h = jm._habit_strip(dt.date.today())
-    # hiit/xk20 blank -> pending; 睡觉/teams done -> gone; cpap explicit 0 -> gone;
+    # hiit/xk26 blank -> pending; 睡觉/teams done -> gone; cpap explicit 0 -> gone;
     # 词汇 skip-listed; o314 is a YTD habit (its daily cell never shows).
-    assert _texts(h["line1"]) == ["hiit", "xk20", "o314 -107", "其他人 -3", "ص 8"]
+    assert _texts(h["line1"]) == ["hiit", "xk26", "o314 -107", "其他人 -3", "ص 8"]
     assert "449" not in str(h) and "teams" not in str(h) and "cpap" not in str(h)
     hiit = h["line1"][0]
     assert hiit["bg"] == jm.COLORS["hcb"]       # domain fill, like the terminal
