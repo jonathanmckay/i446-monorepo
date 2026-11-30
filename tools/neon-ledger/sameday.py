@@ -134,7 +134,7 @@ def adopt(target: str, value: str, day: dt.date) -> int:
     if value == "formula":
         # A formula cell: journal the live formula as it stands. Setting a
         # bare number here would replace the formula with a constant.
-        cur = excel.read(sheet, col, date=md)
+        cur = excel.read(sheet, col, date=md, source="excel")   # the typed term lives in Excel only
         value = str((cur or {}).get("formula") or "")
         if not (cur or {}).get("ok") or not value.startswith("="):
             print(f"ERROR: {target} on {md} holds no formula to adopt: {cur}")

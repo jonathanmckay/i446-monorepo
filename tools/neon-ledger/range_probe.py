@@ -110,7 +110,7 @@ def _drift(b: calc.Book, sheet: str, examples: list) -> int:
         if ex["kind"] != "differ":
             continue
         m = bookops.re.match(r"^([A-Z]+)(\d+)$", ex["cell"])
-        r = excel.read(sheet, m.group(1), row=int(m.group(2)))
+        r = excel.read(sheet, m.group(1), row=int(m.group(2)), source="excel")
         if not r.get("ok"):
             continue
         _, mine = bookops.read(b, sheet, m.group(1), int(m.group(2)))
@@ -129,7 +129,7 @@ def run(today: dt.date = None, log: Path = None) -> dict:
     todo = ranges(b0, today)
     first = {}
     for caller, sheet, rng in todo:
-        r = excel.read_range(sheet, rng)
+        r = excel.read_range(sheet, rng, source="excel")
         first[(sheet, rng)] = r.get("rows") if r.get("ok") else None
     if all(v is None for v in first.values()):
         return {"error": "daemon gave no range"}
@@ -139,7 +139,7 @@ def run(today: dt.date = None, log: Path = None) -> dict:
            "cells": 0, "exact": 0, "format": 0, "differ": 0, "drift": 0, "unstable": 0, "failed": 0}
     for caller, sheet, rng in todo:
         row = {"caller": caller, "sheet": sheet, "range": rng}
-        r = excel.read_range(sheet, rng)
+        r = excel.read_range(sheet, rng, source="excel")
         second = r.get("rows") if r.get("ok") else None
         if first[(sheet, rng)] is None or second is None:
             row["state"] = "failed"

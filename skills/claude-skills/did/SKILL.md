@@ -20,15 +20,7 @@ from neon import excel, cols
 excel.append("0分", cols.domain_col("0分", "i9"), date="4/29", value="+10")
 ```
 
-**Fallback / one-shot path:** wrap raw AppleScript in:
-
-```bash
-ssh ix 'osascript <<APPLESCRIPT
-tell application "Microsoft Excel"
-  ...
-end tell
-APPLESCRIPT'
-```
+**No raw AppleScript writes.** Never write a Neon cell with `osascript` / `ssh ix osascript`, even as a one-shot: it bypasses the ledger and fails that day's strict check (2026-11-26, hcbi!Y). The client above already falls back to a journaled ssh write when the daemon is down. If a write still fails, report it and stop. Raw AppleScript is for reads only.
 
 **Column letters:** never hard-code. `~/i446-monorepo/config/neon-cols.json` is the source of truth (regen via `~/i446-monorepo/scripts/regen-neon-cols.py`). Use `cols.col(sheet, header)` or `cols.domain_col(sheet, domain)`.
 

@@ -357,6 +357,54 @@ def test_over_http_with_the_queue_on(q):
         httpd.shutdown()
 
 
+def test_over_http_reads_come_from_the_book_unless_excel_is_asked_for(q, monkeypatch):
+    """NEON_READ_BACKEND=book (1.16.0): /read is answered by the book; a
+    request with source=excel, and one the book cannot answer, reach Excel."""
+    import threading
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    import read_backend
+    baseline(q, "R", "=1")
+
+    class _Served:
+        asked, forced_n = [], 0
+
+        def answer(self, path, req):
+            self.asked.append((path, req.get("col")))
+            return {"ok": True, "row": 9, "col": "R", "value": "42", "formula": "=book"} if req.get("col") == "R" else None
+
+        def forced(self):
+            _Served.forced_n += 1
+
+        def state(self):
+            return {"mode": "book", "today": {}}
+
+    monkeypatch.setattr(q, "read_backend", read_backend, raising=False)
+    monkeypatch.setattr(q, "READ_SERVED", _Served())
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), q.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = "http://127.0.0.1:%d" % httpd.server_address[1]
+
+    def post(path, body):
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())
+
+    try:
+        rd = {"sheet": "0分", "col": "R", "date": "11/19"}
+        assert post("/read", rd)["formula"] == "=book"
+        forced = post("/read", {**rd, "source": "excel"})                     # the audit tools' escape hatch
+        assert forced["ok"] and forced.get("formula") != "=book" and _Served.forced_n == 1
+        assert _Served.asked == [("/read", "R")]                              # a forced read never asks the book
+        assert post("/append", append("R", "+15"))["ok"]                      # writes never touch the book path
+        assert q.xl.cells[("0分", "R")] == "=1+15" and _Served.asked == [("/read", "R")]
+        with urllib.request.urlopen(base + "/health", timeout=10) as r:
+            assert json.loads(r.read())["reads"]["mode"] == "book"
+    finally:
+        httpd.shutdown()
+
+
 # ── stage 2 (2026-11-20): request ids, status lookup, snapshots refused ──────
 
 def test_while_excel_is_known_down_a_new_write_is_queued_without_waiting(q):

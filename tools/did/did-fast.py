@@ -431,6 +431,11 @@ LABEL_TO_0FEN = {
     # xk26 (Rori) joined 2026-11-05 with janus @xk20/22/26 (config.SUBPROJECTS).
     "xk20": "0n:xk20", "xk22": "0n:xk22", "xk26": "0n:xk26",
     "s897": "Y",
+    # 家 (extended family) had no column: "thanksgiving [120] @家 [180] @s897
+    # [120] @xk87" typed into janus fell to needs_agent because the first
+    # pair's code is the item's domain (JM 2026-11-29). Credited to xk (X),
+    # the column the `family` habit and lunch/dinner already use.
+    "家": "X",
 }
 
 HCBI_ROUTE_PREFIX = "hcbi:"

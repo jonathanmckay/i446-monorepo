@@ -351,8 +351,13 @@ def batch_write(sheet: str, writes: list, *, date: str | None = None,
 
 
 def read(sheet: str, col: str, *, date: str | None = None,
-         row: int | None = None) -> dict[str, Any]:
+         row: int | None = None, source: str | None = None) -> dict[str, Any]:
+    """source="excel": ask Excel itself even when the daemon answers reads
+    from the book (NEON_READ_BACKEND=book). Only for tools whose job is to
+    compare Excel with the ledger; everything else leaves it unset."""
     body = {"sheet": sheet, "col": col}
+    if source:
+        body["source"] = source
     if date is not None:
         body["date"] = date
     if row is not None:
@@ -363,11 +368,11 @@ def read(sheet: str, col: str, *, date: str | None = None,
     return _ssh_fallback("read", sheet, col, date, row, None)
 
 
-def read_range(sheet: str, rng: str) -> dict[str, Any]:
+def read_range(sheet: str, rng: str, *, source: str | None = None) -> dict[str, Any]:
     """Values of `rng` ("B297:AA400") as {"ok", "row": first row, "rows":
     [[str, ...], ...]}, one daemon round trip. No osascript fallback: callers
     that need a block of cells degrade on their own when this fails."""
-    out = _curl("/read_range", {"sheet": sheet, "range": rng})
+    out = _curl("/read_range", {"sheet": sheet, "range": rng, **({"source": source} if source else {})})
     return out or {"ok": False, "error": "excel-http unreachable"}
 
 

@@ -132,7 +132,7 @@ def live_check(last, hours=48):
         if (e.get("ts") or "") < cutoff:
             continue
         kw = {"date": anchor} if not anchor.startswith("r") else {"row": int(anchor[1:])}
-        cur = excel.read(sheet, col, **kw)
+        cur = excel.read(sheet, col, source="excel", **kw)   # the LIVE cell, not the book
         if not cur.get("ok"):
             errors.append(f"{sheet}!{col} @{anchor}: live read failed ({cur.get('error')})")
             continue

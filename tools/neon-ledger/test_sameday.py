@@ -47,13 +47,13 @@ def test_adopt_formula_resets_the_live_formula(monkeypatch):
     from neon import excel
     live = "='0n'!AE331*2  + 0+15"
     calls = []
-    monkeypatch.setattr(excel, "read", lambda sheet, col, date=None, row=None: {"ok": True, "formula": live})
+    monkeypatch.setattr(excel, "read", lambda sheet, col, date=None, row=None, source=None: {"ok": True, "formula": live})
     monkeypatch.setattr(excel, "batch_write",
                         lambda sheet, writes, date=None, src=None: calls.append((sheet, writes, date)) or {"ok": True})
     monkeypatch.setattr(sd.subprocess, "run", lambda *a, **k: None)
     assert sd.adopt("hcbi!Y", "formula", sd.dt.date(2026, 11, 26)) == 0
     assert calls == [("hcbi", [{"col": "Y", "value": live, "mode": "set"}], "11/26")]
-    monkeypatch.setattr(excel, "read", lambda sheet, col, date=None, row=None: {"ok": True, "formula": "15"})
+    monkeypatch.setattr(excel, "read", lambda sheet, col, date=None, row=None, source=None: {"ok": True, "formula": "15"})
     assert sd.adopt("hcbi!Y", "formula", sd.dt.date(2026, 11, 26)) == 1 and len(calls) == 1
 
 

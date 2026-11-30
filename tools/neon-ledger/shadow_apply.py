@@ -79,7 +79,7 @@ def read_excel_row(date_iso: str) -> tuple[int | None, dict]:
     row = excel.lookup_row("0分", "%d/%d" % (d.month, d.day))
     if not row:
         return None, {}
-    r = excel.read_range("0分", f"D{row}:Y{row}")
+    r = excel.read_range("0分", f"D{row}:Y{row}", source="excel")   # live Excel is the comparison
     if not r.get("ok") or not r.get("rows"):
         return row, {}
     vals = r["rows"][0]

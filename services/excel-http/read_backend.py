@@ -14,7 +14,11 @@ Two uses, chosen by NEON_READ_BACKEND when the daemon starts:
            Excel holds has already been journaled, so the two are compared at
            the same point in the write order. Never changes a reply, never
            raises.
-  book     (not wired yet) the reply itself comes from answer().
+  book     the reply itself comes from answer() (Served, 2026-11-29). Excel
+           still answers a request that carries {"source": "excel"} (the
+           audit tools, which exist to compare Excel with the book) and any
+           request the book cannot answer (no seed, unknown sheet, date not
+           found, an exception).
 
 A difference is one of:
   drift    /read: the cell's content differs. Something changed Excel without
@@ -45,6 +49,7 @@ from neon import book, bookops, calc, replay
 
 LOG = os.path.expanduser("~/.cache/neon-rules/read-shadow.jsonl")
 COUNTS = os.path.expanduser("~/.cache/neon-rules/read-shadow-counts.json")
+SERVED_COUNTS = os.path.expanduser("~/.cache/neon-rules/read-book-counts.json")
 PATHS = ("/read", "/read_range", "/lookup")
 MAX_RANGE_CELLS = 20000
 NUM_TOL = 1e-9
@@ -235,3 +240,45 @@ class Shadow:
     def state(self) -> dict:
         with self.lock:
             return {"mode": "shadow", "today": dict(self.counts.get(_dt.date.today().isoformat()) or {})}
+
+
+class Served(Shadow):
+    """book mode: the daemon's reads answered from the book. Counts by day:
+    book (answered here), excel (the book could not, Excel answered), forced
+    (the caller asked for Excel with {"source": "excel"}), ms_max."""
+
+    def __init__(self, counts: str = SERVED_COUNTS, load=book.load):
+        super().__init__(log=LOG, counts=counts, load=load)
+
+    def answer(self, path: str, req: dict) -> Optional[dict]:
+        """The reply, or None when Excel has to answer. Never raises."""
+        t0 = time.monotonic()
+        out = None
+        try:
+            b = self.load()
+            if b is not None:
+                out = answer(path, req, b)
+        except Exception:  # noqa: BLE001 — anything the book cannot do, Excel still can
+            out = None
+        ok = isinstance(out, dict) and bool(out.get("ok"))
+        self._count("book" if ok else "excel", int((time.monotonic() - t0) * 1000))
+        return out if ok else None
+
+    def forced(self) -> None:
+        self._count("forced", 0)
+
+    def _count(self, key: str, ms: int) -> None:
+        try:
+            day = _dt.date.today().isoformat()
+            with self.lock:
+                c = self.counts.setdefault(day, {})
+                c[key] = c.get(key, 0) + 1
+                c["ms_max"] = max(c.get("ms_max", 0), ms)
+                if self.flushed is None or time.monotonic() - self.flushed > FLUSH_S:
+                    self._flush()
+        except Exception:  # noqa: BLE001 — counting must never reach the request path
+            pass
+
+    def state(self) -> dict:
+        with self.lock:
+            return {"mode": "book", "today": dict(self.counts.get(_dt.date.today().isoformat()) or {})}

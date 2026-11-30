@@ -98,3 +98,21 @@ def test_unknown_sheet_and_last_digit_noise():
     rng = rb.answer("/read_range", {"sheet": "0分", "range": "P327:Q327"}, b)
     d = rb.compare("/read_range", {"ok": True, "rows": [["14.000000000001", "3.5"]]}, rng)
     assert d["cause"] == "format" and d["cells"] == 1
+
+
+def test_served_answers_from_the_book_and_hands_the_rest_to_excel(tmp_path):
+    """book mode (2026-11-29): a reply when the book has one, None (= Excel
+    answers) for anything else, and it never raises."""
+    sv = rb.Served(counts=str(tmp_path / "c.json"), load=book)
+    r = sv.answer("/read", {"sheet": "0分", "col": "D", "date": "11/25"})
+    assert r == {"ok": True, "row": 327, "col": "D", "value": "17.5", "formula": "=SUM(P327:Y327)"}
+    assert sv.answer("/read", {"sheet": "0分", "col": "D", "date": "1/1"}) is None      # date not in the book
+    assert sv.answer("/read", {"sheet": "nosuch", "col": "D", "row": 1}) is None
+    sv.forced()
+    assert sv.state() == {"mode": "book", "today": {"book": 1, "excel": 2, "forced": 1, "ms_max": sv.state()["today"]["ms_max"]}}
+    assert rb.Served(counts=str(tmp_path / "d.json"), load=lambda: None).answer("/lookup", {}) is None   # no seed
+
+    def boom():
+        raise RuntimeError("seed unreadable")
+    assert rb.Served(counts=str(tmp_path / "e.json"), load=boom).answer("/read", {"sheet": "0分"}) is None
+
