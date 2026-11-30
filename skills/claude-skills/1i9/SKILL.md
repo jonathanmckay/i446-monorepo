@@ -116,7 +116,7 @@ Substitute `ROW_PLACEHOLDER` with Step 1's `row`. Compare the returned
 anchor may have drifted or the sheet was edited; report both values to the
 user rather than writing to the wrong row.
 
-**Suggest answers from 1g (before asking).** First read the review week's block in the monthly narrative doc `~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md` (the month the week's Sunday falls in; the week heading looks like `- **Oct 4 – Oct 10** —`). Its `i9` bullets are JM's own weekly goals, and ✅/❌ marks on them are his verdicts; they outrank the 1g tab. Then also read (read only: `excel.read_range("1g", "D5:G11")` and `excel.read("i9+m5x2", "E", row=<row-1>)`, or AppleScript through `ix-osa.sh`):
+**Suggest answers from 1g (before asking).** First read the review week's block in the monthly narrative doc `~/vault/g245/5e2/YYYY-MM-2g-1g-narrative.md` (the month the week's Sunday falls in; the week heading looks like `- **Oct 4 – Oct 10** —`). Its `i9` bullets are JM's own weekly goals, and ✅/❌ marks on them are his verdicts; they outrank the 1g tab. Then also read (read only: `excel.read_range("1g", "D5:G11")` and `excel.read("i9+m5x2", "E", row=<row-1>)`, or AppleScript through `ix-osa.sh`):
 - the `1g` tab's i9 goals (rows 5–11: col D goal, E 分, F focus bonus, G % done). The 1g tab is overwritten weekly by `/1g`, so it only reflects the review week when you run this before the next `/1g`; if `1g!A1` is a placeholder or the goals are clearly stale, say so instead of using them;
 - the previous week's row in `i9+m5x2`, col E (what you said exceeding/next-week would look like);
 - the review week's `/1s` doc (`~/vault/g245/reviews/YYYY-M.W-1s.md`, "Goals Detail"), if it exists.

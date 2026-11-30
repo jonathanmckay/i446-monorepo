@@ -11,7 +11,7 @@ Compare what you planned (1g goals) vs what you spent time on (Toggl) vs what yo
 Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write a cell with raw AppleScript.
 
 **Where the goals live (since 2026-09):** the week's block in
-`~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md`, the month the review week's
+`~/vault/g245/5e2/YYYY-MM-2g-1g-narrative.md`, the month the review week's
 Sunday falls in (so "Sep 27 – Oct 3" is in the September doc). The Neon `1g`
 sheet is retired: it still holds week 9.4's goals and an "u" placeholder in
 A1. Never read goals or the tldr from it. Ix cron
@@ -192,7 +192,7 @@ goals/target/Δ columns and do a time-vs-points-only comparison.
 python3 ~/i446-monorepo/tools/1g/1g_review.py <week_start YYYY-MM-DD>
 ```
 
-Reads the review week's block from `~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md`
+Reads the review week's block from `~/vault/g245/5e2/YYYY-MM-2g-1g-narrative.md`
 (month of the week's Sunday) and scores each goal. JSON: `goals[]` with
 `domain`, `text`, `kind`, `status` (✅ / ⚠️ / ❌ / ❓) and `note`. `<N>分` goals
 are scored against that domain's 0分 week total, and "N days good media"

@@ -7,7 +7,7 @@ user-invocable: true
 # Review Last Week's Goals (/1g with no args, or /1g YYYY-MM-DD)
 
 Scores each goal in last week's block of the monthly narrative doc
-(`~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md`, the month the Sunday falls in,
+(`~/vault/g245/5e2/YYYY-MM-2g-1g-narrative.md`, the month the Sunday falls in,
 heading like `- **Oct 4 – Oct 10** —`) and writes the verdict as a sub-bullet
 under each goal. The week is **Sunday–Saturday**: no arg = the most recently
 completed week; a date = the week containing it.

@@ -6,7 +6,7 @@
 
 Week = Sunday–Saturday. No date = the most recently completed week; a date
 picks the week containing it. Goals are read from the week's block in
-~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md (the month the Sunday falls in):
+~/vault/g245/5e2/YYYY-MM-2g-1g-narrative.md (the month the Sunday falls in):
 
     - **Oct 4 – Oct 10** —
         - m5x2
@@ -75,7 +75,7 @@ def week_bounds(arg: str | None, today: date | None = None) -> tuple[date, date]
 
 
 def doc_path(sun: date) -> Path:
-    return NARRATIVE_DIR / f"{sun:%Y.%m} 2g+1g-narrative.md"
+    return NARRATIVE_DIR / f"{sun:%Y-%m}-2g-1g-narrative.md"
 
 
 def _heading_re(sun: date, sat: date) -> re.Pattern:

@@ -74,7 +74,7 @@ def link_in_index(path: Path, text: str, today: date) -> str:
     if f"[[{stem}" in text:
         return text
     year = stem[:4]
-    line = f"- [[{stem}|{stem.split(' ')[0]}]]"
+    line = f"- [[{stem}|{stem[:7].replace('-', '.')}]]"
     heading = f"## {year} monthly narratives (2g + weekly 1g)"
     if heading in text:
         text = text.replace(heading + "\n", f"{heading}\n{line}\n", 1)
