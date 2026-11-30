@@ -67,6 +67,12 @@ FLUSH = {"2n", "3n", "4n"}
 # One line a day, the rest of the columns on further pages (JM 2026-11-26, hcbi:
 # "each day can have a row and I'm willing to scroll for it").
 ONE_LINE = {"hcbi"}
+# Fixed lines instead of greedy wrapping (JM 2026-11-29, 0分: "1: 分 / block
+# 2: 分 / category, and then they are both indented past the 分 sum for the
+# day, which will fill both lines with its color"). `span` columns open every
+# line; a column already drawn earlier on the page keeps its fill but not its
+# text, so the Σ reads as one cell two lines tall.
+LINE_GROUPS = {"0分": {"span": ("D",), "lines": (("G", "O"), ("P", "Y"))}}
 STRIP_STYLE = "bg:#303030 #9a9a9a"
 STATUS_STYLE = "#8a8a8a"
 
@@ -440,14 +446,16 @@ class Tabs:
             for line in panel:
                 out += line
             hang = _hang(sh, cols)
+            # a column drawn again lower on the page (a LINE_GROUPS span) keeps its fill, not its text
+            blanks = [{c for prev in segs[:i] for c in prev} for i in range(len(segs))]
             for i, seg in enumerate(segs):                  # each wrapped line's labels sit above its values
                 for r in range(hdr):
-                    out += _row(sh, r, seg, cols, r, indent=hang if i else 0)
+                    out += _row(sh, r, seg, cols, r, indent=hang if i else 0, blank=blanks[i])
             last = min(len(sh["rows"]), hdr + top + body_h)
             for r in range(hdr + top, last):
                 zebra = per > 1 and r % 2 == 1
                 for i, seg in enumerate(segs):
-                    out += _row(sh, r, seg, cols, hdr + top, zebra, mark, hang if i else 0)
+                    out += _row(sh, r, seg, cols, hdr + top, zebra, mark, hang if i else 0, blanks[i])
             body_lines = lines - 2 - len(panel) - hdr * per
             out += [("", "\n")] * max(0, body_lines - per * (last - hdr - top))
             out.append((STATUS_STYLE, self._status(sh, top, body_h, [c for seg in segs for c in seg], cols,
@@ -559,6 +567,9 @@ def _pages(sh: dict, cols: int, max_lines: int | None = None) -> list:
     ONE_LINE sheet keeps each row on a single line."""
     if max_lines is None:
         max_lines = 1 if sh["name"] in ONE_LINE else WRAP_LINES
+    grouped = _grouped_pages(sh, cols, max_lines)
+    if grouped:
+        return grouped
     widths = sh["widths"]
     n, frozen = len(widths), min(sh["frozen_cols"], len(widths))
     head, head_w = [], 0
@@ -587,6 +598,53 @@ def _pages(sh: dict, cols: int, max_lines: int | None = None) -> list:
             line, used = [], hang
         page.append(line)
         pages.append(page)
+    return pages
+
+
+def _grouped_pages(sh: dict, cols: int, max_lines: int) -> list | None:
+    """A LINE_GROUPS sheet's pages: one line per group, each opening with the
+    span columns (the first also with the frozen ones), max_lines groups a
+    page; columns no group names go on a last page behind the same lead. None
+    (greedy wrapping instead) when a named column is missing or a line does
+    not fit the pane."""
+    spec = LINE_GROUPS.get(sh["name"])
+    if not spec:
+        return None
+    letters, widths = sh["cols"], sh["widths"]
+    if any(x not in letters for x in spec["span"]) or any(
+            a not in letters or b not in letters for a, b in spec["lines"]):
+        return None
+    head = list(range(min(sh["frozen_cols"], len(widths))))
+    span = [letters.index(x) for x in spec["span"]]
+    groups = [list(range(letters.index(a), letters.index(b) + 1)) for a, b in spec["lines"]]
+    hang = _hang(sh, cols)
+    covered = set(head) | set(span) | {c for g in groups for c in g}
+    rest = [c for c in range(len(widths)) if c not in covered]
+    pages, page = [], []
+    for g in groups:
+        line = (head if not page else []) + span + g
+        lead = 0 if not page else hang
+        if lead + sum(widths[c] for c in line) > cols:
+            return None
+        page.append(line)
+        if len(page) >= max_lines:
+            pages.append(page)
+            page = []
+    if page:
+        pages.append(page)
+    if rest:
+        line, used = head + span, sum(widths[c] for c in head + span)
+        extra = []
+        for c in rest:
+            if used + widths[c] > cols and len(line) > len(head) + len(span):
+                if len(extra) + 1 >= max_lines:
+                    break
+                extra.append(line)
+                line, used = list(span), hang + sum(widths[c] for c in span)
+            line.append(c)
+            used += widths[c]
+        extra.append(line)
+        pages.append(extra)
     return pages
 
 
@@ -823,10 +881,12 @@ def _cell_text(sh: dict, r: int, c: int, first_visible: int) -> str:
 
 
 def _row(sh: dict, r: int, shown: list, cols: int, first_visible: int,
-         zebra: bool = False, mark: tuple | None = None, indent: int = 0) -> list:
+         zebra: bool = False, mark: tuple | None = None, indent: int = 0,
+         blank: set | frozenset = frozenset()) -> list:
     """One line of row `r`: the columns in `shown`. `zebra` tints the unfilled
     cells (and the rest of the line); `mark` = (row, column) of today's date
-    cell, drawn in TODAY_STYLE. `indent` blank cells lead a continuation line."""
+    cell, drawn in TODAY_STYLE. `indent` blank cells lead a continuation line;
+    the columns in `blank` draw their fill with no text."""
     out, used = ([("", " " * indent)], indent) if indent else ([], 0)
     styles, widths = sh["styles"], sh["widths"]
     for c in shown:
@@ -835,7 +895,7 @@ def _row(sh: dict, r: int, shown: list, cols: int, first_visible: int,
         w = min(widths[c], cols - used)
         if w <= 0:
             break
-        text = _cell_text(sh, r, c, first_visible)
+        text = "" if c in blank else _cell_text(sh, r, c, first_visible)
         if neon_grid.cwidth(text) > w and "," in text:
             text = text.replace(",", "")                      # 1,744 -> 1744 before clipping
         if neon_grid.cwidth(text) > w and text.lstrip("-").isdigit():

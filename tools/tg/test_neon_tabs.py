@@ -688,3 +688,46 @@ def test_frozen_date_columns_are_one_colour(tmp_path):
         gutter = {f[0] for f in frags if f[1].strip()[:1] in ("w", "d") or f[1].strip() == "11.1"}
         assert gutter == {nt.DATE_STYLE, nt.TODAY_STYLE}
         assert ("bg:#ff0000 #ffffff bold", " 4903") in frags          # the data keeps its colours
+
+
+def _fen_sheet():
+    """0分's real shape: date, Σ, nine blocks, ten categories."""
+    letters = ["B", "D"] + [chr(c) for c in range(ord("G"), ord("Y") + 1)]
+    sh = _sheet("0分", ncols=len(letters))
+    sh["cols"], sh["frozen_cols"] = letters, 1
+    sh["widths"] = [5, 5] + [3] * (len(letters) - 2)
+    for r in range(1, len(sh["rows"])):
+        row = sh["rows"][r]
+        row[1] = [str(900 + r % 90), 1]                     # Σ, filled
+        for c in range(2, len(letters)):
+            row[c] = [str(c), 0]
+    return sh
+
+
+def test_0fen_two_lines_blocks_then_categories_under_one_sum(tmp_path):
+    """JM 2026-11-29: "1: 分 / block 2: 分 / category, and then they are both
+    indented past the 分 sum for the day, which will fill both lines with
+    its color"."""
+    sh = _fen_sheet()
+    t = _tabs(tmp_path, [sh])
+    t.select(1)
+    assert nt._pages(sh, 80) == [[[0, 1] + list(range(2, 11)), [1] + list(range(11, 21))]]
+    frags = t.render(80, 24)
+    lines = _text(frags).split("\n")
+    assert "".join(lines[1].split()) == "".join("H%d" % c for c in range(11))
+    assert lines[2].startswith(" " * 10) and "".join(lines[2].split()) == "".join("H%d" % c for c in range(11, 21))
+    i = next(k for k, f in enumerate(frags) if f[0] == nt.TODAY_STYLE)
+    assert frags[i + 1] == ("bg:#ff0000 #ffffff bold", "  950")
+    rest = frags[i + 1:]
+    cont = rest[rest.index(("", "\n")) + 1:]
+    assert cont[0] == ("", " " * 5) and cont[1] == ("bg:#ff0000 #ffffff bold", " " * 5)   # Σ fill, no text
+    assert cont[2][1].strip() == "11"
+    assert t.body_height(24, 80) == (24 - 2 - 2) // 2
+
+
+def test_0fen_narrow_pane_falls_back_without_blanking(tmp_path):
+    sh = _fen_sheet()
+    assert nt._grouped_pages(sh, 30, 3) is None
+    t = _tabs(tmp_path, [sh])
+    t.select(1)
+    assert "950" in _text(t.render(30, 24))                # Σ keeps its text wherever greedy puts it
