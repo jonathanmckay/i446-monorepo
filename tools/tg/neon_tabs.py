@@ -83,14 +83,21 @@ LINE_GROUPS = {"0分": {"span": ("D",), "lines": (("G", "O"), ("P", "Y"))}}
 # Neon gives that habit. The habits run from the first column after the date to
 # LAST_HABIT, minus NOT_HABITS; hidden ones (词汇, qft) count too. Today opens
 # on the first line with FUTURE_DAYS of open rows after it.
+# 2026-11-30 later: 问学 is out (unused); cpap is a 0-3 rating recorded every
+# day (its number shows, 0 included, and a blank day lists it as missing); i444
+# is a number too and sits at the start of a day's second line.
 MISSING = {"0n"}
 LAST_HABIT = "其他人"
-AMOUNT_FROM = "问学"
-NOT_HABITS = {"N color", "⎣∀clr", "#", ""}
+AMOUNT_FROM = "xk20"
+RATINGS = ("cpap",)
+NUMBERS = ("cpap", "hiit")  # did-or-didn't columns that show their number instead (hiit: minutes)
+SECOND_ROW = ("i444",)
+NOT_HABITS = {"N color", "⎣∀clr", "#", "", "问学"}
 MISSING_STYLE = "bg:#ffffff #000000"        # a habit with no fill on record
 ALL_DONE_STYLE = "#5faf5f"
 MISSING_LINES = 3           # lines one day may wrap onto; the rest is "+N"
 FUTURE_DAYS = 14
+FILL_DAYS = 60             # habit fills are read from this many recent days
 _GREYS = {"#d9d9d9", "#bfbfbf", "#7f7f7f", "#808080", "#000000", "#ffffff", "#222222"}
 STRIP_STYLE = "bg:#303030 #9a9a9a"
 STATUS_STYLE = "#8a8a8a"
@@ -920,11 +927,14 @@ def habit_cols(sh: dict) -> list:
 
 
 def _split(sh: dict) -> tuple:
-    """(did-or-didn't habit columns, amount habit columns)."""
+    """(did-or-didn't columns, first-line number columns, second-line number columns)."""
     hab = habit_cols(sh)
     names = [sh["rows"][0][j][0].strip() for j in hab]
     k = names.index(AMOUNT_FROM) if AMOUNT_FROM in names else len(hab)
-    return hab[:k], hab[k:]
+    rating = [j for j, n in zip(hab, names) if n in NUMBERS]
+    second = [j for j, n in zip(hab, names) if n in SECOND_ROW]
+    binary = [j for j in hab[:k] if j not in rating and j not in second]
+    return binary, rating + hab[k:], second
 
 
 def _name(sh: dict, j: int) -> str:
@@ -935,9 +945,18 @@ def _done(text: str) -> bool:
     return text.strip() not in ("", "0")
 
 
+def _shown(sh: dict, j: int, text: str) -> bool:
+    """A number cell has something to show: a rating shows its 0 too."""
+    return bool(text.strip()) if _name(sh, j) in RATINGS else _done(text)
+
+
 def missing(sh: dict, r: int) -> list:
-    """Header names of the did-or-didn't habits row `r` has blank or 0."""
-    return [_name(sh, j) for j in _split(sh)[0] if not _done(sh["rows"][r][j][0])]
+    """Header names of the did-or-didn't habits row `r` has blank or 0, and
+    of the ratings it has blank."""
+    binary, amounts, _ = _split(sh)
+    unrated = [_name(sh, j) for j in amounts               # first: a long day's tail is cut to "+N"
+               if _name(sh, j) in RATINGS and not sh["rows"][r][j][0].strip()]
+    return unrated + [_name(sh, j) for j in binary if not _done(sh["rows"][r][j][0])]
 
 
 def habit_fill(sh: dict, j: int) -> str:
@@ -946,7 +965,11 @@ def habit_fill(sh: dict, j: int) -> str:
     cache = sh.setdefault("_fills", {})
     if j not in cache:
         seen = {}
-        for r in range(sh["header_rows"], len(sh["rows"])):
+        end = sh.get("today_row")
+        end = len(sh["rows"]) - 1 if end is None else end
+        # recent days only: a column's colours drift over a year (slack i9 read
+        # pink from its old rows, JM 2026-11-30: "should be blue not pink")
+        for r in range(max(sh["header_rows"], end - FILL_DAYS), end + 1):
             cell = sh["rows"][r][j]
             bg = sh["styles"][cell[1]][0]
             if _done(cell[0]) and bg and bg.lower() not in _GREYS:
@@ -982,19 +1005,38 @@ def _amount_header(sh: dict, cols: int) -> list:
     return [(STATUS_STYLE, _clip(text, cols)), ("", "\n")]
 
 
+def _second_cells(sh: dict, r: int) -> list:
+    """[(style, text)] for the second-line numbers of row r ("i444 2")."""
+    out = []
+    for j in _split(sh)[2]:
+        cell = sh["rows"][r][j]
+        if _done(cell[0]):
+            bg = sh["styles"][cell[1]][0]
+            out.append((("bg:%s %s" % (bg, _ink(bg))) if bg else MISSING_STYLE,
+                        " %s %s " % (_name(sh, j), cell[0].strip())))
+    return out
+
+
 def _missing_lines(sh: dict, r: int, cols: int) -> list:
     """Row r's did-or-didn't chips laid out as lines: [[name, ...], ...]. The
-    first line starts after the amounts; the rest under the date."""
+    first line starts after the numbers; the second after the second-line
+    numbers; the rest under the date. Always at least two lines when there
+    are second-line columns."""
     lead = _lead_w(sh)
-    lines, cur, used = [], [], lead + _amounts_w(sh)
+    starts = [lead + _amounts_w(sh), lead + sum(neon_grid.cwidth(x[1]) + 1 for x in _second_cells(sh, r))]
+    lines, cur, used = [], [], starts[0]
     for name in missing(sh, r):
         w = neon_grid.cwidth(name) + 3                    # " name" chip + a gap
-        if used + w > cols and (cur or lines or used > lead):
+        if used + w > cols and (cur or used > lead):
             lines.append(cur)
-            cur, used = [], lead
+            cur = []
+            used = starts[len(lines)] if len(lines) < len(starts) else lead
         cur.append(name)
         used += w
-    return lines + [cur]
+    lines.append(cur)
+    if _split(sh)[2] and len(lines) < 2:
+        lines.append([])
+    return lines
 
 
 def _missing_per(sh: dict, cols: int) -> int:
@@ -1007,32 +1049,37 @@ def _missing_per(sh: dict, cols: int) -> int:
 
 
 def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
-    """`per` lines for day r: date, the amount numbers, then a chip per habit
-    not done. Days after today show only their date."""
+    """`per` lines for day r: date, the numbers, then a chip per habit not
+    done; the second line opens with the second-line numbers. Days after
+    today show only their date."""
     lead = _missing_lead(sh, r)
     today = sh.get("today_row")
     out = [(TODAY_STYLE if r == today else DATE_STYLE, lead)]
     if today is not None and r > today:
         return out + [("", "\n")] * per
-    for j in _split(sh)[1]:
+    binary, amounts, _ = _split(sh)
+    for j in amounts:
         cell = sh["rows"][r][j]
         w = _amount_w(sh, j)
-        if _done(cell[0]):
+        if _shown(sh, j, cell[0]):
             bg = sh["styles"][cell[1]][0]
             style = ("bg:%s %s" % (bg, _ink(bg))) if bg else ""
             out += [("", " "), (style, _clip(cell[0].strip(), w - 1).rjust(w - 1))]
         else:
             out.append(("", " " * w))
     lines = _missing_lines(sh, r, cols)
-    names = {_name(sh, j): j for j in _split(sh)[0]}
+    names = {_name(sh, j): j for j in binary + amounts}
     shown = lines[:per]
     rest = sum(len(l) for l in lines[per:])
     for i, chips in enumerate(shown):
         if i:
             out.append(("", " " * _lead_w(sh)))
+        if i == 1:
+            for style, text in _second_cells(sh, r):
+                out += [(style, text), ("", " ")]
         for name in chips:
             out += [("", " "), (habit_fill(sh, names[name]), " %s " % name)]
-        if i == 0 and not chips and not lines[1:]:
+        if i == 0 and not any(lines):
             out.append((ALL_DONE_STYLE, " all done"))
         if i == len(shown) - 1 and rest:
             out.append((STATUS_STYLE, " +%d" % rest))

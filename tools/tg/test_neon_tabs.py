@@ -737,7 +737,7 @@ def _habits_sheet(today=5):
     """0n-shaped: A, day letter, date frozen; did-or-didn't habits a, b, c
     (N color between them is computed, not a habit); amount habits 问学 and
     其他人 (the last habit); then a sum column that is not one."""
-    heads = ["mee", "日", "2026", "a", "b", "N color", "c", "问学", "其他人", "∑x"]
+    heads = ["mee", "日", "2026", "a", "b", "N color", "c", "xk20", "其他人", "∑x"]
     # styles: 0 plain, 1 a's done fill, 2 grey (a low amount), 3 an amount's colour
     styles = [[None, None, 0, "l"], ["#00e776", "#000000", 0, "r"], ["#d9d9d9", "#000000", 0, "r"],
               ["#ff6d00", "#000000", 0, "r"]]
@@ -759,7 +759,7 @@ def test_0n_lists_the_habits_not_done(tmp_path):
     amounts (hcmp, xk87) as numbers, each habit in its Neon fill, and "show
     today by default and about 2 weeks of open space after"."""
     sh = _habits_sheet()
-    assert [sh["rows"][0][j][0] for j in nt.habit_cols(sh)] == ["a", "b", "c", "问学", "其他人"]
+    assert [sh["rows"][0][j][0] for j in nt.habit_cols(sh)] == ["a", "b", "c", "xk20", "其他人"]
     assert nt.missing(sh, 4) == ["b", "c"]            # 0 and blank both count as not done
     assert nt.missing(sh, 5) == []
     assert nt.habit_fill(sh, 3) == "bg:#00e776 #000000"      # a's done colour
@@ -769,7 +769,7 @@ def test_0n_lists_the_habits_not_done(tmp_path):
     frags = t.render(60, 12)
     text = _text(frags)
     lines = text.split("\n")
-    assert lines[1].split() == ["问学", "其他人"]             # the amount header
+    assert lines[1].split() == ["xk20", "其他人"]             # the amount header
     assert lines[2].startswith("T 11/24") and "all done" in lines[2]   # today first
     assert ("bg:#d9d9d9 #000000", "   5") in frags              # an amount keeps its own cell fill
     assert "W 11/25" in text                                    # open days after today
@@ -778,3 +778,29 @@ def test_0n_lists_the_habits_not_done(tmp_path):
     frags = t.render(60, 12)
     assert ("bg:#ff6d00 #000000", "  40") in frags and (nt.MISSING_STYLE, " b ") in frags
     assert all(ng.cwidth(ln) <= 60 for ln in _text(frags).split("\n"))
+
+
+def test_0n_ratings_numbers_and_second_line(tmp_path):
+    """JM 2026-11-30: "CPAP should be a rating 0-3, and recorded every day,
+    i444 is also a number (and can go to the second row", "hiit should be a
+    number not a binary"; 问学 is dropped."""
+    heads = ["mee", "日", "2026", "cpap", "i444", "a", "hiit", "问学", "xk20", "其他人"]
+    styles = [[None, None, 0, "l"], ["#fb15ff", "#ffffff", 0, "r"]]
+    rows = [[[h, 0] for h in heads]] + [[["", 0] for _ in heads] for _ in range(3)]
+    rows.append([[v, 1 if c == 6 and v else 0] for c, v in enumerate(["", "M", "11/23", "0", "2", "", "15", "9", "", ""])])
+    rows.append([[v, 0] for v in ["", "T", "11/24", "", "", "1", "", "", "", ""]])
+    sh = {"name": "0n", "tab": None, "header_rows": 4, "frozen_cols": 3, "today_row": 5,
+          "cols": [chr(65 + c) for c in range(len(heads))], "row_nums": list(range(1, 7)),
+          "widths": [3] * len(heads), "styles": styles, "rows": rows, "skipped_rules": 0}
+    binary, nums, second = nt._split(sh)
+    assert [nt._name(sh, j) for j in binary] == ["a"]
+    assert [nt._name(sh, j) for j in nums] == ["cpap", "hiit", "xk20", "其他人"]     # 问学 gone
+    assert [nt._name(sh, j) for j in second] == ["i444"]
+    assert nt.missing(sh, 4) == ["a"]                 # cpap 0 is a rating, not missing
+    assert nt.missing(sh, 5) == ["cpap"]              # a blank rating is
+    out = nt._missing_row(sh, 4, 80, 2)
+    text = "".join(f[1] for f in out)
+    first, second_line = text.split("\n")[:2]
+    assert first.split()[:4] == ["M", "11/23", "0", "15"]           # cpap 0, hiit 15
+    assert ("bg:#fb15ff #ffffff", "  15") in out
+    assert second_line.split()[:2] == ["i444", "2"]
