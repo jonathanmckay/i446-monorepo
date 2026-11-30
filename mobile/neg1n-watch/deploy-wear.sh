@@ -13,6 +13,9 @@
 #   wear pair <code>     pair this Mac; the watch must show Pair new device
 #   wear log [N]         last N (15) lines of the watch app's log
 #   wear status          launch the app and print the status the watch holds
+#   wear build           build only and drop the signed APK in ~/files/i447/
+#                        wear-debug.apk, for a Mac on the watch's LAN (Ix) to
+#                        install when this one cannot reach the watch
 #   wear info            model, Wear OS version, LTE radio or not
 #   wear always on [H]  buzz at +30 in every block for H (72) hours, even when
 #                        all rituals are done; wear always off ends it
@@ -40,6 +43,9 @@ verb="${1:-all}"; shift 2>/dev/null
              sleep 4
              adb -s "$serial" logcat -d -s Neg1n:V | grep 'DataLayerReader' | tail -n 1
              echo "  watch clock: $(adb -s "$serial" shell date +%s)000" ;;
+    build)   ./gradlew :wear:testDebugUnitTest :wear:assembleDebug -q 2>&1 | grep -v "SDK processing\|SDK XML"
+             cp wear/build/outputs/apk/debug/wear-debug.apk "$HOME/files/i447/wear-debug.apk" \
+               && echo "✓ $(shasum -a 256 "$HOME/files/i447/wear-debug.apk" | cut -c1-12) → ~/files/i447/wear-debug.apk" ;;
     info)    serial=$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')
              echo "model: $(adb -s "$serial" shell getprop ro.product.model | tr -d '\r')"
              echo "android: $(adb -s "$serial" shell getprop ro.build.version.release | tr -d '\r')"
