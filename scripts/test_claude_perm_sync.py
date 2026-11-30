@@ -109,3 +109,18 @@ def test_neon_copy_reports_a_refused_stat_instead_of_raising(tmp_path, monkeypat
     monkeypatch.setattr(ps.Path, "stat", refuse)
     r = ps.neon_copy(tmp_path / "x.xlsx")
     assert r["mtime"] is None and "PermissionError" in r["error"]
+
+
+def test_onedrive_kick_fires_once_and_logs(tmp_path):
+    calls = []
+    class R:
+        returncode = 0
+    def run(cmd, **kw):
+        calls.append(cmd[0]); return R()
+    assert ps.onedrive_kick(tmp_path, "straylight", run=run, sleep=lambda s: None) is None
+    (tmp_path / "onedrive-kick-straylight.txt").write_text("restart\n")
+    assert ps.onedrive_kick(tmp_path, "straylight", run=run, sleep=lambda s: None) == "running"
+    assert calls == ["osascript", "open", "pgrep"]
+    assert (tmp_path / "onedrive-kick-straylight.txt").read_text().strip() == "noop"
+    assert "restart -> running" in (tmp_path / "onedrive-kick-straylight.log").read_text()
+    assert ps.onedrive_kick(tmp_path, "straylight", run=run, sleep=lambda s: None) is None
