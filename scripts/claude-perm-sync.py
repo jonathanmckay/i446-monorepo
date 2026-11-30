@@ -89,7 +89,11 @@ def onedrive_kick(state_dir, host, run=subprocess.run, sleep=time.sleep):
     Only the user's own app restart; nothing else. Never raises."""
     trig = state_dir / f"onedrive-kick-{host}.txt"
     try:
-        if not trig.exists() or trig.read_text().strip().lower() != "restart":
+        cmd = trig.read_text().strip().lower() if trig.exists() else ""
+        if cmd == "diag":
+            trig.write_text("noop\n")
+            return onedrive_diag(state_dir, host, run)
+        if cmd != "restart":
             return None
         trig.write_text("noop\n")
         run(["osascript", "-e", 'quit app "OneDrive"'], capture_output=True, timeout=30)
@@ -104,6 +108,36 @@ def onedrive_kick(state_dir, host, run=subprocess.run, sleep=time.sleep):
         fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} restart -> {result}\n")
     log(f"onedrive kick: {result}")
     return result
+
+
+ONEDRIVE_DIAG = [   # fixed, read-only; no command text ever comes from the trigger file
+    ["pgrep", "-lf", "OneDrive"],
+    ["ls", "-la", str(Path.home() / "Library/CloudStorage")],
+    ["ls", "-lO@T", str(Path.home() / "Library/CloudStorage/OneDrive-Personal/vault-excel")],
+    ["ls", "-ltT", str(Path.home() / "Library/CloudStorage/OneDrive-Personal")],
+    ["defaults", "read", "com.microsoft.OneDrive-mac"],
+    ["ls", "-la", "/Library/Managed Preferences"],
+    ["defaults", "read", "/Library/Managed Preferences/com.microsoft.OneDrive"],
+    ["defaults", "read", "/Library/Managed Preferences/com.microsoft.OneDrive-mac"],
+    ["ls", "-ltT", str(Path.home() / "Library/Logs/OneDrive")],
+    ["df", "-h", str(Path.home())],
+]
+
+
+def onedrive_diag(state_dir, host, run=subprocess.run):
+    """Read-only OneDrive state dump for Ix (trigger "diag"), written to
+    onedrive-kick-<host>.diag.txt. Never raises."""
+    out = [f"# {time.strftime('%Y-%m-%d %H:%M:%S')} {host}"]
+    for cmd in ONEDRIVE_DIAG:
+        out.append("$ " + " ".join(cmd))
+        try:
+            r = run(cmd, capture_output=True, text=True, timeout=20)
+            out.append(((r.stdout or "") + (r.stderr or "")).rstrip()[:6000] + f"\n[rc={r.returncode}]")
+        except Exception as e:  # noqa: BLE001
+            out.append(f"error: {type(e).__name__}: {e}")
+    (state_dir / f"onedrive-kick-{host}.diag.txt").write_text("\n".join(out) + "\n")
+    log("onedrive diag written")
+    return "diag"
 
 
 def read_json(path, default):
