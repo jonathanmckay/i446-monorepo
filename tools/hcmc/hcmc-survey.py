@@ -10,7 +10,7 @@ The answer lives in Neon `1分+1s` column AO (the media "Notes" column, next to 
 新闻/词汇/-1/-2/-3/书 counts) on the row of the current Sunday-anchored fiscal week,
 the same row `/book finished` bumps for books (col AM), unless last week's note is
 blank: then it fills last week first. The write goes through the excel-http
-daemon (journaled), reads included; ix-osa.sh is the write's daemon-down fallback only.
+daemon only (journaled), reads included; there is no raw AppleScript write behind it.
 
 Usage:
   hcmc-survey.py --show                 print last week's and this week's AO notes + the target row
@@ -19,12 +19,13 @@ Usage:
   hcmc-survey.py --books                print the week's unreviewed books: id, title, author
   hcmc-survey.py --book-note ID --from-text "…"   save one book's bullets to its review file
   hcmc-survey.py                        interactive: books, show, ask, write, mark
-Options: --today YYYY-MM-DD (tests), --print-script (dump the AppleScript instead of running it)
+Options: --today YYYY-MM-DD (tests), --print-script (dump the daemon write plan as JSON instead of writing)
 """
 from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import os
 import re
 import subprocess
@@ -38,11 +39,9 @@ import importlib.util as _ilu
 _spec = _ilu.spec_from_file_location("book_finish", os.path.join(os.path.dirname(os.path.abspath(__file__)), "book-finish.py"))
 _bf = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_bf)   # reuse week_row_label
 
-IX_OSA = os.path.expanduser("~/.claude/skills/_lib/ix-osa.sh")
 JMREADS = os.path.expanduser("~/i446-monorepo/tools/personal-dashboard/jmreads.py")
 WEEK_CALC = os.path.expanduser("~/.claude/skills/1s897/week_calc.py")
 DID_FAST = os.path.expanduser("~/i446-monorepo/tools/did/did-fast.py")
-WORKBOOK = "Neon分v12.2.xlsx"
 SHEET = "1分+1s"
 COL = "AO"
 HABIT = "1 hcmc"
@@ -102,21 +101,9 @@ def sunday_of(d: datetime.date) -> datetime.date:
     return d - datetime.timedelta(days=(d.weekday() + 1) % 7)
 
 
-def _as_applescript(s: str) -> str:
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def bulletize(text: str) -> str:
     lines = [l.strip() for l in text.splitlines() if l.strip()]
     return "\n".join(l if l.startswith(("• ", "* ", "- ")) else "• " + l for l in lines)
-
-
-def osa(script: str) -> str:
-    r = subprocess.run([IX_OSA], input=script, capture_output=True, text=True, timeout=240)
-    out = (r.stdout or "").strip()
-    if r.returncode != 0 or out.startswith(("ERROR", "ERR:")):
-        raise SystemExit(f"ix-osa failed ({r.returncode}): {out or r.stderr.strip()}")
-    return out
 
 
 _NUM_TEXT_RE = re.compile(r"^-?\d+\.\d+(?:[eE][-+]?\d+)?$")
@@ -155,36 +142,31 @@ def read_show(label: str, prev_label: str) -> dict:
     return out
 
 
-def write_script(row: int, text: str) -> str:
-    return "\n".join([
-        'tell application "Microsoft Excel"',
-        f'  set ws to sheet "{SHEET}" of workbook "{WORKBOOK}"',
-        f'  set value of range "{COL}{row}" of ws to {_as_applescript(text)}',
-        '  save workbook "%s"' % WORKBOOK,
-        f'  return "OK: {SHEET}!{COL}{row}"',
-        'end tell',
-    ])
+def write_items(text: str) -> list:
+    return [{"col": COL, "value": text, "mode": "text"}]
 
 
 def write_answer(label: str, row: int, text: str) -> str:
-    """Daemon first (Neon-off-Excel step 2, 2026-11-06): row is the one --show
-    displayed, label journals the week. A stalled Excel gets one retry; raw
-    ix-osa only when the daemon is unreachable. On failure the answer is
-    printed, because nothing else keeps it."""
-    items = [{"col": COL, "value": text, "mode": "text"}]
+    """Daemon only (Neon-off-Excel step 2, 2026-11-06; no raw ix-osa behind it
+    since 2026-11-29): row is the one --show displayed, label journals the
+    week. A stalled Excel gets one retry; a write the daemon queued is saved
+    (it lands when Excel answers). On any other failure the answer is
+    printed, because nothing else keeps it, and nothing is written."""
+    items = write_items(text)
     try:
         r = neon_excel.batch_write(SHEET, items, row=row, date=label, src="1hcmc", fallback=False)
-        if not r.get("ok") and any(k in str(r.get("error", "")) for k in ("timeout", "excel_error")):
+        if (not r.get("ok") and not neon_excel.is_queued(r)
+                and any(k in str(r.get("error", "")) for k in ("timeout", "excel_error"))):
             r = neon_excel.batch_write(SHEET, items, row=row, date=label, src="1hcmc", fallback=False)
-        if r.get("ok"):
-            return f"OK: {SHEET}!{COL}{row}"
-        if not r.get("fallback"):
-            raise SystemExit(f"{SHEET}!{COL}{row} write failed: {r.get('error') or r}\nnot saved:\n{text}")
     except RuntimeError:
         raise
-    except Exception as e:  # noqa: BLE001 — transport trouble → raw fallback
-        print(f"1hcmc daemon path failed ({e}); using ix-osa", file=sys.stderr)
-    return osa(write_script(row, text))
+    except Exception as e:  # noqa: BLE001 — transport trouble: fail, keep the answer on screen
+        raise SystemExit(f"{SHEET}!{COL}{row} write failed: {e}\nnot saved:\n{text}")
+    if r.get("ok") and not r.get("fallback"):
+        return f"OK: {SHEET}!{COL}{row}"
+    if neon_excel.is_queued(r):
+        return f"QUEUED: {SHEET}!{COL}{row} (recorded by excel-http; lands when Excel answers)"
+    raise SystemExit(f"{SHEET}!{COL}{row} write failed: {r.get('error') or r}\nnot saved:\n{text}")
 
 
 def target(info: dict, label: str, prev_label: str) -> tuple[str, int, str]:
@@ -247,9 +229,9 @@ def main() -> None:
     text = bulletize(text)
     if not text:
         raise SystemExit("empty answer; nothing written")
-    script = write_script(row, text)
     if a.print_script:
-        print(script); return
+        print(json.dumps({"sheet": SHEET, "row": row, "date": label, "writes": write_items(text)},
+                         ensure_ascii=False, indent=2)); return
     print(write_answer(label, row, text))
     if a.mark or a.from_text is None:
         r = subprocess.run([sys.executable, DID_FAST, HABIT], capture_output=True, text=True)

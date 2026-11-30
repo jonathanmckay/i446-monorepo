@@ -21,7 +21,7 @@ yyyy.mm.dd, matched by value, never by display):
 Usage:
   python3 0s.py                 # interactive full-screen form, then writes Excel
   python3 0s.py --from-json F   # non-interactive: write answers from JSON file
-  python3 0s.py --print-script  # print the AppleScript for given --from-json, no write
+  python3 0s.py --print-script  # print the daemon write plan for given --from-json, no write
   python3 0s.py [YYYY-MM-DD]    # review a specific day (default: yesterday)
 """
 from __future__ import annotations
@@ -42,9 +42,7 @@ import dtd_hide  # noqa: E402  optimistic dtd row-hide (DTD_TASK_ID / DTD_HIDE_I
 import form_detach  # noqa: E402  header repaint request for the detached child
 from neon import excel as neon_excel  # noqa: E402  excel-http daemon client (journaled writes)
 
-IX_OSA = Path.home() / ".claude/skills/_lib/ix-osa.sh"
 DID_FAST = Path.home() / "i446-monorepo/tools/did/did-fast.py"
-WORKBOOK = "Neon分v12.2.xlsx"
 SHEET = "0s897"
 # Recovery dump for answers that fail to reach Excel -- 0s had NO durability
 # here before 2026-08-11 (an ix-osa hiccup meant an unhandled RuntimeError
@@ -83,13 +81,6 @@ FIELDS = [
 def _mdy(d: _dt.date) -> str:
     """Match col B's display format, e.g. 7/14/26 (no leading zeros, 2-digit year)."""
     return "%d/%d/%s" % (d.month, d.day, d.strftime("%y"))
-
-
-def _ymd(d: _dt.date) -> str:
-    """Key matched against col B's date VALUE (year-month-day, no padding), so
-    lookups don't depend on the column's display format (2026-11-03: B moved
-    from m/d/yy to yyyy.mm.dd)."""
-    return "%d-%d-%d" % (d.year, d.month, d.day)
 
 
 def _parse_date(s: str) -> _dt.date:
@@ -178,69 +169,6 @@ def _is_num(s: str) -> bool:
         return False
 
 
-def _as_applescript(s: str) -> str:
-    """A quoted AppleScript string expression, preserving newlines via linefeed."""
-    parts = s.split("\n")
-    esc = [p.replace("\\", "\\\\").replace('"', '\\"') for p in parts]
-    return " & linefeed & ".join('"%s"' % e for e in esc) if esc else '""'
-
-
-def build_applescript(answers: dict, target: _dt.date) -> str:
-    """Build the AppleScript that writes filled answers to the reviewed day's
-    0s897 row (`target`), and the forward-looking motivation to the following
-    day's row (`target + 1`). Only non-empty fields are written, so blanks never
-    clobber existing cells."""
-    target_s = _ymd(target)
-    next_s = _ymd(target + _dt.timedelta(days=1))
-    L = [
-        'tell application "Microsoft Excel"',
-        '  set wb to workbook "%s"' % WORKBOOK,
-        '  set ws to worksheet "%s" of wb' % SHEET,
-        '  set todayRow to 0',
-        '  set tomRow to 0',
-        # ONE range read, then an in-memory scan (2026-10-17): the per-row
-        # `string value of range ("B" & r)` loop was 1,200 Apple events and
-        # measured 154 s on ix against 4.6 s for the single read, so every
-        # 0s write blew the 60 s budget ("it didn't write to neon").
-        # `value`, not `string value`: match the date itself, not however
-        # col B happens to be displayed (2026-11-03).
-        '  set bvals to value of range "B3:B600" of ws',
-        '  repeat with i from 1 to count of bvals',
-        '    set cv to item i of bvals',
-        '    if class of cv is list then set cv to item 1 of cv',
-        '    set bv to ""',
-        '    if ((class of cv) as text) is "date" then set bv to ((year of cv) as text) & "-" & (((month of cv) as integer) as text) & "-" & ((day of cv) as text)',
-        '    if bv = "%s" then set todayRow to i + 2' % target_s,
-        '    if bv = "%s" then set tomRow to i + 2' % next_s,
-        '  end repeat',
-        '  if todayRow = 0 then return "ERROR: date %s not found in 0s897 col B"' % target_s,
-        '  set wrote to 0',
-    ]
-    for key, _label, col, target, kind in FIELDS:
-        val = (answers.get(key) or "").strip()
-        if not val or not col:          # col=None → non-neon field (e.g. points_checked)
-            continue
-        rowvar = "todayRow" if target == "today" else "tomRow"
-        guard = target == "tomorrow"
-        if guard:
-            L.append('  if tomRow > 0 then')
-        if kind == "num":
-            if not _is_num(val):
-                continue
-            L.append('  set value of range ("%s" & %s) of ws to %s' % (col, rowvar, float(val)))
-        else:
-            L.append('  set value of range ("%s" & %s) of ws to %s' % (col, rowvar, _as_applescript(val)))
-        L.append('  set wrote to wrote + 1')
-        if guard:
-            L.append('  end if')
-    L += [
-        '  save wb',
-        '  return "OK: todayRow=" & todayRow & " tomRow=" & tomRow & " wrote=" & wrote',
-        'end tell',
-    ]
-    return "\n".join(L)
-
-
 def daemon_writes(answers: dict) -> tuple[list, list]:
     """(today_items, tomorrow_items) for excel.batch_write: numbers stay
     numbers, prose goes as mode "text" (never a formula, newlines kept)."""
@@ -264,57 +192,45 @@ WRITE_CHUNK = 4
 
 def _batch_write_retry(items: list, date: str, src: str) -> dict:
     r = neon_excel.batch_write(SHEET, items, date=date, src=src, fallback=False)
-    if not r.get("ok") and any(k in str(r.get("error", "")) for k in ("timeout", "excel_error")):
+    if not r.get("ok") and not neon_excel.is_queued(r) and any(k in str(r.get("error", "")) for k in ("timeout", "excel_error")):
         r = neon_excel.batch_write(SHEET, items, date=date, src=src, fallback=False)
     return r
 
 
-def write_answers_daemon(answers: dict, target: _dt.date) -> str | None:
-    """Through the excel-http daemon (Neon-off-Excel step 2c, 2026-10-19):
-    one /batch_write per row, M/D/YY so 0s897!B's two Januaries can't
-    collide. None → caller falls back to the raw ix-osa script. A missing
-    next-day row (year end) is not fatal, matching the old `tomRow > 0` guard."""
+def write_answers(answers: dict, target: _dt.date) -> str:
+    """Through the excel-http daemon only (Neon-off-Excel step 2c, 2026-10-19;
+    no raw ix-osa script behind it since 2026-11-29): one /batch_write per
+    row, M/D/YY so 0s897!B's two Januaries can't collide. A chunk the daemon
+    queued (Excel not answering) is recorded and will land: that is a save.
+    Any other failure raises and nothing is written another way. A missing
+    next-day row (year end) is not fatal."""
     today, tomorrow = daemon_writes(answers)
     src = "0s %s" % target.isoformat()
-    wrote, rows = 0, {}
+    wrote, queued, rows = 0, 0, {}
     # In chunks, each retried once on a timeout (2026-10-26): a slow Excel
     # took 7-17s per few cells, so one 17-cell batch overran the daemon's
     # osascript limit and the whole save failed. Writes are plain sets, so a
     # retry after a timed-out chunk is harmless.
     for i in range(0, len(today), WRITE_CHUNK):
-        r = _batch_write_retry(today[i:i + WRITE_CHUNK], _mdy(target), src)
-        if not r.get("ok"):
-            if r.get("fallback"):
-                return None
+        chunk = today[i:i + WRITE_CHUNK]
+        r = _batch_write_retry(chunk, _mdy(target), src)
+        if neon_excel.is_queued(r):
+            queued += len(chunk)
+            continue
+        if not r.get("ok") or r.get("fallback"):
             raise RuntimeError("0s897 write failed: %s" % (r.get("error") or r))
         wrote += len(r.get("results") or []); rows["todayRow"] = r.get("row")
     if tomorrow:
         r = _batch_write_retry(tomorrow, _mdy(target + _dt.timedelta(days=1)), src)
-        if r.get("ok"):
+        if neon_excel.is_queued(r):
+            queued += len(tomorrow)
+        elif r.get("ok") and not r.get("fallback"):
             wrote += len(r.get("results") or []); rows["tomRow"] = r.get("row")
-        elif r.get("fallback"):
-            return None
         elif "date_not_found" not in str(r.get("error", "")):
             raise RuntimeError("0s897 next-day write failed: %s" % (r.get("error") or r))
+    if queued:
+        return "QUEUED: wrote=%d queued=%d (recorded by excel-http; lands when Excel answers)" % (wrote, queued)
     return "OK: todayRow=%s tomRow=%s wrote=%d" % (rows.get("todayRow", 0), rows.get("tomRow", 0), wrote)
-
-
-def write_answers(answers: dict, target: _dt.date) -> str:
-    try:
-        out = write_answers_daemon(answers, target)
-    except RuntimeError:
-        raise
-    except Exception as e:  # noqa: BLE001 — transport trouble → raw fallback
-        print("0s daemon path failed (%s); using ix-osa" % e, file=sys.stderr)
-        out = None
-    if out is not None:
-        return out
-    script = build_applescript(answers, target)
-    proc = run_bounded([str(IX_OSA)], input=script, timeout=60)
-    out = (proc.stdout or "").strip()
-    if proc.returncode != 0 or out.startswith("ERROR"):
-        raise RuntimeError(out or proc.stderr.strip() or "ix-osa failed")
-    return out
 
 
 # ---------------------------------------------------------------------------
@@ -465,7 +381,7 @@ def main() -> int:
     ap.add_argument("date", nargs="?",
                      help="YYYY-MM-DD, YYYY.MM.DD, or MM.DD.YYYY (default: yesterday)")
     ap.add_argument("--from-json", help="write answers from a JSON file instead of the form")
-    ap.add_argument("--print-script", action="store_true", help="print AppleScript, do not write")
+    ap.add_argument("--print-script", action="store_true", help="print the daemon write plan (JSON), do not write")
     ap.add_argument("--detach", action="store_true",
                     help="after the form, save in a detached child and exit at once (dtd)")
     ap.add_argument("--unlink-json", action="store_true", help=argparse.SUPPRESS)
@@ -489,7 +405,11 @@ def main() -> int:
             return 1
 
     if args.print_script:
-        print(build_applescript(answers, target))
+        today, tomorrow = daemon_writes(answers)
+        print(json.dumps({"sheet": SHEET,
+                          "today": {"date": _mdy(target), "writes": today},
+                          "tomorrow": {"date": _mdy(target + _dt.timedelta(days=1)), "writes": tomorrow}},
+                         ensure_ascii=False, indent=2))
         return 0
 
     filled = sum(1 for k, _l, col, *_ in FIELDS if col and (answers.get(k) or "").strip())

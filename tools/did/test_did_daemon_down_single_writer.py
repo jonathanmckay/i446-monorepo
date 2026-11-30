@@ -73,13 +73,13 @@ def test_1n_daemon_down_client_writes_nothing(df, daemon_down):
     writes = [_w1n(df, "family", "AF", value=30, variable=True),      # append
               _w1n(df, "问学 wk", "S", cumulative=20),                 # append
               _w1n(df, "1 cal", "R")]                                  # set
-    assert df.write_1n_via_daemon(writes, "11.3") is None             # → caller runs the raw script
-    assert daemon_down == [], "the client appended on its own; the raw script would append again"
+    assert df.write_1n_via_daemon(writes, "11.3").returncode == 1     # a failed write, nothing else runs
+    assert daemon_down == [], "the client appended on its own, outside the daemon"
 
 
 def test_0n_daemon_down_client_writes_nothing(df, daemon_down):
     writes = [_w0n(df, "hiit", 31), _w0n(df, "xk20", 36, 15)]         # set + add
-    assert df.write_0n_via_daemon(writes, "11/24") is None
+    assert df.write_0n_via_daemon(writes, "11/24").returncode == 1
     assert daemon_down == []
 
 
@@ -94,12 +94,14 @@ def test_batch_write_is_called_with_fallback_off(df, monkeypatch, fn, writes, ta
         seen.update(kw)
         return {"ok": False, "error": "daemon_unreachable", "fallback": True}
     monkeypatch.setattr(df.neon_excel, "batch_write", bw)
-    assert getattr(df, fn)(writes(df), target) is None
+    assert getattr(df, fn)(writes(df), target).returncode == 1
     assert seen.get("fallback") is False
 
 
-def test_1n_backfill_daemon_down_appends_the_minutes_once(daemon_down, monkeypatch, capsys):
-    """End to end through 1n-backfill main(): one application to the week cell."""
+def test_1n_backfill_daemon_down_writes_nothing_and_fails(daemon_down, monkeypatch, capsys):
+    """End to end through 1n-backfill main(): with the daemon down the week
+    cell is not written by anyone (no client ssh fallback, no raw script),
+    the run fails, and today's credit is not appended."""
     ob = _load("on_backfill_single_writer", "1n-backfill.py")
     dfm = ob._did()
     ex = dfm.neon_excel
@@ -116,18 +118,12 @@ def test_1n_backfill_daemon_down_appends_the_minutes_once(daemon_down, monkeypat
                         lambda sheet, appends, **kw: credits.append((sheet, appends, kw))
                         or {"ok": True, "row": 327})
 
-    cell: list = []          # every "+30" that reaches 1n+!AF51, whoever wrote it
-
     def raw(script, timeout=30.0):
-        assert 'set formula of theCell1n to oldFormula1n & "+30"' in script
-        cell.append("raw script")
-        return subprocess.CompletedProcess(["osascript"], 0,
-                                           stdout="OK:weekRow=51|AF=30|\nPRE\tAF\t\n", stderr="")
+        raise AssertionError("a raw script wrote the week cell")
     monkeypatch.setattr(ob, "ix_run", raw)
     monkeypatch.setattr(sys, "argv", ["1n-backfill.py", "family", "11.3", "30"])
 
-    assert ob.main() == 0
-    cell += [f"client ssh fallback {c}" for c in daemon_down]
-    assert cell == ["raw script"], f"week cell written {len(cell)} times: {cell}"
-    assert len(credits) == 1                       # and today's 0分 credit once
-    assert '"cell_written": "OK:weekRow=51|AF=30|"' in capsys.readouterr().out
+    with pytest.raises(SystemExit) as e:
+        ob.main()
+    assert "1n+ write failed" in str(e.value)
+    assert daemon_down == [] and credits == []

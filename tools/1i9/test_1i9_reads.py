@@ -54,7 +54,6 @@ def m(monkeypatch):
     mod = importlib.util.module_from_spec(spec)
     sys.modules["one_i9_reads"] = mod
     spec.loader.exec_module(mod)
-    monkeypatch.setattr(mod, "_osa", lambda *a, **k: pytest.fail("raw ix-osa must not run"))
     monkeypatch.setattr(mod, "run_bounded", lambda *a, **k: pytest.fail("raw ix-osa must not run"))
     return mod
 

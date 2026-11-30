@@ -82,25 +82,29 @@ def test_explicit_value_skips_toggl(df, monkeypatch):
 
 # ── 1n+ redesign (2026-07-27): cell = minutes, 0分 = points ─────────────────
 
-def test_1n_cell_write_is_minutes_not_points(df):
+def test_1n_cell_write_is_minutes_not_points(df, monkeypatch):
     """The week cell records how long the habit took (1 if unknown) — never a
     points row read. Points reach 0分 via the row-5 reference instead."""
     r = df.RouteResult(item=df.ParsedItem(raw="1 -2g", name="1 -2g"),
                        step="1n", col_letter="K", write_value=25)
-    script = df.build_1n_script([r], "7.4")
-    assert 'to 25' in script
-    assert '"K3"' not in script and '"K5"' not in script
+    sent = []
+    monkeypatch.setattr(df.neon_excel, "batch_write",
+                        lambda sheet, writes, **kw: sent.append((sheet, writes, kw.get("date")))
+                        or {"ok": False, "error": "x"})
+    df.write_1n_via_daemon([r], "7.4")
+    assert sent == [("1n+", [{"col": "K", "value": 25, "mode": "set"}], "7.4")]
 
 
-def test_1n_script_has_no_same_month_week_fallback(df):
-    """A missing week row must ERROR, not silently credit the last row of the
-    same month (a Sunday completion before the new week's row exists landed
-    on LAST week's row)."""
+def test_1n_missing_week_row_is_a_failed_write(df, monkeypatch):
+    """A missing week row must fail, not silently credit another row (a
+    Sunday completion before the new week's row existed once landed on LAST
+    week's). The daemon refuses the request; nothing else writes."""
     r = df.RouteResult(item=df.ParsedItem(raw="1 -2g", name="1 -2g"),
                        step="1n", col_letter="K", write_value=1)
-    script = df.build_1n_script([r], "7.4")
-    assert "fallbackRow" not in script
-    assert "ERROR: week 7.4 not found" in script
+    monkeypatch.setattr(df.neon_excel, "batch_write",
+                        lambda *a, **k: {"ok": False, "error": "date_not_found_or_missing_target"})
+    res = df.write_1n_via_daemon([r], "7.4")
+    assert res.returncode == 1 and "date_not_found_or_missing_target" in res.stderr
 
 
 def test_1n_fen_append_references_row5_expected_points(df):

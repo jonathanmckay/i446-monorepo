@@ -30,16 +30,28 @@ def test_write_answer_uses_daemon_text_mode(hm, monkeypatch):
     assert seen["items"] == [{"col": hm.HCME_COL, "value": "• calm\n• tired", "mode": "text"}]
 
 
-def test_write_answer_falls_back_when_daemon_down(hm, monkeypatch):
-    monkeypatch.setattr(hm.neon_excel, "batch_write",
-                        lambda *a, **k: {"ok": False, "error": "daemon_unreachable", "fallback": True})
+@pytest.mark.parametrize("reply", [
+    {"ok": False, "error": "daemon_unreachable", "fallback": True},
+    {"ok": False, "timeout": True, "error": "excel-http timed out"},
+    {"ok": False, "error": "echo_mismatch"},
+])
+def test_write_answer_daemon_failure_raises_and_writes_nothing(hm, monkeypatch, reply):
+    monkeypatch.setattr(hm.neon_excel, "batch_write", lambda *a, **k: dict(reply))
+    monkeypatch.setattr(hm, "run_bounded", lambda *a, **k: pytest.fail("no raw ix-osa write"))
+    with pytest.raises(RuntimeError, match=reply["error"]):
+        hm.write_answer(300, "x")
 
-    class P:
-        returncode = 0
-        stdout = "OK: 0s897!X300"
-        stderr = ""
-    monkeypatch.setattr(hm, "run_bounded", lambda *a, **k: P())
-    assert hm.write_answer(300, "x") == "OK: 0s897!X300"
+
+def test_write_answer_queued_is_success(hm, monkeypatch):
+    monkeypatch.setattr(hm.neon_excel, "batch_write",
+                        lambda *a, **k: {"ok": False, "queued": True, "rid": "r1", "error": "queued: ..."})
+    monkeypatch.setattr(hm, "run_bounded", lambda *a, **k: pytest.fail("no raw ix-osa write"))
+    assert hm.write_answer(300, "x").startswith("QUEUED: 0s897!X300")
+
+
+def test_raw_write_script_is_gone(hm):
+    assert not hasattr(hm, "build_write_script") and not hasattr(hm, "_as_applescript")
+    assert "set value of" not in (HERE / "1hcme.py").read_text()
 
 
 def test_window_is_thursday_through_wednesday(hm):

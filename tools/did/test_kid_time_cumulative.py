@@ -37,23 +37,23 @@ def test_xk20_xk22_xk26_are_cumulative():
     assert "xk26" in m.CUMULATIVE_0N
 
 
-def test_build_0n_script_accumulates_xk22_instead_of_overwriting():
-    m = _load()
-    w = _route_result(m, "xk22", "AK", 15)
-    script = m.build_0n_script([w], "8/16")
-    # The accumulating branch: read the existing value first, then add to it
-    # (falling back to a plain set only when the cell was previously empty).
-    assert "set oldVal to value of cell AK of row todayRow of ws" in script
-    assert "(oldVal as number) + 15" in script
+def _sent(m, monkeypatch, w):
+    sent = []
+    monkeypatch.setattr(m.neon_excel, "batch_write",
+                        lambda sheet, writes, **kw: sent.append(writes) or {"ok": False, "error": "x"})
+    m.write_0n_via_daemon([w], "8/16")
+    return sent[0][0]
 
 
-def test_build_0n_script_still_overwrites_non_cumulative_habit():
-    """Sanity check the fix is scoped correctly: an ordinary VARIABLE_0N
-    habit NOT in CUMULATIVE_0N (e.g. hiit, whose write is the day's Toggl
-    total) still gets the plain overwrite, not accidentally swept into
-    accumulation."""
+def test_0n_write_accumulates_xk22_instead_of_overwriting(monkeypatch):
     m = _load()
-    w = _route_result(m, "hiit", "AE", 10)
-    script = m.build_0n_script([w], "8/16")
-    assert "set value of cell AE of row todayRow of ws to 10" in script
-    assert "oldVal" not in script
+    w = _route_result(m, "xk22", 37, 15)
+    assert _sent(m, monkeypatch, w)["mode"] == "add"        # old + 15, not a plain set
+
+
+def test_0n_write_still_overwrites_non_cumulative_habit(monkeypatch):
+    """An ordinary VARIABLE_0N habit NOT in CUMULATIVE_0N (hiit, whose write
+    is the day's Toggl total) still gets the plain set."""
+    m = _load()
+    w = _route_result(m, "hiit", 31, 10)
+    assert _sent(m, monkeypatch, w) == {"col": m.neon_cols.col_letter(31), "value": 10, "mode": "set"}

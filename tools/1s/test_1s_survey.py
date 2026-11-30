@@ -95,16 +95,13 @@ def test_no_formula_fields_in_form():
     assert not cols & {"P", "W", "X", "Y"}
 
 
-def test_applescript_targets_week_row_and_skips_blanks():
+def test_daemon_items_skip_blanks_and_no_raw_script_builder_is_left():
     m = _load()
-    script = m.build_applescript({"title": "T", "win": "", "missed": "n"},
-                                 dt.date(2026, 7, 12))
-    assert '"7.2"' in script
-    assert '("R" & weekRow)' in script          # title col
-    assert '("T" & weekRow)' in script          # missed col
-    assert '("AO" & weekRow)' not in script     # AO belongs to /1hcmc
-    assert '("S" & weekRow)' not in script      # blank win skipped
-    assert "save wb" in script
+    cols = [i["col"] for i in m.daemon_writes({"title": "T", "win": "", "missed": "n"})]
+    assert cols == ["R", "T"]                   # title, missed; blank win (S) skipped; AO is /1hcmc's
+    for name in ("build_applescript", "_as_applescript", "IX_OSA", "write_answers_daemon"):
+        assert not hasattr(m, name)
+    assert "set value of" not in (Path(m.__file__)).read_text()
 
 
 def _fake_0l(m, monkeypatch, dates, done):
@@ -245,18 +242,26 @@ def test_stalled_excel_retries_once(monkeypatch):
     assert len(calls) == 2
 
 
-def test_daemon_down_uses_raw(monkeypatch):
+@pytest.mark.parametrize("reply", [
+    {"ok": False, "error": "daemon_unreachable", "fallback": True},
+    {"ok": False, "timeout": True, "error": "excel-http timed out; not retried"},
+])
+def test_daemon_down_raises_and_never_goes_raw(monkeypatch, reply):
     m = _load()
-    _daemon(m, monkeypatch, [{"ok": False, "error": "daemon_unreachable", "fallback": True}])
-    seen = {}
-    class P:
-        stdout, stderr, returncode = "OK: weekRow=40 wrote=1", "", 0
-    def raw(cmd, input=None, timeout=None):
-        seen["script"] = input
-        return P
-    monkeypatch.setattr(m, "run_bounded", raw)
-    assert m.write_answers({"title": "T"}, dt.date(2026, 7, 12)) == "OK: weekRow=40 wrote=1"
-    assert "save wb" in seen["script"]
+    calls = _daemon(m, monkeypatch, [reply])        # run_bounded (ix-osa) asserts if called
+    with pytest.raises(RuntimeError, match=reply["error"][:12]):
+        m.write_answers({"title": "T"}, dt.date(2026, 7, 12))
+    assert len(calls) == 1
+
+
+def test_queued_write_is_a_save_and_is_not_retried(monkeypatch):
+    m = _load()
+    q = {"ok": False, "queued": True, "rid": "r1", "error": "queued: Excel is not answering"}
+    calls = _daemon(m, monkeypatch, [q])
+    answers = {f[0]: "a" for f in m.FIELDS}
+    out = m.write_answers(answers, dt.date(2026, 7, 12))
+    assert out.startswith("QUEUED: week 7.2 wrote=0 queued=5")
+    assert [len(c[1]) for c in calls] == [4, 1]     # every chunk sent once, none retried
 
 
 def test_test_guard_error_never_reaches_raw(monkeypatch):

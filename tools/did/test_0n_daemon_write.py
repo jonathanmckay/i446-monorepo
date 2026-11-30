@@ -58,24 +58,32 @@ def test_daemon_path_synthesizes_echo_and_pre_images(df, monkeypatch):
     {"ok": False, "error": "date_not_found_or_missing_target"},
     {"ok": True, "row": 293, "results": []},                               # echo mismatch
 ])
-def test_daemon_unavailable_returns_none_for_raw_fallback(df, monkeypatch, resp):
+def test_daemon_write_that_did_not_land_is_a_failed_write(df, monkeypatch, resp):
+    """2026-11-29: these used to return None, and main() then ran the raw
+    script over the same cells, outside the ledger and (after an echo
+    mismatch) on top of what the daemon had applied."""
     monkeypatch.setattr(df.neon_excel, "batch_write", lambda *a, **k: resp)
-    assert df.write_0n_via_daemon([_w(df, "hiit", 31)], "10/19") is None
+    res = df.write_0n_via_daemon([_w(df, "hiit", 31)], "10/19")
+    assert res is not None and res.returncode == 1 and "0n write failed" in res.stderr
+    assert df.verify_0n_output(res.stdout, [_w(df, "hiit", 31)]) is not None
 
 
-def test_daemon_exception_returns_none(df, monkeypatch):
+def test_daemon_exception_is_a_failed_write(df, monkeypatch):
     def boom(*a, **k):
         raise OSError("ssh died")
     monkeypatch.setattr(df.neon_excel, "batch_write", boom)
-    assert df.write_0n_via_daemon([_w(df, "hiit", 31)], "10/19") is None
+    res = df.write_0n_via_daemon([_w(df, "hiit", 31)], "10/19")
+    assert res.returncode == 1 and "ssh died" in res.stderr
 
 
-def test_step4_calls_daemon_before_raw_script():
+def test_no_raw_script_writes_any_neon_sheet():
+    """The daemon is the only writer: no script builders, no ix_run call."""
     src = (HERE / "did-fast.py").read_text()
-    i_daemon = src.index("on_result = write_0n_via_daemon(on_writes, target_date)")
-    i_raw = src.index("script = build_0n_script(on_writes, target_date)", i_daemon)
-    assert i_daemon < i_raw, "daemon must be tried first; raw ix-osa is the fallback"
-    assert "if on_result is None:" in src[i_daemon:i_raw]
+    for gone in ("def build_0n_script", "def build_1n_script", "def build_hcbi_script",
+                 "ix_run(script", "set value of cell", "set formula of"):
+        assert gone not in src, gone
+    assert "on_result = write_0n_via_daemon(on_writes, target_date)" in src
+    assert "_group_result = write_1n_via_daemon(group, week_mw)" in src
 
 
 # ---------------------------------------------------------------------------
@@ -130,10 +138,11 @@ def test_pre_image_text_restore_rule(df, r, expected):
     assert df._pre_image_text(r) == expected
 
 
-def test_1n_daemon_unavailable_returns_none(df, monkeypatch):
+def test_1n_daemon_write_that_did_not_land_is_a_failed_write(df, monkeypatch):
     monkeypatch.setattr(df.neon_excel, "batch_write",
                         lambda *a, **k: {"ok": False, "error": "date_not_found_or_missing_target"})
-    assert df.write_1n_via_daemon([_w1n(df, "1 cal", "K")], "10.3") is None
+    res = df.write_1n_via_daemon([_w1n(df, "1 cal", "K")], "10.3")
+    assert res.returncode == 1 and "date_not_found_or_missing_target" in res.stderr
 
 
 def test_hcbi_via_daemon_batch_with_idem(df, monkeypatch):
@@ -156,14 +165,6 @@ def test_hcbi_daemon_failure_is_rc1_with_stderr(df, monkeypatch):
                         lambda *a, **k: {"ok": False, "results": [{"ok": False, "error": "osascript_timeout"}]})
     res = df.append_hcbi_via_daemon([{"col": "I", "value": "+1"}], "10/19", src="did")
     assert res.returncode == 1 and "osascript_timeout" in res.stderr
-
-
-def test_step4b_calls_daemon_before_raw_1n_script():
-    src = (HERE / "did-fast.py").read_text()
-    i_daemon = src.index("_group_result = write_1n_via_daemon(group, week_mw)")
-    i_raw = src.index("script = build_1n_script(group, week_mw)", i_daemon)
-    assert "if _group_result is None:" in src[i_daemon:i_raw]
-    assert "build_hcbi_script" not in src.replace("# build_hcbi_script AppleScript", "")
 
 
 def test_timed_out_daemon_write_is_failed_not_retried_by_raw_script(df, monkeypatch):

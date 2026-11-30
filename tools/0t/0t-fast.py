@@ -49,7 +49,8 @@ HCMC_PROJECT_ID = 109932707
 
 # 0分 writes go through the excel-http daemon (lib/neon/excel) so they land in
 # the audit ledger — same ban as did-fast.py: raw AppleScript 0分 writes are
-# prohibited. Other sheets (0n) still use ix_run above.
+# prohibited. 0n goes the same way (no raw fallback since 2026-11-29); ix_run
+# is left for `save workbook` only.
 sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib"))
 from neon import excel as neon_excel  # noqa: E402
 
@@ -227,62 +228,35 @@ def mark_night_hcmc(minutes: int, target_date: date) -> dict:
     except Exception:
         col = "P"
     md = f"{target_date.month}/{target_date.day}"
-    # Daemon path (journaled + semantic ledger, Neon-off-Excel step 2b):
-    # read, keep a manual value, else write the detected minutes as a NUMBER.
+    # Daemon only (journaled + semantic ledger): read, keep a manual value,
+    # else write the detected minutes as a NUMBER. No raw script behind it
+    # (2026-11-29): the daemon queues what Excel cannot take, and a raw write
+    # on top of that is a double write the ledger never sees.
     try:
         rd = neon_excel.read("0n", col, date=md)
         if rd.get("error") == "queue_pending":
             # Writes are queued behind a down Excel and the daemon refuses
-            # reads: the cell cannot be checked for a manual value, and a raw
-            # write now would land ahead of the queued ones (2026-11-25).
+            # reads: the cell cannot be checked for a manual value.
             return {"write": "SKIPPED: Neon writes are queued, cell not readable; rerun /0t later"}
-        if rd.get("ok") and not rd.get("fallback"):
-            prev = str(rd.get("value") or "").strip()
-            if prev not in ("", "0", "0.0"):
-                return {"write": f"SKIPPED: manual value {prev} kept, row={rd.get('row')}"}
-            # fallback=False: the client must not write the cell on its own
-            # when the daemon is unreachable; the raw script below is the one
-            # fallback, so the cell is never written twice.
-            wr = neon_excel.batch_write("0n", [{"col": col, "value": int(minutes)}],
-                                        row=rd.get("row"), src=f"0t night hcmc {target_date.isoformat()}",
-                                        fallback=False)
-            if wr.get("ok") and not wr.get("fallback"):
-                return {"write": f"OK: night hcmc={minutes} row={wr.get('row')}"}
-            if neon_excel.is_queued(wr):
-                # Recorded by the daemon; it lands when Excel answers. Writing
-                # it another way is what the queue forbids.
-                return {"write": f"QUEUED: night hcmc={minutes} row={rd.get('row')}"}
-    except Exception as e:  # noqa: BLE001 — fall through to the raw script
-        print(f"night hcmc daemon path failed ({e}); using ix-osa", file=sys.stderr)
-    script = f'''tell application "Microsoft Excel"
-    set theSheet to sheet "0n" of workbook "Neon分v12.2.xlsx"
-    set targetRow to 0
-    repeat with r from 3 to 500
-        set cellDate to value of cell 3 of row r of theSheet
-        if cellDate is not missing value then
-            try
-                set m to (month of (cellDate as date)) as integer
-                set d to day of (cellDate as date)
-                if m = {target_date.month} and d = {target_date.day} then
-                    set targetRow to r
-                    exit repeat
-                end if
-            end try
-        end if
-    end repeat
-    if targetRow = 0 then return "ERROR: date {target_date.month}/{target_date.day} not found"
-    set prev to string value of range ("{col}" & targetRow) of theSheet
-    if prev = "" or prev = "0" then
-        set value of range ("{col}" & targetRow) of theSheet to {minutes}
-        return "OK: night hcmc={minutes} row=" & targetRow
-    end if
-    return "SKIPPED: manual value " & prev & " kept, row=" & targetRow
-end tell'''
-    res = ix_run(script, timeout=30.0)
-    out = res.stdout.strip()
-    if res.returncode != 0 or not out or out.startswith("ERROR"):
-        return {"error": out or res.stderr.strip()}
-    return {"write": out}
+        if not rd.get("ok") or rd.get("fallback"):
+            return {"error": f"night hcmc NOT written: excel-http read failed "
+                             f"({rd.get('error') or 'daemon unreachable'})"}
+        prev = str(rd.get("value") or "").strip()
+        if prev not in ("", "0", "0.0"):
+            return {"write": f"SKIPPED: manual value {prev} kept, row={rd.get('row')}"}
+        # fallback=False: the client must not write the cell on its own
+        # when the daemon is unreachable.
+        wr = neon_excel.batch_write("0n", [{"col": col, "value": int(minutes)}],
+                                    row=rd.get("row"), src=f"0t night hcmc {target_date.isoformat()}",
+                                    fallback=False)
+    except Exception as e:  # noqa: BLE001
+        return {"error": f"night hcmc NOT written: excel-http call failed ({e})"}
+    if wr.get("ok") and not wr.get("fallback"):
+        return {"write": f"OK: night hcmc={minutes} row={wr.get('row')}"}
+    if neon_excel.is_queued(wr):
+        # Recorded by the daemon; it lands when Excel answers.
+        return {"write": f"QUEUED: night hcmc={minutes} row={rd.get('row')}"}
+    return {"error": f"night hcmc NOT written: excel-http write failed ({wr.get('error')})"}
 
 
 # ── Sleep dock ───────────────────────────────────────────────────────────────
@@ -411,6 +385,9 @@ def write_sleep_dock(dock: float, yesterday: date) -> dict:
     term = f"-{dock:g}"
     res = neon_excel.append("0分", DOCK_COL_0FEN, date=date_str,
                             value=term, src=DOCK_SRC)
+    if neon_excel.is_queued(res):
+        # Recorded by the daemon; it lands when Excel answers.
+        return {"write": f"QUEUED: {term} → 0分!{DOCK_COL_0FEN} {date_str}"}
     if not res.get("ok"):
         return {"error": f"append failed: {res}"}
     return {"write": f"{term} → 0分!{DOCK_COL_0FEN} {date_str}",
@@ -442,52 +419,24 @@ def compute_sleep(yesterday: date, today: date) -> int:
 
 
 def write_sleep(sleep_minutes: int, today: date) -> str:
-    """Write sleep minutes to 0₦ column D for today. Daemon first (journaled +
-    semantic ledger, number stays a number); the raw ix-osa script below is
-    the daemon-down fallback (this runs unattended from Ix cron at 14:00, so
-    the fallback stays — there is no dtd retry behind it)."""
+    """Write sleep minutes to 0₦ column D for today, through the excel-http
+    daemon only (journaled + semantic ledger, number stays a number). No raw
+    script behind it (2026-11-29): a write Excel cannot take is queued by the
+    daemon, which is success here; anything else raises and nothing is written."""
     month = today.month
     day = today.day
     try:
-        # fallback=False: see mark_night_hcmc. A queued write is accepted, not
-        # rewritten raw (2026-11-25: the old test, "not ok", sent queued and
-        # timed-out replies to the raw script).
+        # fallback=False: the client must not write the cell on its own.
         wr = neon_excel.batch_write("0n", [{"col": "D", "value": int(sleep_minutes)}],
                                     date=f"{month}/{day}", src="0t sleep", fallback=False)
-        if wr.get("ok") and not wr.get("fallback"):
-            r0 = (wr.get("results") or [{}])[0]
-            return f"OK: sleep={r0.get('value', sleep_minutes)} row={wr.get('row')}"
-        if neon_excel.is_queued(wr):
-            return f"QUEUED: sleep={sleep_minutes} (recorded by excel-http; lands when Excel answers)"
-        print(f"sleep daemon write unavailable ({wr.get('error')}); using ix-osa", file=sys.stderr)
     except Exception as e:  # noqa: BLE001
-        print(f"sleep daemon write failed ({e}); using ix-osa", file=sys.stderr)
-    script = f'''tell application "Microsoft Excel"
-    set theSheet to sheet "0n" of workbook "Neon分v12.2.xlsx"
-    set todayRow to 0
-    repeat with r from 3 to 500
-        set cellDate to value of cell 3 of row r of theSheet
-        if cellDate is not missing value then
-            try
-                set m to (month of (cellDate as date)) as integer
-                set d to day of (cellDate as date)
-                if m = {month} and d = {day} then
-                    set todayRow to r
-                    exit repeat
-                end if
-            end try
-        end if
-    end repeat
-    if todayRow = 0 then return "ERROR: date {month}/{day} not found"
-    set value of cell 4 of row todayRow of theSheet to {sleep_minutes}
-    set writtenVal to value of cell 4 of row todayRow of theSheet
-    return "OK: sleep=" & (writtenVal as text) & " row=" & todayRow
-end tell'''
-    res = ix_run(script, timeout=30.0)
-    out = res.stdout.strip()
-    if res.returncode != 0 or not out or out.startswith("ERROR"):
-        raise RuntimeError(f"sleep write failed (rc={res.returncode}): {out or res.stderr.strip()}")
-    return out
+        raise RuntimeError(f"sleep NOT written: excel-http call failed ({e})")
+    if wr.get("ok") and not wr.get("fallback"):
+        r0 = (wr.get("results") or [{}])[0]
+        return f"OK: sleep={r0.get('value', sleep_minutes)} row={wr.get('row')}"
+    if neon_excel.is_queued(wr):
+        return f"QUEUED: sleep={sleep_minutes} (recorded by excel-http; lands when Excel answers)"
+    raise RuntimeError(f"sleep NOT written: excel-http write failed ({wr.get('error')})")
 
 
 def refresh_points_cache() -> str:

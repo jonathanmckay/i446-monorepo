@@ -85,8 +85,9 @@ ix_run = _ix_mod.run
 # lib/neon/excel so they land in the audit ledger with a `src` label and get
 # chain-checked. Raw AppleScript 0分 writes are banned (2026-07-28 migration
 # after the batch AppleScript path wrote +15+10 to 0分!R invisibly on 7/27);
-# the no-raw-0fen regression test scans this file to enforce the ban. Reads
-# and other sheets (0n/1n+/hcbi) still use ix_run.
+# the no-raw-0fen regression test scans this file to enforce the ban. Since
+# 2026-11-29 no sheet is written by a raw script: 0n, 1n+ and hcbi go through
+# the daemon too, and a failed write fails.
 from neon import excel as neon_excel  # noqa: E402 (path inserted above)
 from neon import cols as neon_cols  # noqa: E402
 from neon.rates import VARIABLE_1N_BASES, VARIABLE_SESSION_BONUS  # noqa: E402
@@ -2291,80 +2292,8 @@ def route_items(items: list[ParsedItem], headers: dict, tq: dict,
 
 
 # ---------------------------------------------------------------------------
-# Batched AppleScript writes
+# Batched Neon writes (through the excel-http daemon)
 # ---------------------------------------------------------------------------
-
-def _0n_row_lookup(month, day) -> str:
-    """AppleScript that sets `todayRow` to the 0n row whose col-C date is
-    month/day (0 if none). Reads C3:C500 in ONE Apple Event and loops in
-    AppleScript; the old loop asked Excel for each cell, ~286 events, which
-    took ~50s on Ix, and 0l paid it twice (0n write + completion-time stamp):
-    the /0s "marking 0l done" stall (2026-10-12). Runs outside the Excel tell
-    block because `date` is an Excel property name in there."""
-    return f'''tell application "Microsoft Excel"
-    set dateVals to value of range "C3:C500" of sheet "0n" of workbook "Neon分v12.2.xlsx"
-end tell
-set todayRow to 0
-repeat with i from 1 to count of dateVals
-    set cellDate to item 1 of item i of dateVals
-    if class of cellDate is date then
-        if ((month of cellDate) as integer) = {month} and (day of cellDate) = {day} then
-            set todayRow to i + 2
-            exit repeat
-        end if
-    end if
-end repeat'''
-
-
-def build_0n_script(writes: list[RouteResult], target_date: str) -> Optional[str]:
-    """Build AppleScript for batch 0₦ writes."""
-    if not writes:
-        return None
-
-    parts = target_date.split("/")
-    month, day = parts[0], parts[1]
-
-    set_lines = []
-    verify_lines = []
-    pre_lines = []
-    for w in writes:
-        is_cumulative = _adds_0n(w)
-        col = w.col_num
-        val = w.write_value
-        # Pre-image capture (for ctrl-z undo): read the cell BEFORE writing.
-        pre_lines.append(f'''    set pv{col} to value of cell {col} of row todayRow of ws
-    if pv{col} is missing value then
-        set preOut to preOut & "PRE" & (character id 9) & "{col}" & (character id 9) & linefeed
-    else
-        set preOut to preOut & "PRE" & (character id 9) & "{col}" & (character id 9) & (pv{col} as text) & linefeed
-    end if''')
-        if is_cumulative:
-            set_lines.append(f'''    set oldVal to value of cell {col} of row todayRow of ws
-    if oldVal is missing value or (oldVal as text) = "" or (oldVal as text) = "0" then
-        set value of cell {col} of row todayRow of ws to {val}
-    else
-        set value of cell {col} of row todayRow of ws to (oldVal as number) + {val}
-    end if''')
-        else:
-            set_lines.append(f"    set value of cell {col} of row todayRow of ws to {val}")
-        verify_lines.append(
-            f'    set v{col} to value of cell {col} of row todayRow of ws\n'
-            f'    set results to results & "{col}=" & (v{col} as text) & "|"'
-        )
-
-    script = f'''{_0n_row_lookup(month, day)}
-if todayRow = 0 then return "ERROR: date {target_date} not found"
-tell application "Microsoft Excel"
-    set ws to sheet "0n" of workbook "Neon分v12.2.xlsx"
-    set preOut to ""
-{chr(10).join(pre_lines)}
-{chr(10).join(set_lines)}
-    set results to ""
-{chr(10).join(verify_lines)}
-    return "OK:row=" & todayRow & "|" & results & linefeed & preOut
-end tell'''
-    return script
-
 
 def _queued_proc(path: str, resp: dict, what: str):
     """CompletedProcess for a write excel-http accepted but has not applied
@@ -2386,16 +2315,28 @@ def _queued_rid(proc) -> Optional[str]:
     return getattr(proc, "queued_rid", None) if proc is not None else None
 
 
+def _daemon_failed(path: str, what: str, why: str):
+    """CompletedProcess for a daemon write that did not land. rc 1, and no
+    raw-script takeover (removed 2026-11-29): the script wrote outside the
+    ledger, and after a mid-batch error, an echo mismatch or an unflagged
+    timeout it wrote on top of whatever the daemon had already applied.
+    With the write queue on, an Excel that is not answering is a `queued`
+    reply, so what reaches here is a refused request or a dead daemon."""
+    print(f"✗ {what} failed: {why}; nothing was written outside the daemon", file=sys.stderr)
+    return subprocess.CompletedProcess(args=["excel-http", path], returncode=1,
+                                       stdout="", stderr=f"{what} failed: {why}")
+
+
 def write_0n_via_daemon(writes: list[RouteResult], target_date: str,
                         src: Optional[str] = None):
     """0n habit writes through the excel-http daemon (POST /batch_write), one
     round-trip, journaled + double-written to the semantic ledger
     (Neon-off-Excel step 2, 2026-10-19). Returns a CompletedProcess-shaped
-    object whose stdout mimics build_0n_script's echo
-    ("OK:row=N|<col>=<val>|...\nPRE\t<col>\t<prev>") so verify_0n_output and
-    parse_pre_lines (ctrl-z pre-images) are unchanged; None when the daemon
-    is unreachable or refuses, in which case the caller falls back to the raw
-    AppleScript path. Cumulative habits (CUMULATIVE_0N) use mode "add"."""
+    object whose stdout is the echo verify_0n_output and parse_pre_lines
+    (ctrl-z pre-images) read ("OK:row=N|<col>=<val>|...\nPRE\t<col>\t<prev>").
+    A write the daemon did not apply comes back rc 1 (_daemon_failed); None
+    only when there is nothing to write. Cumulative habits (CUMULATIVE_0N)
+    use mode "add"."""
     if not writes:
         return None
     body = []
@@ -2404,17 +2345,14 @@ def write_0n_via_daemon(writes: list[RouteResult], target_date: str,
                      "mode": "add" if _adds_0n(w) else "set"})
     try:
         # fallback=False: with the daemon unreachable the client must not write
-        # on its own. Its per-cell ssh fallback applies "set" cells and returns
-        # fallback=True, which is read below as "unavailable", and the caller
-        # then runs build_0n_script over the same cells: two writers. The raw
-        # script is the only writer when the daemon is down.
+        # on its own (its per-cell ssh fallback is a second, unjournaled
+        # writer). The daemon is the only writer.
         resp = neon_excel.batch_write(
             "0n", body, date=target_date,
             src=src or ("did " + ", ".join(w.item.name for w in writes)),
             fallback=False)
     except Exception as e:  # noqa: BLE001
-        print(f"0n daemon write failed, falling back to ix-osa: {e}", file=sys.stderr)
-        return None
+        return _daemon_failed("/batch_write", "0n write", f"{type(e).__name__}: {e}")
     if neon_excel.is_queued(resp):
         return _queued_proc("/batch_write", resp, "0n write")
     if resp and resp.get("timeout"):
@@ -2424,14 +2362,11 @@ def write_0n_via_daemon(writes: list[RouteResult], target_date: str,
         return subprocess.CompletedProcess(args=["excel-http", "/batch_write"], returncode=1,
                                            stdout="", stderr=resp.get("error") or "timeout")
     if not resp or not resp.get("ok") or resp.get("fallback"):
-        print(f"0n daemon write unavailable ({(resp or {}).get('error')}), falling back to ix-osa",
-              file=sys.stderr)
-        return None
+        return _daemon_failed("/batch_write", "0n write", str((resp or {}).get("error") or "daemon unreachable"))
     results = resp.get("results") or []
     if len(results) != len(writes):
-        print(f"0n daemon write echo mismatch ({len(results)}/{len(writes)}); treating as failed",
-              file=sys.stderr)
-        return None
+        return _daemon_failed("/batch_write", "0n write",
+                              f"echo mismatch ({len(results)}/{len(writes)} cells), check the row by hand")
     echo = f"OK:row={resp.get('row')}|"
     pre_lines = []
     for w, r in zip(writes, results):
@@ -2530,12 +2465,12 @@ def _pre_image_text(r: dict) -> str:
 def write_1n_via_daemon(writes: list[RouteResult], week_mw: str,
                         src: Optional[str] = None):
     """1n+ week-cell writes through the daemon (POST /batch_write, one
-    round-trip, journaled row-anchored with `week`, double-written). Mirrors
-    build_1n_script: cumulative → append "+inc", variable → append "+minutes",
-    standard → set minutes (1 when unknown). Synthesizes the raw script's
-    echo ("weekRow=N|<col>=<val>|…" + PRE lines) so the week_row regex and
-    parse_pre_lines are unchanged. None → caller falls back to the raw
-    script (daemon unreachable / week row missing)."""
+    round-trip, journaled row-anchored with `week`, double-written):
+    cumulative → append "+inc", variable → append "+minutes", standard → set
+    minutes (1 when unknown). Echoes "weekRow=N|<col>=<val>|…" + PRE lines
+    for the week_row regex and parse_pre_lines. A write the daemon did not
+    apply (unreachable, week row missing) comes back rc 1 (_daemon_failed);
+    None only when there is nothing to write."""
     if not writes:
         return None
     body = []
@@ -2548,18 +2483,15 @@ def write_1n_via_daemon(writes: list[RouteResult], week_mw: str,
             body.append({"col": w.col_letter, "value": w.write_value or 1, "mode": "set"})
     try:
         # fallback=False (bug 2026-11-25): with the daemon unreachable the
-        # client's own ssh fallback appended each cell and returned
-        # fallback=True; that is read below as "unavailable", the caller ran
-        # build_1n_script, and the minutes were appended a second time. The
-        # client now writes nothing in that case, so the raw script is the
-        # only writer.
+        # client's own ssh fallback appended each cell, and the caller's raw
+        # script then appended the minutes a second time. The client writes
+        # nothing in that case and there is no raw script any more.
         resp = neon_excel.batch_write(
             "1n+", body, date=week_mw,
             src=src or ("did " + ", ".join(w.item.name for w in writes)),
             fallback=False)
     except Exception as e:  # noqa: BLE001
-        print(f"1n+ daemon write failed, falling back to ix-osa: {e}", file=sys.stderr)
-        return None
+        return _daemon_failed("/batch_write", "1n+ write", f"{type(e).__name__}: {e}")
     if neon_excel.is_queued(resp):
         return _queued_proc("/batch_write", resp, "1n+ write")
     if resp and resp.get("timeout"):
@@ -2569,14 +2501,11 @@ def write_1n_via_daemon(writes: list[RouteResult], week_mw: str,
         return subprocess.CompletedProcess(args=["excel-http", "/batch_write"], returncode=1,
                                            stdout="", stderr=resp.get("error") or "timeout")
     if not resp or not resp.get("ok") or resp.get("fallback"):
-        print(f"1n+ daemon write unavailable ({(resp or {}).get('error')}), falling back to ix-osa",
-              file=sys.stderr)
-        return None
+        return _daemon_failed("/batch_write", "1n+ write", str((resp or {}).get("error") or "daemon unreachable"))
     results = resp.get("results") or []
     if len(results) != len(writes):
-        print(f"1n+ daemon write echo mismatch ({len(results)}/{len(writes)}); treating as failed",
-              file=sys.stderr)
-        return None
+        return _daemon_failed("/batch_write", "1n+ write",
+                              f"echo mismatch ({len(results)}/{len(writes)} cells), check the week row by hand")
     echo = f"weekRow={resp.get('row')}|"
     pre_lines = []
     for w, r in zip(writes, results):
@@ -2821,87 +2750,6 @@ def append_hcbi_via_daemon(appends: list[dict], target_date: str, src: str):
         print(f"hcbi ledger chain broken on {broken} (edited outside the daemon)", file=sys.stderr)
     return subprocess.CompletedProcess(args=["excel-http", "/batch"], returncode=0,
                                        stdout=f"OK:hcbi row={row}", stderr="")
-
-
-def build_1n_script(writes: list[RouteResult], week_mw: str) -> Optional[str]:
-    """Build AppleScript for batch 1n+ writes. Finds week row, reads row 3 points, writes."""
-    if not writes:
-        return None
-
-    # Build per-column write + verify lines
-    write_lines = []
-    verify_lines = []
-    pre_lines = []
-    for w in writes:
-        col = w.col_letter
-        # Pre-image capture (for ctrl-z undo): formula text before writing.
-        pre_lines.append(f'''    try
-        set pf{col} to (formula of range ("{col}" & weekRow) of ws1n) as text
-    on error
-        set pf{col} to ""
-    end try
-    set preOut to preOut & "PRE" & (character id 9) & "{col}" & (character id 9) & pf{col} & linefeed''')
-        if w.is_cumulative_1n:
-            inc = w.cumulative_increment
-            write_lines.append(f'''    set theCellCum to range ("{col}" & weekRow) of ws1n
-    set oldFormulaCum to formula of theCellCum
-    if oldFormulaCum = "" or oldFormulaCum = "0" then
-        set formula of theCellCum to "=0+{inc}"
-    else if character 1 of oldFormulaCum is not "=" then
-        set formula of theCellCum to "=" & oldFormulaCum & "+{inc}"
-    else
-        set formula of theCellCum to oldFormulaCum & "+{inc}"
-    end if''')
-        elif w.is_variable_1n:
-            # Variable 1n+ tasks: append MINUTES to the formula so a week of
-            # repeated sessions accumulates (2026-07-27 redesign — the cell
-            # records time; points go to 0fen separately).
-            val = w.write_value or 1
-            write_lines.append(f'''    set theCell1n to range ("{col}" & weekRow) of ws1n
-    set oldFormula1n to formula of theCell1n
-    if oldFormula1n = "" or oldFormula1n = "0" then
-        set formula of theCell1n to "=0+{val}"
-    else if character 1 of oldFormula1n is not "=" then
-        set formula of theCell1n to "=" & oldFormula1n & "+{val}"
-    else
-        set formula of theCell1n to oldFormula1n & "+{val}"
-    end if''')
-        else:
-            # 2026-07-27 redesign: the cell records the MINUTES the habit took
-            # (1 when unknown), never the points — those land on 0fen via the
-            # row-5 expected-points reference (step 4c's append_0fen_batch).
-            write_lines.append(
-                f'''    set value of range ("{col}" & weekRow) of ws1n to {w.write_value or 1}''')
-        verify_lines.append(
-            f'    set v{col} to string value of range ("{col}" & weekRow) of ws1n\n'
-            f'    set results to results & "{col}=" & v{col} & "|"'
-        )
-
-    script = f'''tell application "Microsoft Excel"
-    set wb to workbook "Neon分v12.2.xlsx"
-    set ws1n to sheet "1n+" of wb
-    set weekRow to 0
-    repeat with r from 4 to 100
-        set bVal to string value of range ("B" & r) of ws1n
-        if bVal = "{week_mw}" then
-            set weekRow to r
-            exit repeat
-        end if
-    end repeat
-    -- NO same-month fallback: when the new week's row doesn't exist yet
-    -- (Sunday, before the row is added), the old fallback silently credited
-    -- LAST week's row — backward-looking data corruption (2026-07-27: a
-    -- Sunday /1-2g landed on the 7.3 row). Failing loudly is recoverable;
-    -- a wrong-week write is invisible.
-    if weekRow = 0 then return "ERROR: week {week_mw} not found"
-    set preOut to ""
-{chr(10).join(pre_lines)}
-{chr(10).join(write_lines)}
-    set results to "weekRow=" & weekRow & "|"
-{chr(10).join(verify_lines)}
-    return "OK:" & results & linefeed & preOut
-end tell'''
-    return script
 
 
 def parse_pre_lines(stdout: str) -> dict[str, str]:
@@ -4843,13 +4691,9 @@ def main():
 
     on_result = None
     if on_writes:
-        # Daemon first (journaled + semantic ledger); the raw ix-osa script
-        # is the daemon-down fallback only (Neon-off-Excel step 2).
+        # The daemon is the only writer (journaled + semantic ledger). A
+        # failed write is rc 1; there is no raw-script fallback (2026-11-29).
         on_result = write_0n_via_daemon(on_writes, target_date)
-        if on_result is None:
-            script = build_0n_script(on_writes, target_date)
-            if script:
-                on_result = ix_run(script, timeout=30.0)
 
     # 4a-ii'. Long-session bonus (JM 2026-11-03): an o314 write that puts
     # AQ's day total at 30m+ earns 0.5分 for every minute of the day,
@@ -4933,13 +4777,9 @@ def main():
                         filled_prev_week[r.col_letter] = _week
             by_week.setdefault(_week, []).append(r)
         for week_mw, group in by_week.items():
-            # Daemon first (journaled + semantic ledger); raw ix-osa script is
-            # the daemon-down fallback only (Neon-off-Excel step 2b).
+            # The daemon is the only writer; a failed write is rc 1, with no
+            # raw-script fallback (2026-11-29).
             _group_result = write_1n_via_daemon(group, week_mw)
-            if _group_result is None:
-                script = build_1n_script(group, week_mw)
-                if script:
-                    _group_result = ix_run(script, timeout=30.0)
             if _group_result is not None:
                 # A failed group must stay visible past later successes.
                 if one_n_result is None or one_n_result.returncode == 0:

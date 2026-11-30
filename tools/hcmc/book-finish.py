@@ -20,8 +20,8 @@ Flips `status: reading` -> `status: finished` and adds a `finished: <date>`
 line, leaving every other field (author, isbn, draft: true, etc.) untouched
 so the file still works as a stub for a later `/bookreview`. Then increments
 the current Sunday-anchored week's row, column AM, in the live
-Neon分v12.2.xlsx `1分+1s` sheet via ix-osa.sh (the only host allowed to write
-that workbook).
+Neon分v12.2.xlsx `1分+1s` sheet through the excel-http daemon (the only writer
+of that workbook).
 """
 
 from __future__ import annotations
@@ -29,16 +29,13 @@ from __future__ import annotations
 import datetime
 import os
 import re
-import subprocess
 import sys
 
 sys.path.insert(0, os.path.expanduser("~/i446-monorepo/lib"))
 from neon import excel as neon_excel  # noqa: E402  excel-http daemon client (journaled writes)
 
 REVIEWS = os.path.expanduser("~/vault/hcmc/reviews")
-IX_OSA = os.path.expanduser("~/.claude/skills/_lib/ix-osa.sh")
 SHEET = "1分+1s"
-WORKBOOK = "Neon分v12.2.xlsx"
 COL = "AM"
 
 # Mirrors week_row_label() in tools/1s/1s-survey.py — keep in sync if that
@@ -108,61 +105,24 @@ def find_book_files():
             yield p, fm_lines, body
 
 
-def run_ix_osa(script):
-    proc = subprocess.run(["bash", IX_OSA], input=script, capture_output=True, text=True)
-    out = (proc.stdout or "").strip()
-    err = (proc.stderr or "").strip()
-    if proc.returncode != 0:
-        return False, out or err or f"ix-osa.sh exited {proc.returncode}"
-    return True, out
-
-
 def bump_books_read(today: datetime.date):
     label = week_row_label(current_week_sunday(today))
-    # Daemon first: mode "add" is the same read-modify-write inside ONE
-    # osascript, journaled (Neon-off-Excel step 2c, 2026-10-19). The week
-    # label resolves through the daemon's 1分+1s col-A lookup.
+    # Daemon only: mode "add" is a read-modify-write inside ONE osascript,
+    # journaled (Neon-off-Excel step 2c, 2026-10-19). The week label resolves
+    # through the daemon's 1分+1s col-A lookup. No raw ix-osa script behind it
+    # (2026-11-29): a +1 the daemon queued will land, and a raw +1 on top of
+    # it would count the book twice.
     try:
         r = neon_excel.batch_write(SHEET, [{"col": COL, "value": 1, "mode": "add"}],
                                    date=label, src="book finished", fallback=False)
-        if r.get("ok"):
-            res = (r.get("results") or [{}])[0]
-            return True, f"OK: {COL}{r.get('row')}={res.get('value')}"
-        if not r.get("fallback"):
-            return False, f"daemon: {r.get('error') or r}"
     except Exception as e:  # noqa: BLE001
-        print(f"book-finish daemon path failed ({e}); using ix-osa", file=sys.stderr)
-    script = f'''
-tell application "Microsoft Excel"
-    set wb to workbook "{WORKBOOK}"
-    set ws to worksheet "{SHEET}" of wb
-    set weekRow to 0
-    set r to 2
-    repeat while r < 400
-        set aVal to ""
-        try
-            set aVal to (value of range ("A" & r) of ws) as text
-        end try
-        if aVal is "{label}" then
-            set weekRow to r
-            exit repeat
-        end if
-        if aVal is "" then
-            exit repeat
-        end if
-        set r to r + 1
-    end repeat
-    if weekRow = 0 then return "ERROR: week {label} not found in {SHEET} col A"
-    set theCell to range ("{COL}" & weekRow) of ws
-    set curVal to 0
-    try
-        set curVal to (value of theCell) as number
-    end try
-    set value of theCell to curVal + 1
-    return "OK: {COL}" & weekRow & "=" & (curVal + 1)
-end tell
-'''
-    return run_ix_osa(script)
+        return False, f"daemon: {e}"
+    if r.get("ok") and not r.get("fallback"):
+        res = (r.get("results") or [{}])[0]
+        return True, f"OK: {COL}{r.get('row')}={res.get('value')}"
+    if neon_excel.is_queued(r):
+        return True, f"QUEUED: week {label} (recorded by excel-http; lands when Excel answers)"
+    return False, f"daemon: {r.get('error') or r}"
 
 
 def _parse_date(value):

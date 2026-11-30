@@ -21,31 +21,25 @@ def test_motivation_targets_tomorrow_row():
     assert mot[2] == "D" and mot[3] == "tomorrow"
 
 
-def test_build_writes_today_and_tomorrow_and_skips_empty():
-    ans = {"title": "Good day", "neon": "8", "motivation": "ship it", "win": ""}
-    s = z.build_applescript(ans, TODAY)
-    # date lookups for both rows present
-    assert 'if bv = "2026-7-14" then set todayRow to i + 2' in s
-    assert 'if bv = "2026-7-15" then set tomRow to i + 2' in s
-    # text field → today row, quoted
-    assert 'set value of range ("E" & todayRow) of ws to "Good day"' in s
-    # num field → numeric, no quotes
-    assert 'set value of range ("K" & todayRow) of ws to 8.0' in s
-    # motivation → tomorrow row, guarded
-    assert 'if tomRow > 0 then' in s
-    assert 'set value of range ("D" & tomRow) of ws to "ship it"' in s
-    # empty field never written
-    assert '"H" &' not in s
+def test_daemon_items_today_and_tomorrow_and_skip_empty():
+    today, tomorrow = z.daemon_writes(
+        {"title": "Good day", "neon": "8", "motivation": "ship it", "win": ""})
+    assert {"col": "E", "value": "Good day", "mode": "text"} in today   # text → reviewed day
+    assert {"col": "K", "value": 8.0} in today                          # num stays a number
+    assert tomorrow == [{"col": "D", "value": "ship it", "mode": "text"}]  # motivation → next day
+    assert "H" not in [i["col"] for i in today]                         # empty field never written
 
 
-def test_multiline_and_quotes_escaped():
-    s = z.build_applescript({"thankful": 'a "b"\nc'}, TODAY)
-    assert '"a \\"b\\"" & linefeed & "c"' in s
+def test_no_raw_applescript_writer_is_left():
+    """2026-11-29: excel-http is the only writer; the ix-osa script is gone."""
+    for name in ("build_applescript", "_as_applescript", "IX_OSA", "write_answers_daemon"):
+        assert not hasattr(z, name)
+    assert "set value of" not in (Path(__file__).parent / "0s.py").read_text()
 
 
 def test_non_numeric_num_field_skipped():
-    s = z.build_applescript({"neon": "high"}, TODAY)
-    assert '"K" &' not in s
+    today, _tom = z.daemon_writes({"neon": "high"})
+    assert "K" not in [i["col"] for i in today]
 
 
 # ── Shared BackgroundWriter adoption (2026-08-11) ───────────────────────────
@@ -92,11 +86,17 @@ def test_review_date_arg_is_the_reviewed_day():
     assert z._review_date("2026-07-13") == dt.date(2026, 7, 13)
 
 
-def test_default_run_writes_main_to_yesterday_motivation_to_today():
+def test_default_run_writes_main_to_yesterday_motivation_to_today(monkeypatch):
     rd = z._review_date(None)                 # yesterday
-    s = z.build_applescript({"title": "x", "motivation": "m"}, rd)
-    assert 'if bv = "%s" then set todayRow to i + 2' % z._ymd(rd) in s          # main -> reviewed day
-    assert 'if bv = "%s" then set tomRow to i + 2' % z._ymd(rd + dt.timedelta(days=1)) in s  # motivation -> next day
+    seen = []
+
+    def fake(sheet, items, date, src, fallback):
+        seen.append((date, [w["col"] for w in items]))
+        return {"ok": True, "row": 10, "results": items}
+    monkeypatch.setattr(z.neon_excel, "batch_write", fake)
+    z.write_answers({"title": "x", "motivation": "m"}, rd)
+    assert seen == [(z._mdy(rd), ["E"]),                              # main -> reviewed day
+                    (z._mdy(rd + dt.timedelta(days=1)), ["D"])]       # motivation -> next day
 
 
 def test_points_checked_is_last_and_has_no_column():
@@ -106,10 +106,9 @@ def test_points_checked_is_last_and_has_no_column():
 
 
 def test_points_checked_never_written_to_excel():
-    s = z.build_applescript({"points_checked": "1", "title": "x"}, TODAY)
-    assert "points_checked" not in s
+    today, tomorrow = z.daemon_writes({"points_checked": "1", "title": "x"})
     # only the real field (title) produces a write
-    assert s.count("set value of range") == 1
+    assert len(today) == 1 and tomorrow == []
 
 
 def test_points_checked_1_marks_0l_done():
@@ -233,27 +232,6 @@ def test_marked_done_requires_actual_write_success():
     assert ok_check_idx < marked_done_idx, "success message must be gated on the actual write result"
 
 
-def test_row_lookup_is_one_range_read_not_a_per_row_loop():
-    """Bug 2026-10-17 ("I just tried filling out 0s for 10.13, it didn't write
-    to neon"): the date lookup read col B one cell per Apple event, 600 rows x
-    2 = 1,200 events, measured 154 s on ix (vs 4.6 s for one range read), so
-    the write timed out at 60 s every time. The script must read B3:B600 once
-    and scan in memory."""
-    script = z.build_applescript({"title": "x"}, dt.date(2026, 10, 13))
-    assert 'set bvals to value of range "B3:B600" of ws' in script
-    assert 'range ("B" & r)' not in script and "repeat with r from 3 to 600" not in script
-    assert 'if bv = "2026-10-13" then set todayRow to i + 2' in script
-    assert 'if bv = "2026-10-14" then set tomRow to i + 2' in script
-
-
-def test_row_lookup_matches_date_value_not_display_format():
-    """2026-11-03: col B's display moved m/d/yy -> yyyy.mm.dd. The lookup keys
-    on the cell's date value, so no display string may appear in the script."""
-    script = z.build_applescript({"title": "x"}, dt.date(2026, 11, 3))
-    assert "string value" not in script and "11/3/26" not in script and "2026.11.03" not in script
-    assert '((class of cv) as text) is "date"' in script and '"2026-11-3"' in script
-
-
 # ── 2026-10-26: "save 0s in the background ... it hung or took > 10 seconds" ──
 # A slow Excel took 7-17s per few cells, so one 17-cell batch overran the
 # excel-http osascript limit (osascript_timeout) and the whole save failed.
@@ -273,7 +251,7 @@ def test_daemon_write_goes_in_chunks_and_retries_a_timeout(monkeypatch):
         return {"ok": True, "row": 10, "results": items}
 
     monkeypatch.setattr(z.neon_excel, "batch_write", fake)
-    out = z.write_answers_daemon(FULL, dt.date(2026, 10, 25))
+    out = z.write_answers(FULL, dt.date(2026, 10, 25))
     today_calls = [c for c in calls if c[0] == "10/25/26"]
     assert all(len(cols) <= z.WRITE_CHUNK for _, cols in today_calls)
     assert today_calls[0][1] == today_calls[1][1]                 # the timed-out chunk was retried
@@ -284,7 +262,7 @@ def test_daemon_write_still_fails_after_a_second_timeout(monkeypatch):
     monkeypatch.setattr(z.neon_excel, "batch_write",
                         lambda *a, **k: {"ok": False, "error": "osascript_timeout"})
     try:
-        z.write_answers_daemon(FULL, dt.date(2026, 10, 25))
+        z.write_answers(FULL, dt.date(2026, 10, 25))
     except RuntimeError as e:
         assert "osascript_timeout" in str(e)
     else:

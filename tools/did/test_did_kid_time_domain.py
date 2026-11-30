@@ -115,14 +115,16 @@ def test_main_gates_the_0fen_append_off_and_joins_the_0n_batch():
     assert "not _0n_domain_header(r.fen_col)" in rec[:600], 'no "0fen" entry for a 0n-routed domain'
 
 
-def test_synthesized_write_is_cumulative_in_the_0n_script():
+def test_synthesized_write_is_cumulative_in_the_0n_write(monkeypatch):
     m = _load()
     r = _card(m, "story", "(20) story", ["xk20"])
     k = m.synth_kid_time_writes([r], None, HEADERS)[0]
-    script = m.build_0n_script([k], "10/2")
-    assert script and "36" in script
-    # the read-old-add-new branch every CUMULATIVE_0N habit gets, not a plain overwrite
-    assert "+" in script and "20" in script
+    sent = []
+    monkeypatch.setattr(m.neon_excel, "batch_write",
+                        lambda sheet, writes, **kw: sent.append((sheet, writes)) or {"ok": False, "error": "x"})
+    m.write_0n_via_daemon([k], "10/2")
+    # mode "add" (old + new) like every CUMULATIVE_0N habit, not a plain set
+    assert sent == [("0n", [{"col": m.neon_cols.col_letter(36), "value": 20, "mode": "add"}])]
 
 
 def test_dtd_and_domain_fast_accept_the_new_domains():

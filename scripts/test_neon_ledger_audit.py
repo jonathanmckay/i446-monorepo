@@ -135,3 +135,15 @@ def test_same_cell_by_date_and_row_is_one_chain():
     ]
     errors, _, _ = audit.replay(entries)
     assert errors == []
+
+
+def test_mirror_is_retired_and_writes_nothing(capsys):
+    """2026-11-29: the 分ledger mirror was a raw AppleScript write outside the
+    daemon. refresh_mirror is a no-op now and the script can start no process."""
+    assert audit.refresh_mirror([E(), E()]) is None
+    assert capsys.readouterr().out.strip() == "mirror: 分ledger sheet is retired; nothing written"
+    assert not hasattr(audit, "subprocess")
+    with open(os.path.join(HERE, "neon-ledger-audit.py"), encoding="utf-8") as f:
+        src = f.read()
+    assert "osascript" not in src.split('"""', 2)[2]
+    assert "--mirror-only" in src and "--no-mirror" in src

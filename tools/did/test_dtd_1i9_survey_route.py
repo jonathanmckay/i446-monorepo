@@ -45,10 +45,10 @@ def test_points_script_uses_ascii_tab_not_tab_constant():
     assert "& tab &" not in script and "& TAB &" not in script
 
 
-def test_write_script_touches_only_bdef_never_formula_column_c():
+def test_write_touches_only_bdef_never_formula_column_c():
+    """2026-11-29: the raw write script is gone; the same contract holds for
+    the items sent to excel-http."""
     m = _load()
-    script = m.write_script(43, "MA", "shipped X", "more Y", 1832)
-    for col in ("2", "4", "5", "6"):
-        assert f"cell {col} of row 43" in script
-    assert "cell 3 of" not in script and "cell 1 of" not in script
-    assert "save wb" in script
+    items = m.daemon_items("MA", "shipped X", "more Y", 1832)
+    assert [i["col"] for i in items] == ["B", "D", "E", "F"]
+    assert not hasattr(m, "write_script")

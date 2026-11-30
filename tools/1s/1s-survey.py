@@ -16,7 +16,7 @@ Usage:
   python3 1s-survey.py                # review the last completed Sun-Sat week
   python3 1s-survey.py 2026-07-15     # review the week containing that date
   python3 1s-survey.py --from-json F  # non-interactive write (tests/scripting)
-  python3 1s-survey.py --print-script --from-json F   # print AppleScript only
+  python3 1s-survey.py --print-script --from-json F   # print the daemon write plan only
   python3 1s-survey.py --print-context                # dump fetched context
   python3 1s-survey.py --detach       # (dtd) save in a detached child, exit at once
 """
@@ -39,8 +39,6 @@ from review_form_writer import BackgroundWriter, run_bounded  # noqa: E402
 import dtd_hide  # noqa: E402  optimistic dtd row-hide when --detach will close the card
 import form_detach  # noqa: E402  dtd status line + detached child (--detach)
 
-IX_OSA = Path.home() / ".claude/skills/_lib/ix-osa.sh"
-WORKBOOK = "Neon分v12.2.xlsx"
 SHEET = "1分+1s"
 DAILY_SHEET = "0s897"
 # Recovery dump for answers that fail to reach Excel -- 1s had NO durability
@@ -142,12 +140,6 @@ def _is_num(s: str) -> bool:
         return True
     except (TypeError, ValueError):
         return False
-
-
-def _as_applescript(s: str) -> str:
-    parts = s.split("\n")
-    esc = [p.replace("\\", "\\\\").replace('"', '\\"') for p in parts]
-    return " & linefeed & ".join('"%s"' % e for e in esc) if esc else '""'
 
 
 # ---------------------------------------------------------------------------
@@ -361,55 +353,10 @@ def format_blockers(blockers: dict) -> str:
 # Write to 1分+1s
 # ---------------------------------------------------------------------------
 
-def build_applescript(answers: dict, sunday: _dt.date) -> str:
-    """Write filled answers to the review week's row (col A = M.W label).
-    Only non-empty fields are written, so blanks never clobber cells."""
-    label = week_row_label(sunday)
-    L = [
-        'tell application "Microsoft Excel"',
-        '  set wb to workbook "%s"' % WORKBOOK,
-        '  set ws to worksheet "%s" of wb' % SHEET,
-        '  set tmpA to value of range "A2:A80" of ws',
-        '  set weekRow to 0',
-        '  repeat with r from 2 to 80',
-        '    set av to ""',
-        '    try',
-        '      set av to (item 1 of (item (r - 1) of tmpA))',
-        '    end try',
-        '    if av is not missing value and av is not "" then',
-        '      try',
-        '        if (av as text) = "%s" then' % label,
-        '          set weekRow to r',
-        '          exit repeat',
-        '        end if',
-        '      end try',
-        '    end if',
-        '  end repeat',
-        '  if weekRow = 0 then return "ERROR: week %s not found in %s col A"' % (label, SHEET),
-        '  set wrote to 0',
-    ]
-    for key, _label, col, kind, _ckey in FIELDS:
-        val = (answers.get(key) or "").strip()
-        if not val:
-            continue
-        if kind == "num":
-            if not _is_num(val):
-                continue
-            L.append('  set value of range ("%s" & weekRow) of ws to %s' % (col, float(val)))
-        else:
-            L.append('  set value of range ("%s" & weekRow) of ws to %s' % (col, _as_applescript(val)))
-        L.append('  set wrote to wrote + 1')
-    L += [
-        '  save wb',
-        '  return "OK: weekRow=" & weekRow & " wrote=" & wrote',
-        'end tell',
-    ]
-    return "\n".join(L)
-
-
 def daemon_writes(answers: dict) -> list:
-    """/batch_write items for the filled answers: same blanks-skipped rule as
-    build_applescript; prose goes as mode "text" so it never becomes a formula."""
+    """/batch_write items for the filled answers. Only non-empty fields are
+    written, so blanks never clobber cells; prose goes as mode "text" so it
+    never becomes a formula."""
     items = []
     for key, _label, col, kind, _ckey in FIELDS:
         val = (answers.get(key) or "").strip()
@@ -430,7 +377,7 @@ WRITE_CHUNK = 4
 
 def _batch_write_retry(items: list, label: str, src: str) -> dict:
     r = neon_excel.batch_write(SHEET, items, date=label, src=src, fallback=False)
-    if not r.get("ok") and any(k in str(r.get("error", "")) for k in ("timeout", "excel_error")):
+    if not r.get("ok") and not neon_excel.is_queued(r) and any(k in str(r.get("error", "")) for k in ("timeout", "excel_error")):
         r = neon_excel.batch_write(SHEET, items, date=label, src=src, fallback=False)
     return r
 
@@ -442,43 +389,31 @@ def _neon_write_ok(tag: str) -> bool:
         return any(t == tag and ok for t, ok, *_ in _writer._results)
 
 
-def write_answers_daemon(answers: dict, sunday: _dt.date) -> str | None:
-    """Through the excel-http daemon (Neon-off-Excel step 2, 2026-11-06). The
-    week label resolves through the daemon's 1分+1s col-A lookup. None → caller
-    falls back to the raw ix-osa script. Plain sets, so a retry or a raw rerun
-    after a partial failure is harmless."""
+def write_answers(answers: dict, sunday: _dt.date) -> str:
+    """Through the excel-http daemon only (Neon-off-Excel step 2, 2026-11-06;
+    no raw ix-osa script behind it since 2026-11-29). The week label resolves
+    through the daemon's 1分+1s col-A lookup. A chunk the daemon queued (Excel
+    not answering) is recorded and will land: that is a save. Any other
+    failure raises; plain sets, so a rerun after a partial failure is harmless."""
     items = daemon_writes(answers)
     if not items:
         return "OK: nothing to write"
     label = week_row_label(sunday)
     src = "1s survey %s" % label
-    wrote, row = 0, None
+    wrote, queued, row = 0, 0, None
     for i in range(0, len(items), WRITE_CHUNK):
-        r = _batch_write_retry(items[i:i + WRITE_CHUNK], label, src)
-        if not r.get("ok"):
-            if r.get("fallback"):
-                return None
+        chunk = items[i:i + WRITE_CHUNK]
+        r = _batch_write_retry(chunk, label, src)
+        if neon_excel.is_queued(r):
+            queued += len(chunk)
+            continue
+        if not r.get("ok") or r.get("fallback"):
             raise RuntimeError("%s write failed: %s" % (SHEET, r.get("error") or r))
         wrote += len(r.get("results") or []); row = r.get("row")
+    if queued:
+        return "QUEUED: week %s wrote=%d queued=%d (recorded by excel-http; lands when Excel answers)" % (
+            label, wrote, queued)
     return "OK: weekRow=%s wrote=%d" % (row, wrote)
-
-
-def write_answers(answers: dict, sunday: _dt.date) -> str:
-    try:
-        out = write_answers_daemon(answers, sunday)
-    except RuntimeError:
-        raise
-    except Exception as e:  # noqa: BLE001 — transport trouble → raw fallback
-        print("1s daemon path failed (%s); using ix-osa" % e, file=sys.stderr)
-        out = None
-    if out is not None:
-        return out
-    script = build_applescript(answers, sunday)
-    proc = run_bounded([str(IX_OSA)], input=script, timeout=60)
-    out = (proc.stdout or "").strip()
-    if proc.returncode != 0 or out.startswith("ERROR"):
-        raise RuntimeError(out or proc.stderr.strip() or "ix-osa failed")
-    return out
 
 
 def _mark_1s_done(confirm: dict | None = None) -> str:
@@ -592,7 +527,8 @@ def run_from_json(args, sunday: _dt.date, dates: list[_dt.date]) -> int:
         answers = expand_selections(answers, ctx)
 
     if args.print_script:
-        print(build_applescript(answers, sunday))
+        print(json.dumps({"sheet": SHEET, "date": week_row_label(sunday),
+                          "writes": daemon_writes(answers)}, ensure_ascii=False, indent=2))
         return 0
 
     filled = sum(1 for k, _l, _c, _kind, _ck in FIELDS if (answers.get(k) or "").strip())
@@ -825,7 +761,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("date", nargs="?", help="any date in the review week (default: last completed week)")
     ap.add_argument("--from-json", help="write answers from a JSON file instead of the form")
-    ap.add_argument("--print-script", action="store_true", help="print AppleScript, do not write")
+    ap.add_argument("--print-script", action="store_true", help="print the daemon write plan (JSON), do not write")
     ap.add_argument("--print-context", action="store_true", help="dump the fetched daily context")
     ap.add_argument("--check-week", action="store_true",
                     help="report week-completeness blockers and exit (3 = blockers found)")

@@ -83,7 +83,6 @@ def test_read_show_returns_last_and_this_weeks_notes(hs, monkeypatch):
         48: ("11.4", ""),
         56: ("1.0", "month block, not week 1.1")}))
     monkeypatch.setattr(hs, "neon_excel", fake)
-    monkeypatch.setattr(hs, "osa", lambda s: pytest.fail("raw ix-osa must not run"))
     info = hs.read_show("11.4", "11.3")
     assert info == {"PREV": (47, "• last week \n• second line"), "CUR": (48, "")}
     assert hs.target(info, "11.4", "11.3") == ("11.4", 48, "")       # last week is filled

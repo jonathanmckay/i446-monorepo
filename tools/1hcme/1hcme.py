@@ -31,7 +31,7 @@ Usage:
   python3 1hcme.py 10.3                  # by fiscal-week label
   python3 1hcme.py --print-context       # render only, no question, no write
   python3 1hcme.py --from-text "…"       # non-interactive write
-  python3 1hcme.py --print-script --from-text "…"   # AppleScript only
+  python3 1hcme.py --print-script --from-text "…"   # daemon write plan only
   python3 1hcme.py --no-mark             # write X but leave the card open
   python3 1hcme.py --detach              # dtd: save in a detached child, exit at once
   python3 1hcme.py --from-json F         # replay an answers file left by --detach
@@ -500,12 +500,6 @@ def render(dates: list[_dt.date], recs: dict[int, dict], target: _dt.date,
 # Write X + mark done
 # ---------------------------------------------------------------------------
 
-def _as_applescript(s: str) -> str:
-    parts = s.split("\n")
-    esc = [p.replace("\\", "\\\\").replace('"', '\\"') for p in parts]
-    return " & linefeed & ".join('"%s"' % e for e in esc) if esc else '""'
-
-
 def bulletize(text: str) -> str:
     """Match the sheet's existing style: one '• ' bullet per line."""
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
@@ -513,38 +507,21 @@ def bulletize(text: str) -> str:
                      for ln in lines)
 
 
-def build_write_script(row: int, text: str) -> str:
-    return "\n".join([
-        'tell application "Microsoft Excel"',
-        '  set wb to workbook "%s"' % WORKBOOK,
-        '  set ws to worksheet "%s" of wb' % SHEET,
-        '  set value of range "%s%d" of ws to %s' % (HCME_COL, row, _as_applescript(text)),
-        '  save wb',
-        '  return "OK: %s!%s%d"' % (SHEET, HCME_COL, row),
-        'end tell',
-    ])
+def write_items(text: str) -> list:
+    return [{"col": HCME_COL, "value": text, "mode": "text"}]
 
 
 def write_answer(row: int, text: str) -> str:
-    # Daemon first (journaled, prose as text mode); raw ix-osa is the
-    # daemon-down fallback (Neon-off-Excel step 2c, 2026-10-19). The row is
-    # the Thursday row the fetch already resolved, so no second lookup.
-    try:
-        r = neon_excel.batch_write(SHEET, [{"col": HCME_COL, "value": text, "mode": "text"}],
-                                   row=row, src="1hcme", fallback=False)
-        if r.get("ok"):
-            return "OK: %s!%s%d" % (SHEET, HCME_COL, row)
-        if not r.get("fallback"):
-            raise RuntimeError("%s write failed: %s" % (SHEET, r.get("error") or r))
-    except RuntimeError:
-        raise
-    except Exception as e:  # noqa: BLE001
-        print("1hcme daemon path failed (%s); using ix-osa" % e, file=sys.stderr)
-    proc = run_bounded([str(IX_OSA)], input=build_write_script(row, text), timeout=90)
-    out = (proc.stdout or "").strip()
-    if proc.returncode != 0 or out.startswith("ERROR"):
-        raise RuntimeError(out or proc.stderr.strip() or "ix-osa failed")
-    return out
+    # Daemon only (journaled, prose as text mode; Neon-off-Excel step 2c,
+    # 2026-10-19). No raw ix-osa script behind it (2026-11-29): a write the
+    # daemon queued is saved, anything else raises and writes nothing. The row
+    # is the Thursday row the fetch already resolved, so no second lookup.
+    r = neon_excel.batch_write(SHEET, write_items(text), row=row, src="1hcme", fallback=False)
+    if r.get("ok") and not r.get("fallback"):
+        return "OK: %s!%s%d" % (SHEET, HCME_COL, row)
+    if neon_excel.is_queued(r):
+        return "QUEUED: %s!%s%d (recorded by excel-http; lands when Excel answers)" % (SHEET, HCME_COL, row)
+    raise RuntimeError("%s write failed, nothing written: %s" % (SHEET, r.get("error") or r))
 
 
 def mark_done_checked(unhide: bool = False) -> tuple[str, str]:
@@ -825,7 +802,9 @@ def main(argv=None) -> int:
 
     if args.print_script:
         row = int(os.environ.get("HCME_ROW", "0")) or 0
-        print(build_write_script(row, bulletize(args.from_text or "")))
+        print(json.dumps({"sheet": SHEET, "row": row,
+                          "writes": write_items(bulletize(args.from_text or ""))},
+                         ensure_ascii=False, indent=2))
         return 0
 
     _warn_stale()

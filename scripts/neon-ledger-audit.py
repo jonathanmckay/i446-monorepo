@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""neon-ledger-audit — verify the Neon points ledger and refresh its visible mirror.
+"""neon-ledger-audit — verify the Neon points ledger.
 
 The excel-http daemon on ix journals every /append and /write to
 ~/vault/g245/neon-ledger/YYYY-MM.jsonl with each cell's before/after formula
@@ -12,9 +12,9 @@ The excel-http daemon on ix journals every /append and /write to
   2. Live check — for cells touched in the last 48h, read the CURRENT formula
      from Excel and compare to the ledger's last after-formula. A mismatch is
      an unjournaled edit that happened since the last daemon write.
-  3. Mirror — regenerate the read-only 分ledger sheet in the workbook from the
-     JSONL (last MIRROR_ROWS 0分 entries) so the ledger is eyeballable in
-     Excel. The sheet is a VIEW: never hand-edit it, it gets rewritten.
+  3. Mirror — RETIRED 2026-11-29. The 分ledger sheet was rewritten here with
+     raw AppleScript, outside the daemon; nothing regenerates it any more.
+     --mirror-only / --no-mirror are still accepted.
 
 Runs hourly on ix via launchd (com.jm.neon-ledger-audit). Report prepends to
 ~/vault/g245/neon-ledger-audit.md; exit code 1 when errors were found.
@@ -29,7 +29,6 @@ import argparse
 import datetime
 import json
 import os
-import subprocess
 import sys
 
 sys.path.insert(0, "/Users/mckay/i446-monorepo/lib")
@@ -38,9 +37,6 @@ from neon import excel  # noqa: E402
 LEDGER_DIR = os.path.expanduser("~/vault/g245/neon-ledger")
 REPORT = os.path.expanduser("~/vault/g245/neon-ledger-audit.md")
 MAX_ITEMS = 200  # per report section; the ledger JSONL is the full record
-MIRROR_SHEET = "分ledger"
-MIRROR_ROWS = 300
-WORKBOOK = "Neon分v12.2.xlsx"
 BRANCHES = "卯辰巳午未申酉戌亥"
 
 
@@ -146,44 +142,10 @@ def live_check(last, hours=48):
     return errors
 
 
-def as_quote(s):
-    return '"' + str(s).replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def refresh_mirror(entries):
-    """Rewrite the 分ledger sheet from the newest 0分 entries (one osascript).
-    Runs on ix only (local osascript); the sheet is a regenerated view."""
-    rows = [e for e in entries if e.get("sheet") == "0分" and e.get("kind") != "read"]
-    rows = rows[-MIRROR_ROWS:]
-    header = ["ts", "block", "cell", "kind", "delta", "src", "chain", "after"]
-    data = [header] + [[
-        e.get("ts", ""), block_glyph(e.get("ts", "")),
-        f"{e.get('col')}{e.get('row')} ({e.get('date') or ''})",
-        e.get("kind", ""), str(e.get("value") or ""),
-        str(e.get("src") or ""), e.get("chain", ""),
-        (e.get("after") or "")[:250],
-    ] for e in reversed(rows)]  # newest first
-    as_rows = ",".join("{" + ",".join(as_quote(c) for c in r) + "}" for r in data)
-    n = len(data)
-    script = f'''
-tell application "Microsoft Excel"
-    set wb to workbook "{WORKBOOK}"
-    try
-        set ws to sheet "{MIRROR_SHEET}" of wb
-    on error
-        set ws to (make new worksheet at end of wb)
-        set name of ws to "{MIRROR_SHEET}"
-    end try
-    try
-        set value of range "A1:H2000" of ws to ""
-    end try
-    set value of range ("A1:H{n}") of ws to {{{as_rows}}}
-    return "{n}"
-end tell
-'''
-    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        return f"mirror refresh failed: {r.stderr.strip()}"
+    """No-op since 2026-11-29: the 分ledger mirror sheet is retired (it was
+    the one raw AppleScript write of Neon cells on a primary path)."""
+    print("mirror: 分ledger sheet is retired; nothing written")
     return None
 
 

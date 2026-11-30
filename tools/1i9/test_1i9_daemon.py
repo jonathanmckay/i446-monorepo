@@ -1,4 +1,4 @@
-"""1i9 → i9+m5x2 B/D/E/F through the daemon (raw ix-osa only when it is down)."""
+"""1i9 → i9+m5x2 B/D/E/F through the daemon only (no raw ix-osa behind it, 2026-11-29)."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -24,7 +24,6 @@ def test_write_row_uses_daemon(m, monkeypatch):
         seen.update(sheet=sheet, items=items, date=date, row=row, src=src, fallback=fallback)
         return {"ok": True, "row": row, "results": items}
     monkeypatch.setattr(m.neon_excel, "batch_write", fake_bw)
-    monkeypatch.setattr(m, "_osa", lambda *a, **k: pytest.fail("raw path must not run"))
     assert m.write_row(44, "MA", "shipped X\nmet Y", "=ship Z", 2134, label="10.3") == \
         "OK: i9+m5x2!row 44"
     assert seen["sheet"] == "i9+m5x2" and seen["row"] == 44 and seen["date"] == "10.3"
@@ -38,18 +37,30 @@ def test_write_row_uses_daemon(m, monkeypatch):
     assert "C" not in {it["col"] for it in seen["items"]}  # C is a formula into 1分+1s
 
 
-def test_write_row_falls_back_when_daemon_down(m, monkeypatch):
-    monkeypatch.setattr(m.neon_excel, "batch_write",
-                        lambda *a, **k: {"ok": False, "error": "daemon_unreachable", "fallback": True})
-    calls = []
-    monkeypatch.setattr(m, "_osa", lambda script, timeout=120: calls.append(script) or "OK")
-    assert m.write_row(44, "MA", "d", "e", 5) == "OK"
-    assert calls and "set value of cell 6 of row 44" in calls[0]
+def _no_raw(m, monkeypatch):
+    monkeypatch.setattr(m, "run_bounded", lambda *a, **k: pytest.fail("no raw ix-osa write"))
 
 
-def test_write_row_daemon_error_is_not_masked(m, monkeypatch):
-    monkeypatch.setattr(m.neon_excel, "batch_write",
-                        lambda *a, **k: {"ok": False, "error": "echo_mismatch:1/4"})
-    monkeypatch.setattr(m, "_osa", lambda *a, **k: pytest.fail("no raw retry on a daemon error"))
-    with pytest.raises(RuntimeError, match="echo_mismatch"):
+@pytest.mark.parametrize("reply", [
+    {"ok": False, "error": "daemon_unreachable", "fallback": True},
+    {"ok": False, "timeout": True, "error": "excel-http timed out"},
+    {"ok": False, "error": "echo_mismatch:1/4"},
+])
+def test_write_row_daemon_failure_raises_and_writes_nothing(m, monkeypatch, reply):
+    monkeypatch.setattr(m.neon_excel, "batch_write", lambda *a, **k: dict(reply))
+    _no_raw(m, monkeypatch)
+    with pytest.raises(RuntimeError, match=reply["error"].split(":")[0]):
         m.write_row(44, "MA", "d", "e", 5)
+
+
+def test_write_row_queued_is_success(m, monkeypatch):
+    monkeypatch.setattr(m.neon_excel, "batch_write",
+                        lambda *a, **k: {"ok": False, "queued": True, "rid": "r1", "error": "queued: ..."})
+    _no_raw(m, monkeypatch)
+    assert m.write_row(44, "MA", "d", "e", 5).startswith("QUEUED: i9+m5x2!row 44")
+
+
+def test_raw_write_helpers_are_gone(m):
+    for name in ("_osa", "write_script", "_as_applescript", "IX_OSA"):
+        assert not hasattr(m, name)
+    assert "set value of" not in (HERE / "1i9.py").read_text()

@@ -70,7 +70,6 @@ class Env:
         monkeypatch.setattr(m, "ask_multiline", lambda q: next(answers))
         monkeypatch.setattr(m, "write_row", self._write)
         monkeypatch.setattr(m, "run_bounded", self._run)
-        monkeypatch.setattr(m, "_osa", lambda *a, **k: pytest.fail("no ix-osa in these tests"))
         monkeypatch.setattr(m.neon_excel, "batch_write",
                             lambda *a, **k: pytest.fail("no daemon call in these tests"))
         monkeypatch.setattr(m.form_detach, "spawn_detached", self._spawn)

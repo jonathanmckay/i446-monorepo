@@ -33,7 +33,6 @@ from neon import excel as neon_excel  # noqa: E402  excel-http daemon client (jo
 import dtd_hide  # noqa: E402  optimistic dtd row-hide for the card --detach closes
 import form_detach  # noqa: E402  dtd status line + detached child (--detach)
 
-IX_OSA = Path.home() / ".claude/skills/_lib/ix-osa.sh"
 WEEK_CALC = Path.home() / ".claude/skills/1i9/week_calc.py"
 DID_RUN = Path.home() / "i446-monorepo/tools/did/run.py"
 DID_FAST = Path.home() / "i446-monorepo/tools/did/did-fast.py"
@@ -101,14 +100,6 @@ def i9_minutes(start: _dt.date, end: _dt.date) -> int:
             entries.append(e)
     return sum(int(e.get("duration", 0)) // 60 for e in entries
                if e.get("project_id") == I9_PROJECT_ID and int(e.get("duration", 0)) > 0)
-
-
-def _osa(script: str, timeout: int = 120) -> str:
-    proc = run_bounded([str(IX_OSA)], input=script, timeout=timeout)
-    out = (proc.stdout or "").strip()
-    if proc.returncode != 0 or out.startswith("ERROR"):
-        raise RuntimeError(out or proc.stderr.strip() or "ix-osa failed")
-    return out
 
 
 def points_script(first: int, last: int) -> str:
@@ -227,26 +218,6 @@ def check_label(row: int, expected: str) -> str:
     return _general(str(rows[0][0])).strip()
 
 
-def _as_applescript(s: str) -> str:
-    esc = [p.replace("\\", "\\\\").replace('"', '\\"') for p in s.split("\n")]
-    return " & linefeed & ".join('"%s"' % e for e in esc) if esc else '""'
-
-
-def write_script(row: int, rating: str, done: str, exceed: str, minutes: int) -> str:
-    return "\n".join([
-        'tell application "Microsoft Excel"',
-        f'  set wb to workbook "{WORKBOOK}"',
-        f'  set s to sheet "{I9_SHEET}" of wb',
-        f'  set value of cell 2 of row {row} of s to "{rating}"',
-        f'  set value of cell 4 of row {row} of s to {_as_applescript(done)}',
-        f'  set value of cell 5 of row {row} of s to {_as_applescript(exceed)}',
-        f'  set value of cell 6 of row {row} of s to {int(minutes)}',
-        '  save wb',
-        f'  return "OK: {I9_SHEET}!row {row}"',
-        'end tell',
-    ])
-
-
 def daemon_items(rating: str, done: str, exceed: str, minutes: int) -> list[dict]:
     """B/D/E as prose (mode "text": never a formula, newlines kept), F a number."""
     return [{"col": "B", "value": rating, "mode": "text"},
@@ -257,22 +228,17 @@ def daemon_items(rating: str, done: str, exceed: str, minutes: int) -> list[dict
 
 def write_row(row: int, rating: str, done: str, exceed: str, minutes: int,
               label: str | None = None) -> str:
-    # Daemon first (journaled, row-anchored with the week label); the raw
-    # ix-osa script is the daemon-down fallback only (Neon-off-Excel step 2c
-    # deferred item, 2026-10-30). The row was verified against col A already.
-    try:
-        r = neon_excel.batch_write(I9_SHEET, daemon_items(rating, done, exceed, minutes),
-                                   row=row, date=label, src="1i9", fallback=False)
-        if r.get("ok"):
-            return f"OK: {I9_SHEET}!row {row}"
-        if not r.get("fallback"):
-            raise RuntimeError(f"{I9_SHEET} write failed: {r.get('error') or r}")
-    except RuntimeError:
-        raise
-    except Exception as e:  # noqa: BLE001
-        print(f"1i9 daemon path failed ({e}); using ix-osa", file=sys.stderr)
-    return _osa(write_script(row, rating, done, exceed, minutes), timeout=120)
-
+    # Daemon only (journaled, row-anchored with the week label). No raw
+    # ix-osa script behind it (2026-11-29): excel-http queues what Excel
+    # cannot take, and a queued write counts as saved. Anything else raises
+    # and writes nothing. The row was verified against col A already.
+    r = neon_excel.batch_write(I9_SHEET, daemon_items(rating, done, exceed, minutes),
+                               row=row, date=label, src="1i9", fallback=False)
+    if r.get("ok") and not r.get("fallback"):
+        return f"OK: {I9_SHEET}!row {row}"
+    if neon_excel.is_queued(r):
+        return f"QUEUED: {I9_SHEET}!row {row} (recorded by excel-http; lands when Excel answers)"
+    raise RuntimeError(f"{I9_SHEET} write failed, nothing written: {r.get('error') or r}")
 
 def mark_done_checked(unhide: bool = False) -> tuple[str, str]:
     """Mark the habit done through run.py, refresh dtd's cache. Returns

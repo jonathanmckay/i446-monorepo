@@ -73,5 +73,5 @@ def test_prompt_takes_three_bullets_and_a_blank_skips(jr, tmp_path, monkeypatch)
 
 def test_notes_never_touch_neon(jr, tmp_path, monkeypatch):
     _book(tmp_path, "stub")
-    monkeypatch.setattr(hs, "osa", lambda s: pytest.fail("book notes must not reach Excel"))
+    monkeypatch.setattr(hs.neon_excel, "batch_write", lambda *a, **k: pytest.fail("book notes must not reach Excel"))
     assert hs.save_book_notes("stub", "x", jr)[0]
