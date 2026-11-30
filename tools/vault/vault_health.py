@@ -844,11 +844,6 @@ def _neon_peer_copies(now: dt.datetime, m_ix: float, state_dir: Path | None = No
                 out["detail"].append(f"{host}: copy last changed {when:%m-%d %H:%M}, {gap_h / 24:.0f} days behind ix")
             else:
                 out["detail"].append(f"{host}: copy last changed {when:%m-%d %H:%M}, in step")
-        od = data.get("neon_onedrive")
-        if isinstance(od, dict) and od.get("mtime"):
-            od_gap = (m_ix - float(od["mtime"])) / 3600
-            if od_gap > NEON_PEER_MAX_GAP_H:   # info only: readers use the Syncthing mirror
-                out["detail"].append(f"{host}: OneDrive copy (not used) {od_gap / 24:.0f} days behind")
     return out
 
 
@@ -873,8 +868,8 @@ def check_onedrive_neon(now: dt.datetime) -> Finding:
         detail += peers["detail"]
         if peers["behind"]:
             status, review = "fail", True
-            detail.append("that Mac's ~/vault/.neon-mirror copy is behind: check Ix's neon-mirror cron "
-                          "(scripts/.neon-mirror.log) and Syncthing")
+            detail.append("a stale copy shows old data to anything that reads the file on that Mac "
+                          "(restart OneDrive there, or stop syncing vault-excel to it)")
         elif peers["unknown"] and status == "ok":
             status, review = "warn", True
         summary = ("stale copy on " + ", ".join(peers["behind"]) if peers["behind"]
