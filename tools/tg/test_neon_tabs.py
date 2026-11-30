@@ -852,7 +852,8 @@ def test_0fen_fits_one_line_with_staggered_titles(tmp_path):
           "styles": [[None, None, 0, "c"]], "rows": rows, "skipped_rules": 0}
     narrow, header = nt._staggered(sh, 40)
     assert narrow["widths"] == [5, 5, 4, 2, 4] and narrow["styles"][0][3] == "r"
-    assert nt._staggered(sh, 19) is None                     # does not fit: the grouped layout
+    assert nt._staggered(sh, 19)[0]["widths"] == [5, 4, 3, 1, 3]     # no room for gaps: the fills separate
+    assert nt._staggered(sh, 15) is None                     # does not fit even so: the grouped layout
     t = _tabs(tmp_path, [sh])
     t.select(1)
     lines = _text(t.render(40, 10)).split("\n")

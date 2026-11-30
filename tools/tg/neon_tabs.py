@@ -993,15 +993,21 @@ def _staggered(sh: dict, cols: int):
     today = sh.get("today_row")
     today = len(sh["rows"]) - 1 if today is None else today
     lo, hi = max(sh["header_rows"], today - STAGGER_ROWS[0]), min(len(sh["rows"]), today + STAGGER_ROWS[1])
-    widths = []
-    for j, col in enumerate(sh["cols"]):
-        if j < sh["frozen_cols"]:
-            widths.append(sh["widths"][j])
-            continue
-        cap = spec.get("caps", {}).get(col, spec.get("cap", 4))
-        vals = [neon_grid.cwidth(sh["rows"][r][j][0].strip().replace(",", "")) for r in range(lo, hi)]
-        widths.append(min(cap, max(vals + [1])) + 1)
-    if sum(widths) > cols:
+    # a one-cell gap before each column when that fits; else none: the cells'
+    # own fills keep neighbours apart (JM 2026-11-30: "let's get rid of some of
+    # the whitespace", a ~78-column pane)
+    for gap in (1, 0):
+        widths = []
+        for j, col in enumerate(sh["cols"]):
+            if j < sh["frozen_cols"]:
+                widths.append(sh["widths"][j])
+                continue
+            cap = spec.get("caps", {}).get(col, spec.get("cap", 4))
+            vals = [neon_grid.cwidth(sh["rows"][r][j][0].strip().replace(",", "")) for r in range(lo, hi)]
+            widths.append(min(cap, max(vals + [1])) + gap)
+        if sum(widths) <= cols:
+            break
+    else:
         return None
     names = [""] * sh["frozen_cols"] + [sh["rows"][0][j][0].strip() for j in range(sh["frozen_cols"], len(sh["cols"]))]
     lead = 0
