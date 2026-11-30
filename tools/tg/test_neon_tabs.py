@@ -702,10 +702,11 @@ def _fen_sheet():
     return sh
 
 
-def test_0fen_two_lines_blocks_then_categories_under_one_sum(tmp_path):
+def test_0fen_two_lines_blocks_then_categories_under_one_sum(tmp_path, monkeypatch):
     """JM 2026-11-29: "1: 分 / block 2: 分 / category, and then they are both
     indented past the 分 sum for the day, which will fill both lines with
-    its color"."""
+    its color". (The layout a pane too narrow for one staggered line keeps.)"""
+    monkeypatch.setattr(nt, "STAGGER", {})
     sh = _fen_sheet()
     t = _tabs(tmp_path, [sh])
     t.select(1)
@@ -835,3 +836,27 @@ def test_hcbi_shows_the_hcb_week_with_its_days_to_come():
     assert lines[7].split() == ["11/31", "T"] and lines[8].split() == ["11/32", "W"]   # upcoming: blank, even with a value
     meals = lines[lines.index("", 10):]
     assert not [ln for ln in meals if "11/31" in ln or "11/32" in ln]       # the meals stop at today
+
+
+def test_0fen_fits_one_line_with_staggered_titles(tmp_path):
+    """JM 2026-11-30: "I'll bet if you stagger the titles in janus 0分 you can
+    get it all to fit on one line". Wide pane: one line a day, each column as
+    wide as its values, right-aligned; a narrow pane keeps the two-line groups."""
+    cols = ["B", "D", "G", "H", "Y"]
+    heads = ["5^0", "Σ", "卯", "辰", "社"]
+    rows = [[[h, 0] for h in heads]]
+    for r in range(1, 6):
+        rows.append([["11.%02d" % r, 0], [str(r * 300), 0], ["198", 0], ["3", 0], ["-50", 0]])
+    sh = {"name": "0分", "tab": None, "header_rows": 1, "frozen_cols": 1, "today_row": 4,
+          "cols": cols, "row_nums": list(range(1, 7)), "widths": [5, 5, 3, 3, 3],
+          "styles": [[None, None, 0, "c"]], "rows": rows, "skipped_rules": 0}
+    narrow, header = nt._staggered(sh, 40)
+    assert narrow["widths"] == [5, 5, 4, 2, 4] and narrow["styles"][0][3] == "r"
+    assert nt._staggered(sh, 19) is None                     # does not fit: the grouped layout
+    t = _tabs(tmp_path, [sh])
+    t.select(1)
+    lines = _text(t.render(40, 10)).split("\n")
+    assert lines[1].split() == ["卯", "社"] and lines[2].split() == ["Σ", "辰"]   # 卯 and 辰 would touch: two lines
+    assert lines[3].startswith("11.01  300 198 3 -50")
+    assert nt.stagger_lines(["ab", "cd"], [2, 2], 0, 20, 1) is None       # touching names: more lines
+    assert nt.stagger_lines(["ab", "cd"], [2, 2], 0, 20, 2) == ["ab", "  cd"]

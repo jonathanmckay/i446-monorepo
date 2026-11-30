@@ -109,6 +109,13 @@ MISSING_LINES = 3           # lines one day may wrap onto; the rest is "+N"
 FUTURE_DAYS = 14
 FILL_DAYS = 60             # habit fills are read from this many recent days
 _GREYS = {"#d9d9d9", "#bfbfbf", "#7f7f7f", "#808080", "#000000", "#ffffff", "#222222"}
+# One line a day when the pane is wide enough (JM 2026-11-30, 0分: "if you
+# stagger the titles ... you can get it all to fit on one line"): every column
+# as wide as its widest value near today (capped), a one-cell gap, and the
+# titles staggered over as few header lines as keep them apart. A narrower
+# pane keeps the LINE_GROUPS layout.
+STAGGER = {"0分": {"cap": 4, "caps": {"D": 4}, "needs": ("D", "G", "Y")}}
+STAGGER_ROWS = (60, 15)     # rows before / after today whose values set the widths
 STRIP_STYLE = "bg:#303030 #9a9a9a"
 STATUS_STYLE = "#8a8a8a"
 
@@ -449,6 +456,9 @@ class Tabs:
         page's), so paging sideways never changes how many rows fit."""
         if sh["name"] in MISSING:
             return [[[]]], 1, [], max(1, lines - 2 - HEADER_LINES)   # a day takes only the lines it needs
+        st = _staggered(sh, cols)
+        if st:
+            return [[list(range(len(sh["cols"])))]], 1, [], max(1, lines - 2 - len(st[1]))
         pages = _pages(sh, cols)
         per = max(len(p) for p in pages)
         fixed = 2 + sh["header_rows"] * per                 # strip + status line + pinned header
@@ -484,6 +494,24 @@ class Tabs:
         else:
             pages, per, panel, body_h = self._layout(sh, cols, lines)
             top, page = self._pos(sh, body_h)
+            st = None if sh["name"] in MISSING else _staggered(sh, cols)
+            if st:
+                key = key[:6] + (tuple(self.scroll[sh["name"]]), handler)
+                narrow, header = st
+                out += header
+                hdr = sh["header_rows"]
+                today = sh.get("today_row")
+                mark = (today, sh["frozen_cols"] - 1) if today is not None and sh["frozen_cols"] else None
+                last = min(len(sh["rows"]), hdr + top + body_h)
+                allc = list(range(len(sh["cols"])))
+                for r in range(hdr + top, last):
+                    out += _row(narrow, r, allc, cols, hdr + top, False, mark)
+                out += [("", "\n")] * max(0, lines - 2 - len(header) // 2 - (last - hdr - top))
+                out.append((STATUS_STYLE, self._status(sh, top, body_h, allc, cols)))
+                if handler is not None:
+                    out = [(f[0], f[1], handler) for f in out]
+                self._memo = (key, out)
+                return out
             if sh["name"] in MISSING:
                 key = key[:6] + (tuple(self.scroll[sh["name"]]), handler)
                 hdr = sh["header_rows"]
@@ -933,6 +961,62 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         out.append(line + [("", "\n")])
     out.append([("", "\n")])
     return out
+
+
+# --- staggered one-line sheets (0分) -----------------------------------------
+def stagger_lines(names: list, widths: list, lead: int, cols: int, nlines: int) -> list | None:
+    """Header text lines naming columns in turn over `nlines` lines, each name
+    ending at its column's right edge. None when two names on one line would
+    touch (the caller tries more lines)."""
+    out = []
+    for line in range(nlines):
+        text, cursor, edge = "", 0, lead
+        for k, (name, w) in enumerate(zip(names, widths)):
+            edge += w
+            if k % nlines != line or not name:
+                continue
+            start = edge - neon_grid.cwidth(name)
+            if cursor and start < cursor + 1:
+                return None
+            text += " " * (start - cursor) + name
+            cursor = start + neon_grid.cwidth(name)
+        out.append(_clip(text, cols))
+    return out
+
+
+def _staggered(sh: dict, cols: int):
+    """(sheet copy with compact widths, header fragments) when sheet `sh` is a
+    STAGGER sheet and one line a day fits `cols`; else None."""
+    spec = STAGGER.get(sh["name"])
+    if not spec or not sh["rows"] or any(c not in sh["cols"] for c in spec.get("needs", ())):
+        return None
+    today = sh.get("today_row")
+    today = len(sh["rows"]) - 1 if today is None else today
+    lo, hi = max(sh["header_rows"], today - STAGGER_ROWS[0]), min(len(sh["rows"]), today + STAGGER_ROWS[1])
+    widths = []
+    for j, col in enumerate(sh["cols"]):
+        if j < sh["frozen_cols"]:
+            widths.append(sh["widths"][j])
+            continue
+        cap = spec.get("caps", {}).get(col, spec.get("cap", 4))
+        vals = [neon_grid.cwidth(sh["rows"][r][j][0].strip().replace(",", "")) for r in range(lo, hi)]
+        widths.append(min(cap, max(vals + [1])) + 1)
+    if sum(widths) > cols:
+        return None
+    names = [""] * sh["frozen_cols"] + [sh["rows"][0][j][0].strip() for j in range(sh["frozen_cols"], len(sh["cols"]))]
+    lead = 0
+    for n in (1, 2, 3):
+        lines = stagger_lines(names, widths, lead, cols, n)
+        if lines is not None:
+            break
+    else:
+        return None
+    header = []
+    for ln in lines:
+        header += [(STATUS_STYLE, ln), ("", "\n")]
+    # right-aligned, so a centred 3-digit value cannot butt into its neighbour
+    styles = [list(s[:3]) + ["r"] for s in sh["styles"]]
+    return dict(sh, widths=widths, styles=styles), header
 
 
 # --- 0n: amounts as numbers, the other habits listed when not done ------------
