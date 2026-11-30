@@ -161,7 +161,11 @@ def main(argv: list[str] | None = None) -> int:
         resp = excel.batch_append("hcbi", items, date=today, src=src)
     finally:
         signal.signal(signal.SIGINT, prev)
-    if not resp.get("ok"):
+    # A queued reply is a saved entry: the daemon recorded it and applies it
+    # when Excel answers. Reporting it as a failure invited a rerun, which
+    # logged the meal twice (2026-11-29).
+    queued = excel.is_queued(resp)
+    if not resp.get("ok") and not queued:
         print(f"ERROR: batch write failed: {resp.get('error') or resp}", file=sys.stderr)
         return 1
     row = resp.get("row") or next((r.get("row") for r in resp.get("results") or []
@@ -170,6 +174,10 @@ def main(argv: list[str] | None = None) -> int:
     # Tracking tier: idempotent, so it can run (and be killed) separately.
     bump = ""
     try:
+        if queued:
+            # Reads are refused while writes are queued; the tier is checked
+            # by the next entry.
+            raise RuntimeError("queued")
         cal = float(excel.read("hcbi", cols.col("hcbi", "cal"), date=today)["value"] or 0)
         cur = float(excel.read("hcbi", cols.col("hcbi", "0s"), date=today)["value"] or 0)
         tier = tier_for(cal)
@@ -177,7 +185,8 @@ def main(argv: list[str] | None = None) -> int:
             excel.write("hcbi", cols.col("hcbi", "0s"), date=today, value=str(tier), src="ate-tier")
             bump = f" · +{tier - cur:g} tracking pts (now {tier}/20)"
     except Exception as e:  # noqa: BLE001
-        bump = f" · tier check failed ({e})"
+        bump = (" · ⏳ queued, Excel is not answering; it lands on its own, do not log it again"
+                if queued else f" · tier check failed ({e})")
         cal = None
 
     if args.json:

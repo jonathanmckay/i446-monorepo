@@ -383,15 +383,19 @@ def write_sleep_dock(dock: float, yesterday: date) -> dict:
     if seen:
         return {"write": f"skipped: dock already in ledger for {date_str}"}
     term = f"-{dock:g}"
-    res = neon_excel.append("0分", DOCK_COL_0FEN, date=date_str,
-                            value=term, src=DOCK_SRC)
+    # idem: the ledger check above cannot see a dock that is still queued (it
+    # is journaled when it lands), so a rerun in between would queue a second
+    # one. The daemon drops a second request with the same key.
+    res = neon_excel.batch_append("0分", [{"col": DOCK_COL_0FEN, "value": term,
+                                          "idem": f"0t-dock:{yesterday.isoformat()}"}],
+                                  date=date_str, src=DOCK_SRC)
     if neon_excel.is_queued(res):
         # Recorded by the daemon; it lands when Excel answers.
         return {"write": f"QUEUED: {term} → 0分!{DOCK_COL_0FEN} {date_str}"}
     if not res.get("ok"):
         return {"error": f"append failed: {res}"}
     return {"write": f"{term} → 0分!{DOCK_COL_0FEN} {date_str}",
-            "hcb_after": res.get("after_value")}
+            "hcb_after": ((res.get("results") or [{}])[0]).get("value")}
 
 
 def compute_sleep(yesterday: date, today: date) -> int:

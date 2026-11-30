@@ -81,7 +81,8 @@ def test_a_plain_failure_is_still_a_failure(df, monkeypatch):
     assert res.returncode == 1 and df._queued_rid(res) is None
     monkeypatch.setattr(df.neon_excel, "batch_write",
                         lambda *a, **k: {"ok": False, "error": "daemon_unreachable", "fallback": True})
-    assert df.write_0n_via_daemon([_w0(df, "hiit", 31)], "11/20") is None     # daemon down → raw script
+    down = df.write_0n_via_daemon([_w0(df, "hiit", 31)], "11/20")             # daemon down: a failed write,
+    assert down.returncode == 1 and df._queued_rid(down) is None              # no raw script (2026-11-29)
 
 
 def test_main_flow_credits_a_queued_1n_habit_and_never_fails_on_queued(df):

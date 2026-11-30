@@ -7,8 +7,7 @@ already do all of this on the fast path.
 **Daemon only (Neon-off-Excel step 2, 2026-10-19; this file migrated
 2026-10-30).** Every write to 0分, 0n, 1n+ and hcbi goes through the
 excel-http daemon client `lib/neon/excel.py` with a `src` label, so it is
-journaled in the neon ledger (`~/vault/g245/neon-ledger/`). The client falls
-back to a journaled ssh+osascript write on its own when the daemon is down.
+journaled in the neon ledger (`~/vault/g245/neon-ledger/`). When the daemon cannot be reached the write fails (`daemon_unreachable`) and nothing is written: there is no ssh+osascript fallback since 2026-11-29. When Excel is not answering the reply is `queued` (`excel.is_queued(resp)`), which counts as saved. On any other failure, stop and report.
 Never pipe raw AppleScript for these sheets through `ix-osa.sh`, and never
 run local `osascript`: a raw write is invisible to the ledger and trips the
 chain check as "cell modified outside the daemon". To bless a deliberate
@@ -39,8 +38,8 @@ print(r["results"][0]["value"] if r.get("ok") else r)
 
 Cumulative columns (问学 and other `mode: "add"` habits): add `"mode": "add"`
 to the write item; the daemon adds onto the existing number (a blank/0 cell
-is just set). `add` needs the daemon; on `fallback: True` with an
-`add_mode_needs_daemon` error, stop and report rather than overwriting.
+is just set). Every mode needs the daemon; on an `ok: False` reply that is not `queued`,
+stop and report rather than writing the cell another way.
 
 ## N color time (Step 2b)
 

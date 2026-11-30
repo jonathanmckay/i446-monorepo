@@ -77,6 +77,7 @@ from neon.rates import speedy_meeting_points  # noqa: E402  25m→30 / 50m→60 
 import entry_points  # noqa: E402  分 per entry, shared across clients and hosts
 import janus_done  # noqa: E402  /done points paths, shared with mobile.py
 import fen_split  # noqa: E402  "[N] @code [N] @code" totals, shared with mobile.py
+import neon_hand_edit  # noqa: E402  "set SHEET!COL VALUE [M/D]", shared with mobile.py
 import outlook_client  # noqa: E402
 from blocks import is_future_block, BLOCK_SCHEDULE  # noqa: E402  shared future-block gate
 import daytime  # noqa: E402  shared "now"/"today" resolution — see lib/daytime.py
@@ -7910,6 +7911,27 @@ def _on_enter(event):
     # retry, "@m5x" went through with no project at all). A near miss is
     # corrected in place and shown in the flash; a code nothing matches is
     # guessed from the description or dropped (2026-11-12), never a reject.
+    # `set SHEET!COL VALUE [M/D]` (2026-11-29): a hand edit to a Neon cell,
+    # through the daemon so the ledger has it (lib/neon_hand_edit.py; mobile's
+    # /api/run takes the same text). In a past-day view it lands on that day.
+    edit = neon_hand_edit.parse(text, view_now().date())
+    if edit is not None:
+        if edit.get("error"):
+            flash(edit["error"], 6.0)
+            input_buffer.text = text
+            input_buffer.cursor_position = len(text)
+            return
+        label = f"set {edit['sheet']}!{edit['col']} {edit['shown']} ({edit['date']})"
+
+        async def _hand_edit():
+            r = await asyncio.to_thread(neon_hand_edit.apply, edit)
+            flash(r.get("msg") or r.get("error") or "", 8.0)
+            event.app.invalidate()
+            await _refresh_parallel(fetch_points, fetch_habits_today)
+            event.app.invalidate()
+
+        _enqueue_work(event.app, label, _hand_edit)
+        return
     text, code_fixes, bad_codes = _fix_project_codes(text)
     if bad_codes:  # unreachable with a code table; kept as a guard
         flash(f"unknown project @{bad_codes[0]} — not run; fix it and ⏎", 6.0)

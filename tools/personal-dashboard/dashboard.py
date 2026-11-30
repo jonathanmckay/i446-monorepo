@@ -588,15 +588,9 @@ def load_toggl_data():
     if not api_key:
         return {}
 
-    today = date.today()
-    start = (today - timedelta(days=DAYS)).isoformat()
-    end = (today + timedelta(days=1)).isoformat()
-
-    try:
-        entries = _toggl_api().get_entries(start, end, include_running=False)
-    except Exception as e:  # noqa: BLE001
-        print(f"load_toggl_data: toggl read failed: {e}", file=sys.stderr, flush=True)
-        return {}
+    # Through the shared live read (same window as before), not its own GET:
+    # this one bypassed it and cost 30 reads an hour by itself (2026-11-29).
+    entries = _fetch_toggl_entries(DAYS)
 
     result = defaultdict(lambda: defaultdict(int))
     entry_counts = defaultdict(lambda: defaultdict(int))
@@ -685,6 +679,44 @@ def load_toggl_daily_cache():
     return minutes, entries
 
 
+# One live Toggl read shared by every builder (2026-11-29). GET
+# /me/time_entries is capped at 240 an hour across every client on every
+# machine; the warmer's three builds each made their own read (4 per 120 s
+# cycle, ~118 an hour, around the clock), which with janus on top ran the
+# quota out and left /did unable to read entries. Windows ending today are
+# now served from one read of at least _TOGGL_LIVE_MIN_DAYS days, kept for
+# _TOGGL_LIVE_TTL (under the 300 s payload TTLs): ~13 reads an hour.
+_TOGGL_LIVE_TTL = 280.0
+_TOGGL_LIVE_MIN_DAYS = DAYS
+_TOGGL_LIVE_STALE_MAX = 3600.0   # a failed read may serve a copy this old
+_TOGGL_LIVE_MEMO = {"start": None, "end_excl": None, "ts": 0.0, "entries": []}
+_TOGGL_LIVE_LOCK = threading.Lock()
+
+
+def _toggl_live_clear() -> None:
+    with _TOGGL_LIVE_LOCK:
+        _TOGGL_LIVE_MEMO.update(start=None, end_excl=None, ts=0.0, entries=[])
+
+
+def _entries_in_window(entries, start, end_excl):
+    """The entries whose start falls on the local days [start, end_excl), the
+    same windowing toggl_api.get_entries applies (local-midnight instants)."""
+    tz = _tz()
+    lo = datetime.combine(start, datetime.min.time(), tzinfo=tz)
+    hi = datetime.combine(end_excl, datetime.min.time(), tzinfo=tz)
+    out = []
+    for e in entries:
+        try:
+            st = datetime.fromisoformat(str(e.get("start", "")).replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if st.tzinfo is None:
+            st = st.replace(tzinfo=tz)
+        if lo <= st < hi:
+            out.append(e)
+    return out
+
+
 def _fetch_toggl_entries(days, end=None):
     """Raw Toggl time entries for the `days` days ending at `end` (default
     today; empty list on any failure). Shared by load_toggl_range
@@ -692,18 +724,49 @@ def _fetch_toggl_entries(days, end=None):
     consume the same API call shape without duplicating the request/auth
     boilerplate. Via the shared client since 2026-10-20 (see _toggl_api); the
     v9 endpoint only reaches back ~90 days, so the daily Toggl cache still
-    covers the older day/week/month views."""
+    covers the older day/week/month views.
+
+    A window ending today comes out of the shared live read above (returned
+    as a new list; callers must not mutate the entry dicts). A paged-back
+    window is immutable history and is fetched exactly as asked."""
     api_key = os.environ.get("TOGGL_API_KEY", "")
     if not api_key:
         return []
-    last = end or date.today()
-    start = (last - timedelta(days=days)).isoformat()
-    end = (last + timedelta(days=1)).isoformat()
-    try:
-        return _toggl_api().get_entries(start, end, include_running=False)
-    except Exception as e:  # noqa: BLE001
-        print(f"_fetch_toggl_entries: toggl read failed: {e}", file=sys.stderr, flush=True)
-        return []
+    today = date.today()
+    last = end or today
+    start = last - timedelta(days=days)
+    end_excl = last + timedelta(days=1)
+    if last != today:
+        try:
+            return _toggl_api().get_entries(start.isoformat(), end_excl.isoformat(),
+                                            include_running=False)
+        except Exception as e:  # noqa: BLE001
+            print(f"_fetch_toggl_entries: toggl read failed: {e}", file=sys.stderr, flush=True)
+            return []
+
+    def covers(m):
+        return (m["start"] is not None and m["start"] <= start and m["end_excl"] >= end_excl)
+
+    # The lock is held across the read on purpose (single flight): the
+    # builders run in a thread pool and would otherwise all miss together.
+    with _TOGGL_LIVE_LOCK:
+        m = _TOGGL_LIVE_MEMO
+        if covers(m) and time.time() - m["ts"] < _TOGGL_LIVE_TTL:
+            return _entries_in_window(m["entries"], start, end_excl)
+        wide_start = min(start, today - timedelta(days=_TOGGL_LIVE_MIN_DAYS))
+        try:
+            entries = _toggl_api().get_entries(wide_start.isoformat(), end_excl.isoformat(),
+                                               include_running=False)
+        except Exception as e:  # noqa: BLE001
+            age = time.time() - m["ts"]
+            if covers(m) and age < _TOGGL_LIVE_STALE_MAX:
+                print(f"_fetch_toggl_entries: toggl read failed, serving a {age:.0f}s-old copy: {e}",
+                      file=sys.stderr, flush=True)
+                return _entries_in_window(m["entries"], start, end_excl)
+            print(f"_fetch_toggl_entries: toggl read failed: {e}", file=sys.stderr, flush=True)
+            return []
+        m.update(start=wide_start, end_excl=end_excl, ts=time.time(), entries=entries)
+        return _entries_in_window(entries, start, end_excl)
 
 
 def load_toggl_range(days, return_counts=False, end=None):
@@ -2294,6 +2357,7 @@ def api_refresh():
     with _GRANULAR_LOCK:
         _GRANULAR_CACHE.clear()
     _POINTS_TODAY_CACHE["payload"] = None
+    _toggl_live_clear()
     jmreads.invalidate()
     return jsonify({"status": "ok"})
 

@@ -168,7 +168,7 @@ autosaves. Do NOT block on the form — continue with Step 1 while the user fill
 it.
 
 Non-interactive paths (scripting/tests): `--from-json <file>` writes answers
-directly; `--print-script` prints the AppleScript without writing;
+directly; `--print-script` prints the daemon write plan (JSON) without writing;
 `--print-context` dumps the fetched daily answers.
 
 ### Step 1: Determine the review week

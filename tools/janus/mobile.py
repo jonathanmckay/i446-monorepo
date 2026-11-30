@@ -210,6 +210,7 @@ def _resolve_project(code: str) -> tuple[int | None, str]:
 sys.path.insert(0, str(Path.home() / "i446-monorepo/lib"))
 import state_paths  # noqa: E402
 import fen_split  # noqa: E402  "[N] @code [N] @code" totals, shared with janus.py
+import neon_hand_edit  # noqa: E402  "set SHEET!COL VALUE [M/D]", shared with janus.py
 import entry_points  # noqa: E402  分 per entry, shared across clients and hosts
 import event_shorts  # noqa: E402  Haiku short names for event titles, shared with the TUI (2026-11-12)
 
@@ -2411,6 +2412,12 @@ def run_command(text: str) -> dict:
     goes to did-fast (bonus `+N`, or a completed range with `[N]`) or
     tg-fast (everything else: "coffee @epcn", "1400 coffee", "0000-0550
     睡觉"), sequentially, one subprocess at a time."""
+    # `set SHEET!COL VALUE [M/D]`: a hand edit through the daemon, same
+    # grammar as desktop janus (lib/neon_hand_edit.py, 2026-11-29). The iOS
+    # app's command bar posts here too.
+    edited = neon_hand_edit.run(text, _dt.datetime.now(_tz()).date())
+    if edited is not None:
+        return edited
     d_cmd = parse_d_command(text)
     if d_cmd:
         return run_d_command(*d_cmd)

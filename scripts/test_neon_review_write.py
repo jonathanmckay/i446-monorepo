@@ -45,7 +45,7 @@ def test_label_row_write(w):
     assert w.main(["--sheet", "i9+m5x2", "--row", "44", "--label", "10.3", "--src", "1i9",
                    "B=MA", "F=10"]) == 0
     (c,) = w._calls
-    assert c["row"] == 44 and c["date"] == "10.3" and c["src"] == "1i9" and c["fallback"] is True
+    assert c["row"] == 44 and c["date"] == "10.3" and c["src"] == "1i9" and c["fallback"] is False     # the daemon is the only writer
     assert c["items"] == [{"col": "B", "value": "MA", "mode": "text"}, {"col": "F", "value": 10}]
 
 

@@ -65,4 +65,4 @@ Then confirm: fill the form, ^S to save to 0s897.
   day's row (today). Pass `[YYYY-MM-DD]` to review a specific day.
 - Non-interactive paths (for scripting/tests): `0s.py --from-json <file>` writes
   answers from JSON; `0s.py --print-script --from-json <file>` prints the
-  AppleScript without writing.
+  daemon write plan (JSON) without writing.

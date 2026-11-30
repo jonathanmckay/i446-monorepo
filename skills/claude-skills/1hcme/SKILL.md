@@ -93,7 +93,7 @@ card closed, then dtd returns. The script skips its cmux tab-close when
 
 - `--print-context` — render only; no question, no write, no mark.
 - `--from-text "…"` — non-interactive answer (still writes + marks; pane not closed).
-- `--print-script --from-text "…"` — print the write AppleScript (`HCME_ROW` env sets the row).
+- `--print-script --from-text "…"` — print the daemon write plan as JSON, writing nothing (`HCME_ROW` env sets the row).
 - `--no-mark` — write X but leave the `1 hcme` card open.
 - `--skip-0s-check` — ask even when a day's 0l is blank; creates no cards. Only when JM asks for it.
 - `--today YYYY-MM-DD` — override today for tests.

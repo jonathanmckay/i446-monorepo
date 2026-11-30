@@ -12,7 +12,7 @@ Write to Neon spreadsheet + close Todoist task. Daemon write recipes (`lib/neon/
 
 All Excel writes go through **Ix** (Mac Mini, Tailscale) — Neon is open there, not on Straylight.
 
-**Preferred path:** the `neon.excel` Python client at `~/i446-monorepo/lib/neon/excel.py`, which talks to the `excel-http` daemon on ix (`localhost:9876`). Cuts per-lookup latency from ~2s to ~30ms. The client falls back to `ssh ix osascript` automatically if the daemon is down.
+**Preferred path:** the `neon.excel` Python client at `~/i446-monorepo/lib/neon/excel.py`, which talks to the `excel-http` daemon on ix (`localhost:9876`). Cuts per-lookup latency from ~2s to ~30ms. When the daemon cannot be reached the write fails (`daemon_unreachable`) and nothing is written: there is no ssh+osascript fallback since 2026-11-29. When Excel is not answering the reply is `queued` (`excel.is_queued(resp)`), which counts as saved. On any other failure, stop and report.
 
 ```python
 import sys; sys.path.insert(0, "/Users/mckay/i446-monorepo/lib")
@@ -20,7 +20,7 @@ from neon import excel, cols
 excel.append("0分", cols.domain_col("0分", "i9"), date="4/29", value="+10")
 ```
 
-**No raw AppleScript writes.** Never write a Neon cell with `osascript` / `ssh ix osascript`, even as a one-shot: it bypasses the ledger and fails that day's strict check (2026-11-26, hcbi!Y). The client above already falls back to a journaled ssh write when the daemon is down. If a write still fails, report it and stop. Raw AppleScript is for reads only.
+**No raw AppleScript writes.** Never write a Neon cell with `osascript` / `ssh ix osascript`, even as a one-shot: it bypasses the ledger and fails that day's strict check (2026-11-26, hcbi!Y). If a write fails, report it and stop. Raw AppleScript is for reads only.
 
 **Column letters:** never hard-code. `~/i446-monorepo/config/neon-cols.json` is the source of truth (regen via `~/i446-monorepo/scripts/regen-neon-cols.py`). Use `cols.col(sheet, header)` or `cols.domain_col(sheet, domain)`.
 

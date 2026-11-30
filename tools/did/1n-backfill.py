@@ -289,9 +289,11 @@ def main() -> int:
     today_md = f"{today.month}/{today.day}"
     val = points if isinstance(points, str) else (f"+{points}" if points >= 0 else str(points))
     resp = neon_excel.batch_append("0分", [(fen_col, val)], date=today_md, src=out["src"])
-    out["credit"] = {"date": today_md, "ok": bool(resp.get("ok")), "row": resp.get("row"),
-                     "error": resp.get("error")}
-    if not resp.get("ok"):
+    credit_queued = neon_excel.is_queued(resp)   # recorded; lands when Excel answers
+    out["credit"] = {"date": today_md, "ok": bool(resp.get("ok")) or credit_queued, "row": resp.get("row"),
+                     "error": None if credit_queued else resp.get("error"),
+                     **({"queued": True} if credit_queued else {})}
+    if not resp.get("ok") and not credit_queued:
         out["recovery"] = (f"week cell marked but today's credit failed. Rerun: 1n-backfill.py "
                            f"{key!r} {week_mw} --credit-only"
                            + (f" --points {points}" if isinstance(points, int) else ""))

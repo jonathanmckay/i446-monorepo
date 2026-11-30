@@ -13,6 +13,8 @@ reached Neon).
 import datetime as dtm
 import importlib.util
 import sys
+
+import pytest
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -328,3 +330,26 @@ def test_done_claims_an_open_credit_before_it_can_run():
     src = (HERE / "janus.py").read_text()
     body = src[src.index("if _cmd_done_today(cmd):"):]
     assert body.index("entry_points.claim(") < body.index("already logged [{rec}]")
+
+
+def test_set_command_runs_a_hand_edit_on_the_viewed_day(monkeypatch):
+    """2026-11-29: `set SHEET!COL VALUE` typed into janus is a hand edit
+    through the daemon (lib/neon_hand_edit.py), never a timer."""
+    mod = _load()
+    mod.STATE.edit_target = None
+    mod.STATE.day_offset = 0
+    ran, jobs = [], []
+    monkeypatch.setattr(mod.neon_hand_edit, "apply", lambda e: ran.append(e) or {"ok": True, "msg": "ok"})
+    monkeypatch.setattr(mod, "run_tg_fast", lambda *a, **k: pytest.fail("a timer started"))
+    monkeypatch.setattr(mod, "run_did_fast", lambda *a, **k: pytest.fail("did-fast ran"))
+    monkeypatch.setattr(mod, "fetch_points", lambda *a, **k: None)
+    monkeypatch.setattr(mod, "fetch_habits_today", lambda *a, **k: None)
+    monkeypatch.setattr(mod, "_enqueue_work", lambda app, label, job, key=None: jobs.append((label, job)))
+    monkeypatch.setattr(mod, "_boot_grace_active", lambda *a, **k: False)
+    mod.input_buffer.text = "set 0n!AL 60 11/25"
+    _enter(mod).handler(_Event())
+    assert [j[0] for j in jobs] == ["set 0n!AL 60 (11/25)"]
+    import asyncio
+    asyncio.run(jobs[0][1]())
+    assert ran == [{"sheet": "0n", "col": "AL", "value": 60, "mode": "set", "date": "11/25", "shown": "60"}]
+

@@ -326,3 +326,18 @@ def test_page_renders_untracked_banner():
     assert "untrackedBanner(d.untracked_since, d.untracked_min);" in SRC
     assert "'untracked since '+since+' · '+mins+'m'" in SRC
     assert "#untracked { flex-basis:100%; order:-1; display:none; background:#e53935" in SRC
+
+
+def test_set_command_is_a_hand_edit_through_the_daemon_not_a_timer(jm, monkeypatch):
+    """2026-11-29: `set SHEET!COL VALUE [M/D]` is the same command desktop
+    janus takes (lib/neon_hand_edit.py); it never reaches tg-fast/did-fast."""
+    from neon import excel
+    seen = []
+    monkeypatch.setattr(excel, "batch_write",
+                        lambda sheet, writes, **kw: seen.append((sheet, writes, kw.get("date"), kw.get("src"), kw.get("fallback")))
+                        or {"ok": True, "results": [{"ok": True, "before_value": "5.0", "value": "60.0"}]})
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("a timer command ran"))
+    out = jm.run_command("set 0n!AL 60 11/25")
+    assert out == {"ok": True, "msg": "0n!AL 11/25: 5.0 → 60.0"}
+    assert seen == [("0n", [{"col": "AL", "value": 60, "mode": "set"}], "11/25", "hand edit 0n!AL", False)]
+

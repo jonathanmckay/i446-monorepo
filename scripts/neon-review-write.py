@@ -87,18 +87,20 @@ def merge_top(sheet: str, col: str, row: int) -> int:
 
 
 def write(sheet: str, row: int, cells: list[dict], *, src: str, key: str | None) -> dict:
-    """batch_write in chunks. The client's daemon-down fallback is a per-cell
-    ssh write that turns a leading "=" into a formula, so prose starting with
-    "=" refuses the fallback instead."""
-    risky = any(c.get("mode") == "text" and str(c["value"]).startswith("=") for c in cells)
-    results = []
+    """batch_write in chunks, through the daemon only (fallback=False). A
+    queued chunk is saved (the daemon applies it when Excel answers) and is
+    counted, not reported as a failure: a rerun would write it twice."""
+    results, queued = [], 0
     for i in range(0, len(cells), CHUNK):
         r = excel.batch_write(sheet, cells[i:i + CHUNK], row=row, date=key, src=src,
-                              fallback=not risky)
+                              fallback=False)
+        if excel.is_queued(r):
+            queued += 1
+            continue
         if not r.get("ok"):
             return {"ok": False, "error": r.get("error") or r, "written": results}
         results.extend(r.get("results") or [])
-    return {"ok": True, "row": row, "results": results}
+    return {"ok": True, "row": row, "results": results, "queued": queued}
 
 
 def main(argv=None) -> int:
@@ -171,7 +173,8 @@ def main(argv=None) -> int:
               f"written: {done}", file=sys.stderr)
         return 1
     broken = [x.get("col") for x in r["results"] if x.get("chain") == "broken"]
-    print(f"OK: {a.sheet} row {row} ← {','.join(c['col'] for c in cells)}"
+    print(f"{'QUEUED' if r.get('queued') else 'OK'}: {a.sheet} row {row} ← {','.join(c['col'] for c in cells)}"
+          + (" (Excel is not answering; the daemon applies it, do not rerun)" if r.get("queued") else "")
           + (f" (chain broken: {','.join(broken)}; cell was edited outside the daemon)"
              if broken else ""))
     return 0

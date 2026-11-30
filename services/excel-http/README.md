@@ -74,7 +74,7 @@ sets that in the installed plist and reloads. With it on:
 Callers must never rerun or fall back on a `queued` reply. Design and limits:
 `vault/i447/i446/neon-off-excel-plan.md`, Step 4b.
 
-## Reads from the book (1.15.0, shadow only)
+## Reads from the book (1.15.0 shadow, 1.16.0 book)
 
 `NEON_READ_BACKEND=shadow` in the installed plist's environment (set by hand with PlistBuddy, as
 `queue_switch.sh` sets `NEON_WRITE_QUEUE`; copying the repo plist over the installed one drops
@@ -83,4 +83,17 @@ also answered from the book (`read_backend.answer`: `lib/neon/book.load()` + `bo
 `EXCEL_LOCK` and compared; `/health` carries `reads: {mode, today: {judged, clean, drift, value,
 format, lookup, range, ms_max}}`. Differences, once each: `~/.cache/neon-rules/read-shadow.jsonl`.
 `tools/neon-ledger/range_probe.py` checks the callers' fixed `/read_range` ranges every block
-from outside the daemon. Answering from the book (`book` mode) is not wired yet.
+from outside the daemon.
+
+`NEON_READ_BACKEND=book` (1.16.0, installed 2026-11-29 18:37; plist backup
+`~/.cache/neon-rules/com.mckay.excel-http.plist.before-bookreads-20261129.bak`, set the key back to
+`shadow` and reload to reverse). `/read`, `/read_range` and `/lookup` are answered by
+`read_backend.Served` from the book, still inside `EXCEL_LOCK` and after the queue drain, so a
+caller sees every write it was told is recorded. Excel answers instead when the request carries
+`{"source": "excel"}` (`excel.read(..., source="excel")`: the ledger audit, `range_probe.py`,
+`shadow_apply.py`, `sameday.py adopt`, whose job is to compare Excel with the book) and when the
+book cannot answer (no seed, unknown sheet, date not found, an exception). `/health` →
+`reads: {mode: "book", today: {book, excel, forced, ms_max}}`; counts by day in
+`~/.cache/neon-rules/read-book-counts.json`. A cell typed into Excel is no longer visible to any
+reader until it is adopted; `range_probe.py` (every block) and the 22:30 `sameday.py` card are what
+notice it.

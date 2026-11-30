@@ -293,13 +293,13 @@ def test_dock_write_goes_through_neon_excel_not_osascript():
     lib/neon/excel (daemon + ledger)."""
     src = _PATH.read_text()
     dock_fn = src.split("def write_sleep_dock", 1)[1].split("\ndef ", 1)[0]
-    assert "neon_excel.append" in dock_fn
+    assert "neon_excel.batch_append" in dock_fn
     assert "ix_run" not in dock_fn
 
 
 def test_dock_write_fails_closed_when_ledger_unreachable():
     with patch.object(zerot_fast, "_dock_already_logged", return_value=None), \
-         patch.object(zerot_fast.neon_excel, "append") as mock_append:
+         patch.object(zerot_fast.neon_excel, "batch_append") as mock_append:
         r = zerot_fast.write_sleep_dock(7.5, _Y)
     assert "error" in r
     mock_append.assert_not_called()
@@ -307,7 +307,7 @@ def test_dock_write_fails_closed_when_ledger_unreachable():
 
 def test_dock_write_skips_when_already_in_ledger():
     with patch.object(zerot_fast, "_dock_already_logged", return_value=True), \
-         patch.object(zerot_fast.neon_excel, "append") as mock_append:
+         patch.object(zerot_fast.neon_excel, "batch_append") as mock_append:
         r = zerot_fast.write_sleep_dock(7.5, _Y)
     assert "skipped" in r["write"]
     mock_append.assert_not_called()
@@ -315,13 +315,15 @@ def test_dock_write_skips_when_already_in_ledger():
 
 def test_dock_write_appends_negative_term():
     with patch.object(zerot_fast, "_dock_already_logged", return_value=False), \
-         patch.object(zerot_fast.neon_excel, "append",
-                      return_value={"ok": True, "after_value": "139.0"}) as mock_append:
+         patch.object(zerot_fast.neon_excel, "batch_append",
+                      return_value={"ok": True, "results": [{"ok": True, "value": "139.0"}]}) as mock_append:
         r = zerot_fast.write_sleep_dock(7.5, _Y)
-    assert "-7.5" in r["write"]
+    assert "-7.5" in r["write"] and r["hcb_after"] == "139.0"
     kwargs = mock_append.call_args.kwargs
-    assert mock_append.call_args.args == ("0分", "W")
-    assert kwargs["value"] == "-7.5"
+    # One keyed append: a rerun while the first is still queued is dropped by
+    # the daemon (the ledger guard cannot see a queued dock).
+    assert mock_append.call_args.args == ("0分", [{"col": "W", "value": "-7.5",
+                                                  "idem": f"0t-dock:{_Y.isoformat()}"}])
     assert kwargs["date"] == "8/9"
     assert kwargs["src"] == "0t sleep-dock"
 
@@ -648,7 +650,7 @@ def test_no_raw_neon_cell_write_left_in_0t_fast():
 
 def test_dock_write_treats_a_queued_append_as_written():
     with patch.object(zerot_fast, "_dock_already_logged", return_value=False), \
-         patch.object(zerot_fast.neon_excel, "append", return_value=dict(_QUEUED)):
+         patch.object(zerot_fast.neon_excel, "batch_append", return_value=dict(_QUEUED)):
         r = zerot_fast.write_sleep_dock(7.5, _Y)
     assert "error" not in r and r["write"].startswith("QUEUED: -7.5")
 

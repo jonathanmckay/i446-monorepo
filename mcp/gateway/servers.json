@@ -19,6 +19,6 @@
   "workspace-mcp": {
     "port": 8774,
     "env_file": "~/files/i447/secrets/workspace-mcp.env",
-    "command": ["/Users/mckay/.local/bin/workspace-mcp"]
+    "command": ["/Users/mckay/.local/share/uv/tools/workspace-mcp/bin/python", "/Users/mckay/i446-monorepo/mcp/gateway/workspace_mcp_guarded.py"]
   }
 }

@@ -131,6 +131,7 @@ def test_fallback_write_keeps_numbers_numeric(monkeypatch):
 
 
 def test_batch_write_fallback_maps_modes(monkeypatch):
+    monkeypatch.setattr(excel, "WRITE_FALLBACK", True)   # the emergency switch (NEON_WRITE_FALLBACK=1)
     monkeypatch.setattr(excel, "_curl_ex", lambda *a, **k: (None, False))      # daemon down
     calls = []
 
@@ -226,6 +227,7 @@ def test_timed_out_add_mode_batch_write_is_not_retried(monkeypatch):
 
 def test_refused_daemon_still_falls_back(monkeypatch):
     excel, calls = _transport(monkeypatch, 7)            # curl: couldn't connect
+    monkeypatch.setattr(excel, "WRITE_FALLBACK", True)   # the emergency switch (NEON_WRITE_FALLBACK=1)
     r = excel.batch_append("hcbi", [("BD", "+550")], date="11/4", src="t")
     assert r.get("fallback") is True and len(calls) == 1
 
@@ -280,6 +282,7 @@ def test_fallback_without_formula_drops_idem(monkeypatch):
 
 
 def test_batch_append_fallback_passes_idem(monkeypatch):
+    monkeypatch.setattr(excel, "WRITE_FALLBACK", True)   # the emergency switch (NEON_WRITE_FALLBACK=1)
     seen = {}
     monkeypatch.setattr(excel, "_curl_ex", lambda *a, **k: (None, False))
 
@@ -383,3 +386,20 @@ def test_queue_pending_reads_health(monkeypatch):
     assert excel.queue_pending() == 0
     monkeypatch.setattr(excel, "_curl_ex", lambda path, body=None, **k: (None, False))
     assert excel.queue_pending() == 0 and excel.queue_state() == {}
+
+
+@pytest.mark.parametrize("call", [
+    lambda: excel.append("0分", "R", date="11/29", value="+10", src="t"),
+    lambda: excel.write("0n", "AE", date="11/29", value="1", src="t"),
+    lambda: excel.batch_append("hcbi", [("Y", "+15")], date="11/29", src="t"),
+    lambda: excel.batch_write("0n", [{"col": "AE", "value": 1, "mode": "set"}], date="11/29", src="t"),
+])
+def test_a_write_that_cannot_reach_the_daemon_fails_and_nobody_writes(monkeypatch, call):
+    """2026-11-29: the daemon is the only writer. Refused connection → the
+    client reports daemon_unreachable; no ssh+osascript write, no journal line."""
+    monkeypatch.setattr(excel, "_send_write", lambda path, body: (None, False))
+    monkeypatch.setattr(excel, "_surface", lambda: {})
+    monkeypatch.setattr(excel, "_ssh_fallback", lambda *a, **k: pytest.fail("raw write behind the daemon's back"))
+    assert excel.WRITE_FALLBACK is False
+    assert call() == {"ok": False, "error": "daemon_unreachable", "fallback": True}
+

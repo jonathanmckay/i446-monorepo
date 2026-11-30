@@ -73,6 +73,23 @@ TIMEOUT_ERROR = ("excel-http timed out; the write may have landed, so it was not
                  "retried (a retry would apply it twice). Check the cell before rerunning.")
 
 
+# The client's own ssh+osascript WRITE path, used when the daemon does not
+# answer. Off since 2026-11-29: the daemon is the only writer. With its write
+# queue on, an Excel that is not answering is a `queued` reply, so what is
+# left is a dead daemon (launchd restarts it), and a raw write then lands
+# outside the queue's order and beside whatever the daemon replays. A write
+# that cannot reach the daemon fails; the caller reports it. NEON_WRITE_FALLBACK=1
+# turns the old behaviour back on for an emergency. Reads still fall back.
+WRITE_FALLBACK = os.environ.get("NEON_WRITE_FALLBACK") == "1"
+
+
+def _unreachable() -> dict[str, Any]:
+    """A write that did not reach the daemon and was not applied by anyone.
+    fallback=True is kept as the "the daemon did not answer" marker callers
+    already test."""
+    return {"ok": False, "error": "daemon_unreachable", "fallback": True}
+
+
 def _timeout_result() -> dict[str, Any]:
     return {"ok": False, "timeout": True, "error": TIMEOUT_ERROR}
 
@@ -252,6 +269,8 @@ def append(sheet: str, col: str, *, date: str | None = None,
         return out
     if timed_out:
         return _timeout_result()
+    if not WRITE_FALLBACK:
+        return _unreachable()
     return _ssh_fallback("append", sheet, col, date, row, value, src=src)
 
 
@@ -270,6 +289,8 @@ def write(sheet: str, col: str, *, date: str | None = None,
     out, _ = _send_write("/write", body)
     if out:
         return out
+    if not WRITE_FALLBACK:
+        return _unreachable()
     return _ssh_fallback("write", sheet, col, date, row, value, src=src)
 
 
@@ -277,7 +298,7 @@ def batch_append(sheet: str, appends: list, *, date: str | None = None,
                  row: int | None = None, src: str | None = None) -> dict[str, Any]:
     """N formula-appends to one sheet/date in a single daemon round-trip.
     `appends` = [(col, value), ...] or [{"col":…, "value":…, "src":…}, …].
-    Falls back to per-cell ssh appends when the daemon is down."""
+    Daemon down: fails with daemon_unreachable (see WRITE_FALLBACK)."""
     items = [a if isinstance(a, dict) else {"col": a[0], "value": a[1]} for a in appends]
     # The daemon pastes the value onto the formula as-is: a bare 80 after "+52"
     # became "+5280" (2026-11-08). Sign numbers here.
@@ -296,6 +317,8 @@ def batch_append(sheet: str, appends: list, *, date: str | None = None,
         return out
     if timed_out:
         return _timeout_result()
+    if not WRITE_FALLBACK:
+        return _unreachable()
     results = [_ssh_fallback("append", sheet, it["col"], date, row, it["value"],
                              src=it.get("src") or src, idem=it.get("idem")) for it in items]
     return {"ok": all(r.get("ok") for r in results), "results": results, "fallback": True}
@@ -309,11 +332,8 @@ def batch_write(sheet: str, writes: list, *, date: str | None = None,
     numbers stay numbers, "=…" is a formula, "add" accumulates onto a numeric
     cell. Each cell comes back with before_value / value / formula / chain.
 
-    Daemon down: per-cell ssh+osascript fallback for mode "set" (numbers
-    stay numbers) and "append" (/append semantics); mode "add" cannot be
-    reproduced without the daemon's read-modify-write, so that item fails and
-    the response carries fallback=True — did-fast's 0n path then uses its
-    own raw script, which supports add."""
+    Daemon down: fails with daemon_unreachable and writes nothing (see
+    WRITE_FALLBACK; `fallback` only matters while that is switched on)."""
     body: dict[str, Any] = {"sheet": sheet, "writes": list(writes)}
     if date is not None:
         body["date"] = date
@@ -328,10 +348,8 @@ def batch_write(sheet: str, writes: list, *, date: str | None = None,
     if timed_out and any((w.get("mode") or "set") in ("add", "append") for w in writes):
         # add/append are not idempotent: the daemon may still apply this.
         return _timeout_result()
-    if not fallback:
-        # Callers that keep their own raw-script fallback (review-sheet
-        # writers) must not get a second, per-cell ssh write on top of it.
-        return {"ok": False, "error": "daemon_unreachable", "fallback": True}
+    if not fallback or not WRITE_FALLBACK:
+        return _unreachable()
     results = []
     for w in writes:
         mode = w.get("mode") or "set"

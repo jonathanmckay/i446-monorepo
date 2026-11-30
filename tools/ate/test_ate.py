@@ -57,6 +57,7 @@ def _fake_neon(monkeypatch, m, calls):
         daily_dozen_col=lambda ab: {"wtr": "O", "fx": "K", "vg": "J", "g": "L", "bn": "E", "sp": "N"}[ab],
         col=lambda sheet, h: {"cal": "U", "0s": "T"}[h])
     excel = types.SimpleNamespace(
+        is_queued=lambda r: bool(isinstance(r, dict) and r.get("queued")),
         batch_append=lambda sheet, items, **kw: calls.append(("batch", sheet, items, kw)) or {"ok": True, "row": 258},
         append=lambda *a, **k: calls.append(("append", a, k)),
         read=lambda sheet, col, **kw: {"value": {"U": "800", "T": ""}[col]},
@@ -122,3 +123,16 @@ def test_dry_run_writes_nothing(monkeypatch, capsys):
     assert m.main(["--name", "x", "--kcal", "1", "--dry-run", "--date", "9/17"]) == 0
     assert calls == []
     assert '"AN"' in capsys.readouterr().out
+
+
+def test_a_queued_batch_is_a_saved_entry_not_an_error(monkeypatch, capsys):
+    """2026-11-29: a queued reply exited 1 with "batch write failed", and the
+    rerun it invited logged the meal twice once the queue drained."""
+    m = _load()
+    calls = []
+    _fake_neon(monkeypatch, m, calls)
+    sys.modules["neon.excel"].batch_append = lambda sheet, items, **kw: {"ok": False, "queued": True, "rid": "r1"}
+    assert m.main(["--name", "toast", "--kcal", "200", "--protein", "8"]) == 0
+    out = capsys.readouterr().out
+    assert "queued" in out and "do not log it again" in out
+    assert not [c for c in calls if c[0] == "write"]          # no tier write off a refused read
