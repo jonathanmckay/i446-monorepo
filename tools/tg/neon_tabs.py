@@ -438,8 +438,7 @@ class Tabs:
         The lines per row are the same on every page of columns (the widest
         page's), so paging sideways never changes how many rows fit."""
         if sh["name"] in MISSING:
-            per = _missing_per(sh, cols)
-            return [[[]]], per, [], max(1, (lines - 3) // per)
+            return [[[]]], 1, [], max(1, lines - 4)       # a day takes only the lines it needs
         pages = _pages(sh, cols)
         per = max(len(p) for p in pages)
         fixed = 2 + sh["header_rows"] * per                 # strip + status line + pinned header
@@ -478,11 +477,14 @@ class Tabs:
             if sh["name"] in MISSING:
                 key = key[:6] + (tuple(self.scroll[sh["name"]]), handler)
                 hdr = sh["header_rows"]
-                last = min(hdr + self._body(sh), hdr + top + body_h)
                 out += _amount_header(sh, cols)
-                for r in range(hdr + top, last):
-                    out += _missing_row(sh, r, cols, per)
-                out += [("", "\n")] * max(0, lines - 3 - per * (last - hdr - top))
+                room, r = lines - 4, hdr + top
+                while r < hdr + self._body(sh) and room > 0:
+                    need = min(room, _day_lines(sh, r, cols))
+                    out += _missing_row(sh, r, cols, need)
+                    room -= need
+                    r += 1
+                out += [("", "\n")] * room
                 out.append((STATUS_STYLE, self._status(sh, top, body_h, [], cols)))
                 if handler is not None:
                     out = [(f[0], f[1], handler) for f in out]
@@ -981,7 +983,17 @@ def habit_fill(sh: dict, j: int) -> str:
 
 
 def _amount_w(sh: dict, j: int) -> int:
-    return max(3, neon_grid.cwidth(_name(sh, j))) + 1
+    """A number column: its widest value of the last FILL_DAYS days (1-3
+    chars) plus a gap. The header is staggered over two lines, so the name
+    does not set the width (JM 2026-11-30: "each column really only needs
+    like 2-3 chars")."""
+    cache = sh.setdefault("_numw", {})
+    if j not in cache:
+        end = sh.get("today_row")
+        end = len(sh["rows"]) - 1 if end is None else end
+        vals = [sh["rows"][r][j][0].strip() for r in range(max(sh["header_rows"], end - FILL_DAYS), end + 1)]
+        cache[j] = max(1, min(3, max((len(v) for v in vals if v), default=1))) + 1
+    return cache[j]
 
 
 def _lead_w(sh: dict) -> int:
@@ -999,10 +1011,22 @@ def _amounts_w(sh: dict) -> int:
 
 
 def _amount_header(sh: dict, cols: int) -> list:
-    """One line naming the amount columns, aligned over their numbers."""
-    text = " " * _lead_w(sh) + "".join(_name(sh, j).rjust(_amount_w(sh, j) - (neon_grid.cwidth(_name(sh, j)) - len(_name(sh, j))))
-                                       for j in _split(sh)[1])
-    return [(STATUS_STYLE, _clip(text, cols)), ("", "\n")]
+    """Two lines naming the number columns, alternating, each name ending at
+    its column's right edge (it may run left over its neighbour, whose name is
+    on the other line)."""
+    out = []
+    for line in (0, 1):
+        text, cursor, edge = "", 0, _lead_w(sh)
+        for k, j in enumerate(_split(sh)[1]):
+            edge += _amount_w(sh, j)
+            if k % 2 != line:
+                continue
+            name = _name(sh, j)
+            start = max(cursor + (1 if cursor else 0), edge - neon_grid.cwidth(name))
+            text += " " * (start - cursor) + name
+            cursor = start + neon_grid.cwidth(name)
+        out += [(STATUS_STYLE, _clip(text, cols)), ("", "\n")]
+    return out
 
 
 def _second_cells(sh: dict, r: int) -> list:
@@ -1034,9 +1058,17 @@ def _missing_lines(sh: dict, r: int, cols: int) -> list:
         cur.append(name)
         used += w
     lines.append(cur)
-    if _split(sh)[2] and len(lines) < 2:
+    if _second_cells(sh, r) and len(lines) < 2:
         lines.append([])
     return lines
+
+
+def _day_lines(sh: dict, r: int, cols: int) -> int:
+    """Lines day r takes: one after today, else what its chips need (capped)."""
+    today = sh.get("today_row")
+    if today is not None and r > today:
+        return 1
+    return max(1, min(MISSING_LINES, len(_missing_lines(sh, r, cols))))
 
 
 def _missing_per(sh: dict, cols: int) -> int:

@@ -769,14 +769,14 @@ def test_0n_lists_the_habits_not_done(tmp_path):
     frags = t.render(60, 12)
     text = _text(frags)
     lines = text.split("\n")
-    assert lines[1].split() == ["xk20", "其他人"]             # the amount header
-    assert lines[2].startswith("T 11/24") and "all done" in lines[2]   # today first
-    assert ("bg:#d9d9d9 #000000", "   5") in frags              # an amount keeps its own cell fill
+    assert lines[1].split() == ["xk20"] and lines[2].split() == ["其他人"]   # staggered header
+    assert lines[3].startswith("T 11/24") and "all done" in lines[3]   # today first
+    assert ("bg:#d9d9d9 #000000", " 5") in frags                # an amount keeps its own cell fill, 2 wide
     assert "W 11/25" in text                                    # open days after today
     assert "M 11/23" not in text                                # yesterday is above, a scroll away
     t.move(drow=-1, body_h=t.body_height(12, 60))
     frags = t.render(60, 12)
-    assert ("bg:#ff6d00 #000000", "  40") in frags and (nt.MISSING_STYLE, " b ") in frags
+    assert ("bg:#ff6d00 #000000", "40") in frags and (nt.MISSING_STYLE, " b ") in frags
     assert all(ng.cwidth(ln) <= 60 for ln in _text(frags).split("\n"))
 
 
@@ -802,5 +802,5 @@ def test_0n_ratings_numbers_and_second_line(tmp_path):
     text = "".join(f[1] for f in out)
     first, second_line = text.split("\n")[:2]
     assert first.split()[:4] == ["M", "11/23", "0", "15"]           # cpap 0, hiit 15
-    assert ("bg:#fb15ff #ffffff", "  15") in out
+    assert ("bg:#fb15ff #ffffff", "15") in out
     assert second_line.split()[:2] == ["i444", "2"]
