@@ -42,3 +42,18 @@ def test_success_requires_executed_status_on_tenant_host():
     assert not ls._success_from_text(LOGIN + " signed", "https://mckay.appfolio.com/")
     assert not ls._success_from_text("Thank you! Your request is complete.", "https://mckay.appfolio.com/lease_documents/1")
     assert not ls._success_from_text(EXECUTED, "https://evil.example.com/")
+
+
+class _Page:
+    def __init__(self, text, url):
+        self._t, self.url = text, url
+
+    def text_content(self, sel):
+        return self._t
+
+
+def test_already_executed_needs_the_status_not_just_a_signature_date():
+    url = "https://mckay.appfolio.com/lease_documents/6924"
+    assert ls._already_executed(_Page(EXECUTED, url))
+    assert not ls._already_executed(_Page("Signed on 11/07/2026 at 09:38 am", url))
+    assert not ls._already_executed(_Page(EXECUTED, "https://account.appfolio.com/x"))

@@ -141,6 +141,22 @@ def get_service():
     return _ibx.get_gmail_service()
 
 
+# A countersign email opened in Gmail before the next poll (JM's phone, within
+# the 5-minute interval) lost its UNREAD label and was never seen again:
+# tc68 - B37 on 2026-11-30 sat read and unsigned. Recent read mail is now in
+# scope too. What keeps that from looping: a success leaves the inbox, a
+# content failure carries the review label, and a lease JM already signed by
+# hand reads as success in sign_lease (already Fully Executed), so it is
+# archived without a false "auto-sign failed" email to the sender.
+READ_WINDOW_DAYS = 3
+
+
+def inbox_query() -> str:
+    sender_query = " OR ".join(f"from:{s}" for s in AUTOSIGN_SENDERS)
+    return (f"in:inbox ({sender_query}) (is:unread OR newer_than:{READ_WINDOW_DAYS}d) "
+            f"-label:{_REVIEW_LABEL.replace('/', '-')}")
+
+
 def fetch_unread(service) -> list[dict]:
     """Fetch unread inbox messages from the autosign senders specifically.
 
@@ -154,8 +170,7 @@ def fetch_unread(service) -> list[dict]:
     autosign senders, reaches the full backlog regardless of general inbox
     clutter, and paginates so no cap silently drops old messages.
     """
-    sender_query = " OR ".join(f"from:{s}" for s in AUTOSIGN_SENDERS)
-    query = f"in:inbox is:unread ({sender_query})"
+    query = inbox_query()
     messages: list[dict] = []
     page_token = None
     while True:

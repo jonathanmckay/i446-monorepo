@@ -237,6 +237,15 @@ def _check_success(page) -> bool:
     return _success_from_text(text, page.url)
 
 
+def _already_executed(page) -> bool:
+    """The lease page says "Fully Executed" outright, with no button clicked."""
+    try:
+        text = page.text_content("body") or ""
+    except Exception:
+        return False
+    return "fully executed" in text.lower() and _success_from_text(text, page.url)
+
+
 def _launch_context(pw, headless: bool):
     """Launch browser with persistent context (preserves cookies/2FA session)."""
     _BROWSER_STATE.mkdir(parents=True, exist_ok=True)
@@ -375,6 +384,12 @@ def sign_lease(appfolio_url: str, headless: bool = True) -> dict:
                         pass
                     result = {"status": "failed", "url": page.url,
                               "error": "clicked accept but the lease page never showed Fully Executed"}
+        elif _already_executed(page):
+            # Nothing to accept because the lease is already countersigned
+            # (signed by hand, or by an earlier run whose archive failed).
+            # Stricter than _check_success: a bare "Signed on <date>" could be
+            # the tenant's signature on a lease still waiting for ours.
+            result = {"status": "success", "url": page.url, "already_signed": True}
         else:
             try:
                 page.screenshot(path="/tmp/autosign_debug.png")
