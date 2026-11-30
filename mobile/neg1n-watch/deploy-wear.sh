@@ -43,7 +43,10 @@ verb="${1:-all}"; shift 2>/dev/null
              sleep 4
              adb -s "$serial" logcat -d -s Neg1n:V | grep 'DataLayerReader' | tail -n 1
              echo "  watch clock: $(adb -s "$serial" shell date +%s)000" ;;
-    build)   ./gradlew :wear:testDebugUnitTest :wear:assembleDebug -q 2>&1 | grep -v "SDK processing\|SDK XML"
+    build)   export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}"
+             rm -f wear/build/outputs/apk/debug/wear-debug.apk
+             ./gradlew :wear:testDebugUnitTest :wear:assembleDebug -q 2>&1 | grep -v "SDK processing\|SDK XML"
+             [[ -s wear/build/outputs/apk/debug/wear-debug.apk ]] || { echo "✗ build failed"; false; } &&
              cp wear/build/outputs/apk/debug/wear-debug.apk "$HOME/files/i447/wear-debug.apk" \
                && echo "✓ $(shasum -a 256 "$HOME/files/i447/wear-debug.apk" | cut -c1-12) → ~/files/i447/wear-debug.apk" ;;
     info)    serial=$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')
