@@ -78,8 +78,10 @@ EXTRA = {
 # Senders filed without asking the agent: (regex on From, reason). JM
 # 2026-11-15: "File all Property Meld". Its merge/status notifications (79 in
 # one evening) were kept by the maintenance-is-keep rule above.
+# 2026-11-30: Gemini meeting notes too; the agent kept them as decisions.
 RULE_SKIP = {
-    "m5x2": [(re.compile(r"@msg\.propertymeld\.com\b", re.I), "Property Meld notification (rule)")],
+    "m5x2": [(re.compile(r"@msg\.propertymeld\.com\b", re.I), "Property Meld notification (rule)"),
+             (re.compile(r"\bgemini-notes@google\.com\b", re.I), "Gemini meeting notes (rule)")],
 }
 
 
