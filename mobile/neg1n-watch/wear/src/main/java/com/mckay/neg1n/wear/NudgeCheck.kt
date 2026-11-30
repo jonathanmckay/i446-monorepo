@@ -174,18 +174,37 @@ object NudgeCheck {
         if (slot != null && status.block == slot.block && NudgeLogic.missing(status).isEmpty()) {
             context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
         }
-        when (val d = NudgeLogic.decide(nowMillis, status)) {
+        val d = NudgeLogic.decide(nowMillis, status)
+        when (d) {
             is NudgeLogic.Decision.Nudge -> {
-                if (slot == null || handled(context, slot)) return
-                markHandled(context, slot)
+                if (slot == null || !claim(context, slot)) return
                 post(context, slot, d.missing)
             }
             NudgeLogic.Decision.AllDone -> slot?.let { markHandled(context, it) }
+            // Fail loud (2026-11-30): when the alarm itself, after asking the
+            // phone and then Ix directly, still has nothing current, buzz
+            // "status unknown" rather than stay silent. Until then a phone
+            // left at home meant no reminders at all. A complication refresh
+            // finding stale data still holds: the alarm is the one that decides.
             NudgeLogic.Decision.Stale ->
-                Log.i(TAG, "Nudge: status stale (block=${status.block} updatedAt=${status.updatedAtMillis}), holding")
+                if (fromAlarm && slot != null && claim(context, slot)) {
+                    postUnknown(context, slot)
+                } else {
+                    Log.i(TAG, "Nudge: status stale (block=${status.block} updatedAt=${status.updatedAtMillis}), holding")
+                }
             NudgeLogic.Decision.NotDue -> Unit
         }
-        postAlwaysTest(context, slot, NudgeLogic.decide(nowMillis, status), nowMillis, fromAlarm)
+        postAlwaysTest(context, slot, d, nowMillis, fromAlarm)
+    }
+
+    /** Atomically take this block's one nudge. The alarm coroutine and a
+     * complication refresh can both reach a decision at once; only one may
+     * post, or a "status unknown" would overwrite a real missing-ritual list
+     * on the same notification id and buzz twice. */
+    private fun claim(context: Context, slot: NudgeLogic.Slot): Boolean = synchronized(this) {
+        if (handled(context, slot)) return false
+        prefs(context).edit().putLong(PREF_HANDLED_SLOT, slot.startMillis).commit()
+        true
     }
 
     /** Honour an `always on/off` command once: the launch intent carrying it
@@ -207,6 +226,7 @@ object NudgeCheck {
     ) {
         if (slot == null || nowMillis >= prefs(context).getLong(PREF_ALWAYS_UNTIL, 0L)) return
         val note = NudgeLogic.testNote(d, nowMillis, slot) ?: return
+        if (d is NudgeLogic.Decision.Stale && fromAlarm) return // the real "status unknown" nudge spoke
         if (d is NudgeLogic.Decision.Stale && !fromAlarm && nowMillis < slot.nudgeAt + 60_000L) return
         synchronized(this) { // the alarm coroutine and a complication refresh can race here
             if (prefs(context).getLong(PREF_ALWAYS_SLOT, 0L) == slot.startMillis) return
@@ -273,8 +293,24 @@ object NudgeCheck {
     }
 
     private fun post(context: Context, slot: NudgeLogic.Slot, missing: List<String>) {
-        val manager = channelReady(context, "${slot.block} nudge") ?: return
         val labelOf = Neg1nConfig.RITUALS.associate { (tag, label, _) -> tag to label }
+        notify(context, slot,
+            "-1n ${slot.block} · ${missing.size} left at 30m",
+            missing.joinToString(" · ") { labelOf[it] ?: it })
+        Log.i(TAG, "Nudge: posted for ${slot.block}, missing=$missing")
+    }
+
+    /** The fail-loud nudge: same id, channel and buzz as a real one, so a
+     * fresh all-done status later in the block clears it (see onStatus). */
+    private fun postUnknown(context: Context, slot: NudgeLogic.Slot) {
+        notify(context, slot,
+            "-1n ${slot.block} · status unknown at 30m",
+            "phone and Ix unreachable · check rituals")
+        Log.i(TAG, "Nudge: posted status-unknown for ${slot.block}")
+    }
+
+    private fun notify(context: Context, slot: NudgeLogic.Slot, title: String, text: String) {
+        val manager = channelReady(context, "${slot.block} nudge") ?: return
         val open = PendingIntent.getActivity(
             context, REQUEST_OPEN_LIST,
             Intent(context, RitualListActivity::class.java)
@@ -284,8 +320,8 @@ object NudgeCheck {
         val now = System.currentTimeMillis()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nudge)
-            .setContentTitle("-1n ${slot.block} · ${missing.size} left at 30m")
-            .setContentText(missing.joinToString(" · ") { labelOf[it] ?: it })
+            .setContentTitle(title)
+            .setContentText(text)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
@@ -293,7 +329,6 @@ object NudgeCheck {
             .setTimeoutAfter((slot.endMillis - now).coerceAtLeast(60_000L))
             .build()
         manager.notify(NOTIFICATION_ID, notification)
-        Log.i(TAG, "Nudge: posted for ${slot.block}, missing=$missing")
     }
 }
 
