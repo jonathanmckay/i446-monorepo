@@ -8,6 +8,8 @@ user-invocable: true
 
 Compare what you planned (1g goals) vs what you spent time on (Toggl) vs what you achieved (0分 points) across all domains. Writes a review to vault, then marks the 1s task done.
 
+Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write a cell with raw AppleScript.
+
 **Where the goals live (since 2026-09):** the week's block in
 `~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md`, the month the review week's
 Sunday falls in (so "Sep 27 – Oct 3" is in the September doc). The Neon `1g`
@@ -107,11 +109,21 @@ by = {}
 for g in goals:
     by.setdefault(g["domain"], []).append(g["text"].strip())
 tldr = " · ".join(f"{d}: {', '.join(t)}" for d, t in by.items())
-row = next(r for r in range(2, 400) if excel.read("1分+1s", "A", row=r)["value"] == LABEL)
-excel.write("1分+1s", "D", row=row, value=tldr)
-print(f"D{row} <- {tldr}")
+# The daemon finds the row by the week label in col A; prose goes as mode "text".
+resp = excel.batch_write("1分+1s", [{"col": "D", "value": tldr, "mode": "text"}],
+                         date=LABEL, src="1s 1g tldr")
+if excel.is_queued(resp):
+    print(f"D (week {LABEL}) queued <- {tldr}")
+elif resp.get("ok"):
+    print(f"D{resp.get('row')} <- {tldr}")
+else:
+    sys.exit(f"1分+1s!D write failed, nothing else attempted: {resp}")
 PY
 ```
+
+A reply where `excel.is_queued(resp)` is true counts as success: the daemon
+recorded the write and applies it when Excel is back, so do not rerun it. On
+any other failure, stop and report the error; never fall back to AppleScript.
 
 #### Step 0b: Launch the weekly survey form
 
@@ -241,25 +253,26 @@ old Z–AH references are WRONG):
 
 Sum each column across the 7 days to get weekly points per domain.
 
-Use AppleScript to read all 7 rows in a single call:
+Read all 7 rows in a single daemon call (read only):
 
-```applescript
-tell application "Microsoft Excel"
-    set wb to workbook "Neon分v12.2.xlsx"
-    set s to sheet "0分" of wb
-    set results to ""
-    -- For each day, find row by date, read Q through Y
-    repeat with i from START_ROW to END_ROW
-        set bVal to string value of range ("B" & i) of s
-        set rowTxt to bVal
-        repeat with c in {"Q", "R", "S", "T", "U", "V", "W", "X", "Y"}
-            set rowTxt to rowTxt & "|" & (string value of range ((c as string) & i) of s)
-        end repeat
-        set results to results & rowTxt & "\n"
-    end repeat
-    return results
-end tell
+```bash
+python3 - <<'PY'
+import sys; sys.path.insert(0, "/Users/mckay/i446-monorepo/lib")
+from neon import excel, cols
+r0 = excel.lookup_row("0分", "M/D")                  # week_start's row; the 7 days are contiguous
+if not r0:
+    sys.exit("0分 read failed: week_start row not found")
+out = excel.read_range("0分", f"B{r0}:Y{r0 + 6}")
+if not out.get("ok"):
+    sys.exit(f"0分 read failed: {out}")
+for row in out["rows"]:                              # date, then Q R S T U V W X Y
+    print("|".join([row[0]] + row[-9:]))
+PY
 ```
+
+Values come back as strings (blank = `""`, large reals may read `1.2345E+4`);
+parse with `float(v or 0)`. Check that the first and last date are
+`week_start` and `week_end`.
 
 Parse into `points_by_domain = {"i9": 245, "m5x2": 180, ...}`.
 
@@ -572,13 +585,14 @@ the user submits it (rerun `1s-survey.py` directly if needed).
 ## Notes
 
 - The survey's writes go through the excel-http daemon (journaled), with
-  ix-osa as the daemon-down fallback. Reads in this skill go through
-  `~/.claude/skills/_lib/ix-osa.sh` (pipe AppleScript on stdin). The
+  ix-osa as the tool's own daemon-down fallback. Reads in this skill use
+  `excel.read` / `excel.read_range`, or AppleScript through
+  `~/.claude/skills/_lib/ix-osa.sh` (pipe on stdin; read only). The
   helper executes on Ix and hard-fails if Ix is unreachable. NEVER
   call local `osascript` — local writes cause OneDrive merge
   conflicts against the canonical workbook on Ix.
-- Batch the multiple writes in this skill into as few helper calls as
-  possible to amortize ssh round-trips.
+- The only cell you write yourself is Step 0a's `1分+1s!D`, through the
+  daemon client. Never pipe a write through `ix-osa.sh`.
 - Goals come from the monthly narrative doc (see top); the Neon `1g` sheet is retired and stale. Never read it.
 - Use `toggl_range` for the whole week in one call (see Step 3) — not 7 separate `toggl_date` calls.
 - 0分 column mapping must match exactly. If columns shift, the review will have wrong data.

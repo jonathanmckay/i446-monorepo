@@ -8,6 +8,8 @@ user-invocable: true
 
 **Args given → Backfill mode** (below). **No args → Weekly Toggl Donuts** (further down).
 
+Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write a cell with raw AppleScript. Backfill mode's two writes (the 1n+ week cell and today's 0分 credit) are made by `1n-backfill.py` through the daemon, with `src`; do not make them yourself.
+
 # Backfill mode: weekly habit for a past week, credit today
 
 The weekly card for that week is gone, so `/did` can't reach it. `/1n` marks
@@ -43,7 +45,15 @@ One line from the JSON:
 ```
 ✓ <habit> <week> (<week_of>) → +<points> to 0分!<col> today
 ```
-On exit 2 print the `recovery` line verbatim.
+On exit 2 print the `recovery` line verbatim, with one exception.
+
+**Queued counts as success.** `cell_queued` in the JSON, or exit 2 with
+`credit.error` starting `queued:`, means the daemon accepted that write and
+will apply it when Excel is back (`excel.is_queued(resp)` is true). Report the
+✓ line with "(queued)" and do NOT run the `recovery` command: a
+`--credit-only` rerun would credit the points twice. On any other failure,
+report it and stop; never write the week cell or the 0分 credit with
+AppleScript.
 
 ---
 
@@ -125,7 +135,10 @@ The charts should be inserted into:
 Calculate the ISO week number for the week being visualized to determine the correct row.
 
 Use the shared remote inserter (scp + xlwings/AppleScript on Ix). It
-hard-fails if Ix is unreachable; do NOT fall back to local xlwings:
+hard-fails if Ix is unreachable; do NOT fall back to local xlwings. This is
+a floating picture placed over the cell, not a cell value: the excel-http
+daemon has no picture call, so the inserter is the one path here, and it must
+never be used (or imitated) to write a cell:
 
 ```bash
 ~/.claude/skills/_lib/ix-chart-insert.py \

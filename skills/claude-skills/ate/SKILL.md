@@ -9,19 +9,21 @@ user-invocable: true
 Append a food entry to today's row in the `hcbi` sheet of `Neon分v12.2.xlsx`,
 into the cell triad whose Earthly Branch covers the current hour.
 
+Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write a cell with raw AppleScript.
+
 ## Excel host
 
-All Excel writes go through **Ix** (Mac Mini, Tailscale) — Neon is open there, not on Straylight. Wrap every `osascript` call:
+Neon is open on **Ix** (Mac Mini, Tailscale), not on Straylight. Every write in
+this skill is made by `tools/ate/ate.py` (Step 2), which sends it through the
+daemon client (`excel.batch_append` for the entry, `excel.write` for the
+tracking tier), each with a `src` (`ate <name>`, `ate-tier`) so it is journaled
+in the neon ledger. Do not write any hcbi cell yourself, with `osascript`,
+`ssh ix osascript` or `ix-osa.sh`, not even to repair a partial entry: use
+`ate.py --skip-food` or `--date` for that.
 
-```bash
-ssh ix 'osascript <<APPLESCRIPT
-tell application "Microsoft Excel"
-  ...
-end tell
-APPLESCRIPT'
-```
-
-If `ssh ix` fails (timeout/unreachable), fall back to local `osascript` and warn the user — this is a degraded state. Set terminal orange via `~/i446-monorepo/scripts/term-color.sh orange`.
+If `ssh ix` fails (timeout/unreachable), warn the user (this is a degraded
+state) and stop; never fall back to local `osascript`. Set terminal orange via
+`~/i446-monorepo/scripts/term-color.sh orange`.
 
 ## Usage
 
@@ -94,10 +96,11 @@ Each branch maps to a triad of columns in `hcbi`. Triad = (food name, kcal, prot
 - **Kcal** (col 2): if empty, set to the number; else convert to formula `=<old>+<kcal>`.
 - **Protein g** (col 3): same formula-append logic.
 - **Date row**: matched by `M/D` in column `B` of `hcbi`.
-- **Row 1 labels**: every invocation idempotently writes the seven branch glyphs
-  to `AK1, AN1, AQ1, AT1, AW1, AZ1, BC1` and clears the other two header cells
-  in each triad. Existing labels (Early Morning / Breakfast / …) get overwritten
-  on first run.
+- **Row 1 labels**: the triad headers are the seven branch glyphs in `AK1, AN1,
+  AQ1, AT1, AW1, AZ1, BC1`, the other two header cells of each triad blank.
+  The old inline AppleScript rewrote them on every call; `ate.py` does not
+  write row 1, and you must not write it by hand. If a label looks wrong,
+  report it.
 
 ## Tracking points (0s / col T)
 
@@ -230,6 +233,14 @@ higher value (e.g. a one-off bonus) is never clobbered downward.
    one-line confirmation Step 4 echoes, including `row N`, the groups it
    wrote, today's calorie total and any tier bump.
 
+   **Queued counts as success.** When Excel is not answering, the daemon
+   records the batch and applies it later (`excel.is_queued(resp)` is true);
+   `ate.py` then exits 1 with `ERROR: batch write failed: queued: …`. The
+   entry is logged: do NOT rerun it (a rerun lands twice) and do not write
+   the cells another way. Report it as queued, and say the tracking tier was
+   not checked. On any other failure (including `excel-http timed out`),
+   stop and report the error verbatim; never fall back to AppleScript.
+
 3. **Tracking points** are handled inside `ate.py` (read `hcbi!U` → tier →
    compare `hcbi!T` → write only if higher; see [Tracking points](#tracking-points-0s--col-t)).
    Nothing to do here manually.
@@ -251,4 +262,6 @@ higher value (e.g. a one-off bonus) is never clobbered downward.
 - `ERR:date_not_found` → today's date isn't in `hcbi` col B yet. Ask user
   whether to add the row manually first or use `--date` to target an existing
   row.
-- AppleScript error mentioning `workbook` → Neon isn't open. Open it and retry.
+- Error mentioning `workbook` → Neon isn't open on Ix. Open it and retry.
+- `queued:` → accepted, see Step 2. Anything else → report and stop. Never
+  write the cells with AppleScript instead.

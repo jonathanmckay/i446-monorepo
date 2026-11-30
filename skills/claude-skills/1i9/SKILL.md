@@ -13,6 +13,8 @@ week's tracked time and points, asks three reflection questions in-chat
 the row in the Neon `i9` sheet, and completes the existing `1 i9 (10) [40]`
 weekly Todoist habit.
 
+Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write a cell with raw AppleScript.
+
 ## Usage
 
 ```
@@ -74,40 +76,47 @@ with project **i9** (id `209635316`) across all 7 days → `weekly_minutes`.
 
 ### Step 3: i9 points for the week
 
-Read `0分` column **R** (i9) for each of the 7 dates in the week (col B,
-`M/D` format) via `ix-osa.sh`, same pattern as `/1s` Step 4:
+Read the `0分` i9 column (R) for each of the 7 dates in the week (rows are
+addressed by `M/D`) through the daemon client. Read only:
 
-```applescript
-tell application "Microsoft Excel"
-    set wb to workbook "Neon分v12.2.xlsx"
-    set s to sheet "0分" of wb
-    set out to ""
-    repeat with i from START_ROW to END_ROW
-        set out to out & (string value of range ("B" & i) of s) & "|" & (string value of range ("R" & i) of s) & "\n"
-    end repeat
-    return out
-end tell
+```bash
+python3 - <<'EOF'
+import sys; sys.path.insert(0, "/Users/mckay/i446-monorepo/lib")
+from neon import excel, cols
+from datetime import date, timedelta
+start = date.fromisoformat("WEEK_START")          # Step 1's week_start
+col = cols.domain_col("0分", "i9")
+total = 0.0
+for i in range(7):
+    d = start + timedelta(days=i)
+    r = excel.read("0分", col, date=f"{d.month}/{d.day}")
+    if not r.get("ok"):
+        sys.exit(f"read failed for {d}: {r}")
+    print(f"{d.month}/{d.day}|{r['value']}")
+    total += float(r["value"] or 0)
+print("weekly_points", round(total))
+EOF
 ```
 
-Find `START_ROW`/`END_ROW` by scanning col B for `week_start`..`week_end`'s
-`M/D` dates first. Sum the 7 values → `weekly_points`.
+Sum of the 7 values → `weekly_points`.
 
 ### Step 4: Find and verify the target row in the `i9` sheet
 
-```applescript
-tell application "Microsoft Excel"
-    set wb to workbook "Neon分v12.2.xlsx"
-    set s to sheet "i9+m5x2" of wb
-    return string value of cell 1 of row ROW_PLACEHOLDER of s
-end tell
+```bash
+python3 - <<'EOF'
+import sys; sys.path.insert(0, "/Users/mckay/i446-monorepo/lib")
+from neon import excel, cols
+print(excel.read("i9+m5x2", "A", row=ROW_PLACEHOLDER))   # read only
+EOF
 ```
 
 Substitute `ROW_PLACEHOLDER` with Step 1's `row`. Compare the returned
-label to Step 1's `label`. **If they don't match, stop** — the fiscal
+`value` to Step 1's `label` as numbers rounded to 2 places (col A is a
+`=A<n>+0.1` chain, so the raw value can carry float noise). **If they don't match, stop** — the fiscal
 anchor may have drifted or the sheet was edited; report both values to the
 user rather than writing to the wrong row.
 
-**Suggest answers from 1g (before asking).** First read the review week's block in the monthly narrative doc `~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md` (the month the week's Sunday falls in; the week heading looks like `- **Oct 4 – Oct 10** —`). Its `i9` bullets are JM's own weekly goals, and ✅/❌ marks on them are his verdicts; they outrank the 1g tab. Then also read, via `ix-osa.sh`:
+**Suggest answers from 1g (before asking).** First read the review week's block in the monthly narrative doc `~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md` (the month the week's Sunday falls in; the week heading looks like `- **Oct 4 – Oct 10** —`). Its `i9` bullets are JM's own weekly goals, and ✅/❌ marks on them are his verdicts; they outrank the 1g tab. Then also read (read only: `excel.read_range("1g", "D5:G11")` and `excel.read("i9+m5x2", "E", row=<row-1>)`, or AppleScript through `ix-osa.sh`):
 - the `1g` tab's i9 goals (rows 5–11: col D goal, E 分, F focus bonus, G % done). The 1g tab is overwritten weekly by `/1g`, so it only reflects the review week when you run this before the next `/1g`; if `1g!A1` is a placeholder or the goals are clearly stale, say so instead of using them;
 - the previous week's row in `i9+m5x2`, col E (what you said exceeding/next-week would look like);
 - the review week's `/1s` doc (`~/vault/g245/reviews/YYYY-M.W-1s.md`, "Goals Detail"), if it exists.
@@ -146,8 +155,13 @@ It re-checks that col A of `<row>` is `<label>` and writes nothing if not
 `1分+1s` (fixed 2026-10-05 after earlier runs overwrote rows 39–40 with hand
 sums, and rows 17–47 had drifted to `G<row-3>`, two weeks stale). Report the
 `0分` col R sum alongside the sheet's C value if they differ. If the daemon is
-down the client falls back to a journaled ssh write on its own; on a non-zero
-exit, surface the error verbatim and stop.
+down the client falls back to a journaled ssh write on its own.
+
+**Queued counts as success.** If the script exits non-zero with
+`write failed (queued: …)`, the daemon accepted the cells and will apply them
+when Excel is back (`excel.is_queued(resp)` is true): do not rerun it, carry
+on with Step 7 and say "queued" in the report. On any other non-zero exit,
+surface the error verbatim and stop; never fall back to AppleScript.
 
 ### Step 7: Complete the `1 i9` habit
 
@@ -186,8 +200,8 @@ Written to i9!row {row} (cols B, D, E, F; C is a formula). 1 i9 habit marked don
 ## Notes
 
 - The Step 6 write goes through the excel-http daemon
-  (`scripts/neon-review-write.py`); reads may use `~/.claude/skills/_lib/ix-osa.sh`.
-  Never call local `osascript`.
+  (`scripts/neon-review-write.py`, `src` `1i9`). `~/.claude/skills/_lib/ix-osa.sh`
+  is for reads only; never pipe a write through it. Never call local `osascript`.
 - The `i9` sheet is lookup-only — it does not auto-append future weeks the
   way some other sheets do misbehave when appended to; if Step 4's
   verification fails, stop rather than inserting a row.

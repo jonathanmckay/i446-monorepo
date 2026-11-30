@@ -10,6 +10,8 @@ The m5x2 twin of `/1i9`. Same sheet, same week rows; m5x2 lives in the
 columns to the right of i9 (merged 2026-09-27 from the old `m5x2` tab, which
 is kept hidden as `m5x2-old`).
 
+Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write a cell with raw AppleScript.
+
 ## Usage
 
 ```
@@ -40,12 +42,15 @@ Columns B–F are `/1i9`'s; leave them alone.
    → `week_start<TAB>week_end<TAB>row<TAB>label`.
 2. **Minutes:** one `toggl_range` call for the week; sum entries on project
    **m5x2** (id `108359987`) → `weekly_minutes`.
-3. **Points (for the report):** read `0分` col **S** (m5) for the 7 dates via
-   `ix-osa.sh` and sum → `weekly_points`. Column J already holds the sheet's
-   own weekly figure; report both if they differ.
-4. **Verify the row:** `string value of cell 1 of row ROW of sheet "i9+m5x2"`
-   must equal the label. If not, stop and report.
-**Suggest answers from 1g (before asking).** First read the review week's block in the monthly narrative doc `~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md` (the month the week's Sunday falls in; the week heading looks like `- **Oct 4 – Oct 10** —`). Its `m5x2` bullets are JM's own weekly goals, and ✅/❌ marks on them are his verdicts; they outrank the 1g tab. Then also read, via `ix-osa.sh`:
+3. **Points (for the report):** read the `0分` m5x2 column (S) for the 7 dates
+   and sum → `weekly_points`. Read only, same snippet as `/1i9` Step 3 with
+   `cols.domain_col("0分", "m5x2")`: one
+   `excel.read("0分", col, date="M/D")["value"]` per day. Column J already
+   holds the sheet's own weekly figure; report both if they differ.
+4. **Verify the row** (read only): `excel.read("i9+m5x2", "A", row=ROW)["value"]`
+   must equal the label, compared as numbers rounded to 2 places. If not,
+   stop and report.
+**Suggest answers from 1g (before asking).** First read the review week's block in the monthly narrative doc `~/vault/g245/5e2/YYYY.MM 2g+1g-narrative.md` (the month the week's Sunday falls in; the week heading looks like `- **Oct 4 – Oct 10** —`). Its `m5x2` bullets are JM's own weekly goals, and ✅/❌ marks on them are his verdicts; they outrank the 1g tab. Then also read (read only: `excel.read_range("1g", "D13:G19")` and `excel.read("i9+m5x2", "I", row=<row-1>)`, or AppleScript through `ix-osa.sh`):
 - the `1g` tab's m5x2 (col A `m5c7`) goals (rows 13–19: col D goal, E 分, F focus bonus, G % done). The 1g tab is overwritten weekly by `/1g`, so it only reflects the review week when you run this before the next `/1g`; if `1g!A1` is a placeholder or the goals are clearly stale, say so instead of using them;
 - the previous week's row in `i9+m5x2`, col I (what you said exceeding/next-week would look like);
 - the review week's `/1s` doc (`~/vault/g245/reviews/YYYY-M.W-1s.md`, "Goals Detail"), if it exists.
@@ -68,6 +73,11 @@ Then, with each question, offer a drafted answer the user can accept with "ok" o
    ```
    It re-checks col A against the label and writes nothing on a mismatch
    (exit 1; surface it). Do not touch J (formula into `1分+1s`).
+   **Queued counts as success:** a non-zero exit with
+   `write failed (queued: …)` means the daemon accepted the cells and will
+   apply them when Excel is back (`excel.is_queued(resp)` is true); do not
+   rerun, carry on with step 7 and say "queued" in the report. On any other
+   failure, surface the error verbatim and stop; never fall back to AppleScript.
 7. **Complete the habit:** `python3 ~/i446-monorepo/tools/did/did-fast.py "1 m5x2"`
    then `did-fast.py --refresh-cache` in the foreground.
    Then release the dtd claim the `/1m5x2` prompt took (no-op if none):
