@@ -1368,18 +1368,6 @@
     "rent": "1164.00"
   },
   {
-    "unit_id": 331,
-    "property_name": "k104- LeFevre",
-    "unit": "509-3",
-    "tenant_name": "Daugherty , Harrison  N.",
-    "status": "Pending",
-    "lease_sign_date": "2026-03-08",
-    "move_in": "2026-03-10",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1267.00"
-  },
-  {
     "unit_id": 333,
     "property_name": "k104- LeFevre",
     "unit": "507-1",
@@ -1402,30 +1390,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1267.00"
-  },
-  {
-    "unit_id": 974,
-    "property_name": "kn47 K1",
-    "unit": "L207",
-    "tenant_name": "Bjornstad, Makayla S.",
-    "status": "Notice Given",
-    "lease_sign_date": "2026-02-21",
-    "move_in": "2026-02-21",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "931.00"
-  },
-  {
-    "unit_id": 973,
-    "property_name": "kn47 K1",
-    "unit": "L206",
-    "tenant_name": "Wolf, Wanetta R.",
-    "status": "Pending",
-    "lease_sign_date": "2026-02-26",
-    "move_in": "2026-03-01",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "931.00"
   },
   {
     "unit_id": 833,
@@ -1459,6 +1423,18 @@
     "status": "Pending",
     "lease_sign_date": "2026-03-12",
     "move_in": "2026-03-16",
+    "renewal_start_date": null,
+    "last_lease_renewal": null,
+    "rent": "931.00"
+  },
+  {
+    "unit_id": 973,
+    "property_name": "kn47 K1",
+    "unit": "L206",
+    "tenant_name": "Wolf, Wanetta R.",
+    "status": "Pending",
+    "lease_sign_date": "2026-02-26",
+    "move_in": "2026-03-01",
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "931.00"
@@ -1594,18 +1570,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1275.00"
-  },
-  {
-    "unit_id": 363,
-    "property_name": "ps25",
-    "unit": "A5",
-    "tenant_name": "Medina, Jhoel  J.",
-    "status": "Notice Given",
-    "lease_sign_date": "2025-03-22",
-    "move_in": "2025-03-22",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-03-01",
-    "rent": "1325.00"
   },
   {
     "unit_id": 490,
