@@ -857,6 +857,6 @@ def test_0fen_fits_one_line_with_staggered_titles(tmp_path):
     t.select(1)
     lines = _text(t.render(40, 10)).split("\n")
     assert lines[1].split() == ["卯", "社"] and lines[2].split() == ["Σ", "辰"]   # 卯 and 辰 would touch: two lines
-    assert lines[3].startswith("11.01  300 198 3 -50")
+    assert lines[3].startswith("11.02  600 198 3 -50")         # right-aligned, a gap before each value
     assert nt.stagger_lines(["ab", "cd"], [2, 2], 0, 20, 1) is None       # touching names: more lines
     assert nt.stagger_lines(["ab", "cd"], [2, 2], 0, 20, 2) == ["ab", "  cd"]
