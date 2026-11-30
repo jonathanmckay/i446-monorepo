@@ -1,5 +1,14 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-11-30T10:00:01.365302-08:00"
+  "tasks": {
+    "be nice to and help louisa": {
+      "todoist_id": "6j69XG2c2wCc5w7C",
+      "minutes": 100
+    },
+    "tasks -> 70": {
+      "todoist_id": "6j69XG2jPV32w5qR",
+      "minutes": 70
+    }
+  },
+  "last_sync": "2026-11-30T12:00:01.082933-08:00"
 }
