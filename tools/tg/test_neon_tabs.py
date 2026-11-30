@@ -769,9 +769,9 @@ def test_0n_lists_the_habits_not_done(tmp_path):
     frags = t.render(60, 12)
     text = _text(frags)
     lines = text.split("\n")
-    assert lines[1].split() == ["xk20"] and lines[2].split() == ["其他人"]   # staggered header
-    assert lines[3].startswith("T 11/24") and "all done" in lines[3]   # today first
-    assert ("bg:#d9d9d9 #000000", " 5") in frags                # an amount keeps its own cell fill, 2 wide
+    assert lines[1].split() == ["xk20"] and lines[2].split() == ["其他人"] and not lines[3].strip()   # staggered header
+    assert lines[4].startswith("T 11/24") and "all done" in lines[4]   # today first
+    assert ("bg:#ff6d00 #000000", " 5") in frags                # xk columns always orange, 2 wide
     assert "W 11/25" in text                                    # open days after today
     assert "M 11/23" not in text                                # yesterday is above, a scroll away
     t.move(drow=-1, body_h=t.body_height(12, 60))

@@ -91,8 +91,11 @@ LAST_HABIT = "其他人"
 AMOUNT_FROM = "xk20"
 RATINGS = ("cpap",)
 NUMBERS = ("cpap", "i444", "hiit", "新闻")  # did-or-didn't columns that show their number instead (minutes)
+# Kid / couple time: a blank day reads 0, always in this orange (JM 2026-11-30).
+ZERO_FILLED = {"xk20": "#ff6d00", "xk22": "#ff6d00", "xk26": "#ff6d00", "xk88": "#ff6d00"}
+HEADER_LINES = 3            # number-column names stagger over this many lines
 SECOND_ROW = ()            # i444 moved into the numbers (JM 2026-11-30: "i444 should be a header")
-NOT_HABITS = {"N color", "⎣∀clr", "#", "", "问学", "词汇"}   # 问学, 词汇: not tracked (JM 2026-11-30)
+NOT_HABITS = {"N color", "⎣∀clr", "#", "", "问学", "词汇", "qft"}   # 问学, 词汇, qft: not shown (JM 2026-11-30)
 MISSING_STYLE = "bg:#ffffff #000000"        # a habit with no fill on record
 ALL_DONE_STYLE = "#5faf5f"
 # A missing habit's chip: its code, no padding, a plain space between chips (JM
@@ -445,7 +448,7 @@ class Tabs:
         The lines per row are the same on every page of columns (the widest
         page's), so paging sideways never changes how many rows fit."""
         if sh["name"] in MISSING:
-            return [[[]]], 1, [], max(1, lines - 4)       # a day takes only the lines it needs
+            return [[[]]], 1, [], max(1, lines - 2 - HEADER_LINES)   # a day takes only the lines it needs
         pages = _pages(sh, cols)
         per = max(len(p) for p in pages)
         fixed = 2 + sh["header_rows"] * per                 # strip + status line + pinned header
@@ -485,7 +488,7 @@ class Tabs:
                 key = key[:6] + (tuple(self.scroll[sh["name"]]), handler)
                 hdr = sh["header_rows"]
                 out += _amount_header(sh, cols)
-                room, r = lines - 4, hdr + top
+                room, r = lines - 2 - HEADER_LINES, hdr + top
                 while r < hdr + self._body(sh) and room > 0:
                     need = min(room, _day_lines(sh, r, cols))
                     out += _missing_row(sh, r, cols, need)
@@ -955,7 +958,10 @@ def _done(text: str) -> bool:
 
 
 def _shown(sh: dict, j: int, text: str) -> bool:
-    """A number cell has something to show: a rating shows its 0 too."""
+    """A number cell has something to show: a rating shows its 0 too, and a
+    ZERO_FILLED column always shows (blank reads 0)."""
+    if _name(sh, j) in ZERO_FILLED:
+        return True
     return bool(text.strip()) if _name(sh, j) in RATINGS else _done(text)
 
 
@@ -1018,15 +1024,15 @@ def _amounts_w(sh: dict) -> int:
 
 
 def _amount_header(sh: dict, cols: int) -> list:
-    """Two lines naming the number columns, alternating, each name ending at
-    its column's right edge (it may run left over its neighbour, whose name is
-    on the other line)."""
+    """HEADER_LINES lines naming the number columns in turn, each name ending
+    at its column's right edge (it may run left over its neighbours, whose
+    names are on the other lines)."""
     out = []
-    for line in (0, 1):
+    for line in range(HEADER_LINES):
         text, cursor, edge = "", 0, _lead_w(sh)
         for k, j in enumerate(_split(sh)[1]):
             edge += _amount_w(sh, j)
-            if k % 2 != line:
+            if k % HEADER_LINES != line:
                 continue
             name = _name(sh, j)
             start = max(cursor + (1 if cursor else 0), edge - neon_grid.cwidth(name))
@@ -1101,9 +1107,9 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
         cell = sh["rows"][r][j]
         w = _amount_w(sh, j)
         if _shown(sh, j, cell[0]):
-            bg = sh["styles"][cell[1]][0]
+            bg = ZERO_FILLED.get(_name(sh, j)) or sh["styles"][cell[1]][0]
             style = ("bg:%s %s" % (bg, _ink(bg))) if bg else ""
-            out += [("", " "), (style, _clip(cell[0].strip(), w - 1).rjust(w - 1))]
+            out += [("", " "), (style, _clip(cell[0].strip() or "0", w - 1).rjust(w - 1))]
         else:
             out.append(("", " " * w))
     lines = _missing_lines(sh, r, cols)
