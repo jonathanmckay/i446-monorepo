@@ -647,17 +647,8 @@ touch "$DTD_JOURNAL" "$DTD_PUSHED" "$DTD_PROCESSED" "$DTD_PROCESSED_IDS" "$DTD_S
       if echo "$result" | jq -e '.results[]? | select(.step == "ritual" or .d359 != null)' >/dev/null 2>&1; then
         _pending_refresh=1
       fi
-      # 0t completed in dtd → also run the full /0t review (sleep write,
-      # sleep dock, media audit, dashboard cache refresh) in the background,
-      # not just the bare habit close this loop already did. 0t-fast.py
-      # re-invokes did-fast "0t" itself; the recurring-habit done_today gate
-      # (did-fast.py Step 6, "already done today (skipped re-close...)")
-      # makes that second call a safe no-op on the Todoist/0n side, so this
-      # never double-credits or double-advances the due date — it only adds
-      # the sleep/dock/audit/dashboard work dtd's own completion never did.
-      if echo "$result" | jq -e '.results[]? | select(.name | ascii_downcase == "0t")' >/dev/null 2>&1; then
-        ( python3 "$HOME/i446-monorepo/tools/0t/0t-fast.py" >>"$DTD_LOG.err" 2>&1 ) &
-      fi
+      # 0t's full pass (睡觉, dock, kid time) is spawned by did-fast itself
+      # on Ix since 2026-11-30, for every client, not only dtd.
     else
       # No results entry by the quick jq check. Before calling it a failure,
       # ask dtd_outcome.py (2026-10-10): did-fast may have skipped it as

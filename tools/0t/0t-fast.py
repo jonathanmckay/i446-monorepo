@@ -491,6 +491,8 @@ def mark_done() -> dict:
     proc = subprocess.run(
         ["python3", str(DID_FAST), "0t"],
         capture_output=True, text=True, timeout=90,
+        # did-fast spawns run_0t.sh after a 0t close; not from inside 0t.
+        env={**os.environ, "DIDFAST_FROM_0T": "1"},
     )
     if proc.returncode == 0:
         return json.loads(proc.stdout)

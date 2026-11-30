@@ -5642,6 +5642,32 @@ def main():
         except Exception:
             pass
 
+    # Fire-and-forget: closing today's 0t from ANY client (dtd, janus, CLI)
+    # runs the full 0t pass (睡觉 to 0n D, sleep dock, kid time, checksum)
+    # through bin/run_0t.sh on Ix (JM 2026-11-30: 0t closed at 13:15, 睡觉 left
+    # blank; dtd.sh's own hook covered only dtd and ran unlocked on Straylight).
+    # Always on Ix: one shlock, one log (~/.cache/0t), and its claude -p
+    # fallback never runs on Straylight. Not before 05:00, so a half-slept
+    # night is never written as final. 0t-fast's own did-fast call sets
+    # DIDFAST_FROM_0T, which keeps this from recursing.
+    _today_d = _daytime.today()
+    if (target_date == f"{_today_d.month}/{_today_d.day}"
+            and os.environ.get("DIDFAST_FROM_0T") != "1"
+            and _daytime.local_now().hour >= 5
+            and on_result is not None and on_result.returncode == 0
+            and any(r.step == "0n" and r.item.name.lower() == "0t" for r in fast)):
+        _run0t = "nohup $HOME/bin/run_0t.sh >/dev/null 2>&1 &"
+        try:
+            subprocess.Popen(
+                ["bash", "-c", _run0t] if neon_excel.IS_IX else
+                ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", "ix", _run0t],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                start_new_session=True, stdin=subprocess.DEVNULL,
+            )
+            output["run_0t"] = "spawned on ix"
+        except Exception as e:  # noqa: BLE001 -- the 14:00 cron is the backstop
+            output["run_0t"] = f"spawn failed: {e}"
+
     # Fire-and-forget: 1st hci photo proof (JM 2026-11-09). When today's
     # `1st hci` 0neon card actually closed in this run, check Photos for a
     # selfie in the last 2h and dock -5 on 0分!个 if there is none

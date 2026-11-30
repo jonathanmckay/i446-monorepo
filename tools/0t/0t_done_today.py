@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Is the 0t habit already done today?  exit 0 = done, 1 = not done, 2 = error.
 
-Gate for ~/bin/run_0t.sh (the Ix cron safety net). Two independent signals;
-either one is enough to call it done:
+Gate for ~/bin/run_0t.sh (the Ix cron safety net, also spawned by did-fast on
+every 0t close). run_0t.sh passes --with-sleep: then "done" also needs today's
+0n 睡觉 cell filled. Two independent signals for the 0t part; either one is
+enough to call it done:
 
   1. completed-today.json on this host, AFTER absorbing the other hosts'
      Syncthing-synced mirrors (mark-completed.py --absorb-remote). This is the
@@ -74,8 +76,38 @@ def todoist_says_done(today: str) -> bool | None:
     return None
 
 
+def sleep_logged_today() -> bool:
+    """Today's 0n 睡觉 cell (D) holds a number. Unreadable = not logged, so
+    the safety net runs rather than skips (2026-11-30: 0t closed through
+    did-fast at 13:15, 睡觉 stayed blank, and the done-gate skipped anyway)."""
+    try:
+        from neon import excel
+        d = daytime.today()
+        r = excel.read("0n", "D", date=f"{d.month}/{d.day}")
+        val = str(r.get("value") or "").strip() if r.get("ok") else ""
+    except Exception as e:  # noqa: BLE001
+        print(f"睡觉: unreadable ({str(e)[:120]})")
+        return False
+    print(f"睡觉: {val!r}")
+    try:
+        float(val)
+        return True
+    except ValueError:
+        return False
+
+
+def _done(today: str) -> bool:
+    return completed_today_says_done() or bool(todoist_says_done(today))
+
+
 def main() -> int:
     today = daytime.today_iso()
+    if "--with-sleep" in sys.argv[1:]:
+        # Done only when 0t is closed AND last night's sleep is written.
+        if _done(today) and sleep_logged_today():
+            return 0
+        print(f"0t or 睡觉 still open today ({today})")
+        return 1
     if completed_today_says_done():
         return 0
     if todoist_says_done(today):

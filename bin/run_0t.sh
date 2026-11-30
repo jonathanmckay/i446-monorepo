@@ -2,8 +2,10 @@
 # Daily /0t safety net — runs on Ix via cron at 14:00 PT (the sleep window's
 # cutoff, so last night's number is final). Sibling of run_0r_archive.sh.
 #
-#   gate  : skip if 0t is already done today (tools/0t/0t_done_today.py —
-#           completed-today mirror OR Todoist due date; either suffices)
+#   gate  : skip if 0t is done today AND today's 0n 睡觉 is filled
+#           (tools/0t/0t_done_today.py --with-sleep). did-fast also spawns
+#           this on Ix after every 0t close (2026-11-30), so a bare habit
+#           close from dtd/janus still gets its sleep written.
 #   run   : tools/0t/0t-fast.py, exactly what the /0t skill's fast path does
 #   fallback: only if the script fails, headless `claude -p "/0t"` so the
 #           skill's manual steps get a chance (needs Claude logged in on Ix)
@@ -26,8 +28,8 @@ fi
 trap 'rm -f "$LOCK"' EXIT
 
 log "=== run_0t start ==="
-if python3 "$MONO/tools/0t/0t_done_today.py" >> "$LOG" 2>&1; then
-    log "skip: 0t already done today"
+if python3 "$MONO/tools/0t/0t_done_today.py" --with-sleep >> "$LOG" 2>&1; then
+    log "skip: 0t done and 睡觉 logged today"
     exit 0
 fi
 if [ "${1:-}" = "--dry-run" ]; then
