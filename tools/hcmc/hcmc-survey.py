@@ -52,6 +52,9 @@ FIRST_ROW, LAST_ROW = 2, 120
 def _jmreads():
     """jmreads.py, whose review-file reads and save_draft these notes share."""
     if "jmreads_mod" not in sys.modules:
+        d = os.path.dirname(str(JMREADS))  # jmreads imports siblings (jmreads_stories)
+        if d not in sys.path:
+            sys.path.insert(0, d)
         spec = _ilu.spec_from_file_location("jmreads_mod", JMREADS)
         mod = _ilu.module_from_spec(spec)
         sys.modules["jmreads_mod"] = mod
