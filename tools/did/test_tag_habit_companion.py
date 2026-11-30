@@ -172,6 +172,28 @@ def test_relax_self_tag_is_one_credit(df):
     assert comps == []
 
 
+def test_fangsong_tag_pays_exactly_what_relax_pays(df):
+    """JM 2026-11-30: a Chinese tag for relax, "like 业写 and 其他人", whose
+    points "go to the right category": #放松 is #relax under another name."""
+    routes, comps = _run_relax(df, "movie with LX 2000-2130 @xk88 #放松 [30]")
+    assert routes[0].item.toggl_tags == ["放松"]
+    assert len(comps) == 1
+    c = comps[0]
+    assert (c.step, c.write_value, c.variable_value, c.fen_col) == ("1n", 90, 90, "T")
+
+
+def test_fangsong_typed_as_a_habit_is_relax(df):
+    routes, comps = _run_relax(df, "放松 45")
+    assert [(r.step, r.fen_col) for r in routes] == [("1n", "T")]
+    assert comps == []
+
+
+def test_fangsong_tag_stands_down_when_janus_already_added_it(df):
+    routes, comps = _run_relax(df, "movie 2000-2130 @xk88 #放松 [30], 放松 90")
+    assert [r.step for r in routes if r.step == "1n"] == ["1n"]
+    assert comps == []
+
+
 # ── 一起饭 under an outside project (2026-11-24, JM) ─────────────────────────────
 # "一起饭 if it's in the s897 or 家 projects but has the xk87 tag gets the points
 # it would for a family dinner together and also the 家 or family points."

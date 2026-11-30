@@ -166,7 +166,9 @@ VARIABLE_1N = {"s897", "family", "relax {60}", "s+hcbp", "一起饭", "业写",
 # #relax (JM 2026-11-23): 1分/min to the weekly relax habit (个 column). The
 # value is the ALIAS, never the header "relax {60}": the name is echoed in a
 # "log it with ..." hint and a typed {60} would fire the 0g bonus.
-TAG_1N_HABITS: dict[str, str] = {"业写": "业写", "relax": "relax"}
+# #放松 (JM 2026-11-30) is the same habit under its Chinese name, so it pays
+# exactly what #relax pays, to the same 个 column.
+TAG_1N_HABITS: dict[str, str] = {"业写": "业写", "relax": "relax", "放松": "relax"}
 # A shared meal filed under an outside project (JM 2026-11-24: "一起饭 if it's
 # in the s897 or 家 projects but has the xk87 tag gets the points it would for
 # a family dinner together and also the 家 or family points"). 一起饭 already
@@ -294,6 +296,7 @@ ONENEON_ALIASES: dict[str, str] = {
     "1 hcbp": "1 hcb",
     "家": "family",
     "relax": "relax {60}",
+    "放松": "relax {60}",   # Chinese name for relax (JM 2026-11-30), like 业写 / 其他人
     "一起吃": "一起饭",
     "一起发": "一起饭",   # IME slip: janus asked for points, Haiku filed it under 家
     "long o314": "长o314",
