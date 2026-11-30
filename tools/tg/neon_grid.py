@@ -78,7 +78,9 @@ SHEETS = {
     # and formats. push (X) is the i446 habit: relabelled, drawn between charge
     # and tmrw, grey like i447 with no fill while blank. ibx i9 (W) leaves the
     # stats/notes blue for cyan. 1st hci (L) is light blue from 1, not from 2.
-    "0n":      {"header_rows": 4, "date_col": "C", "frozen_cols": 3,
+    # janus draws 0n as the habits NOT done each day (neon_tabs.MISSING), so the
+    # columns Excel hides (词汇, qft) are kept: they are habits too.
+    "0n":      {"header_rows": 4, "date_col": "C", "frozen_cols": 3, "show_hidden": True,
                 "labels": {"X": "i446"}, "after": {"X": "I"}, "widths": {"X": 4},
                 "fills": {"X": {"head": "bfbfbf", "body": None}},
                 "cf": {"W": [[4, "greaterThan", [0.0], "00b8d4", "ffffff", False, False]],
@@ -573,7 +575,7 @@ def build_sheet(ws, wsv, theme: list, today: dt.date, week_label: str = "") -> d
             hi = dim.max or lo
             for c in range(lo, min(hi, max_c) + 1):
                 excel_w[c] = dim.width
-    cols = [c for c in range(1, max_c + 1) if c not in hidden_cols]
+    cols = [c for c in range(1, max_c + 1) if c not in hidden_cols or view.get("show_hidden")]
     drop = view.get("drop_headers")
     if drop:
         def _head(c):

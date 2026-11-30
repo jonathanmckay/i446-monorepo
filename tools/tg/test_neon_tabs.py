@@ -659,7 +659,7 @@ def test_continuation_lines_hang_under_the_date_columns(tmp_path):
     flush = _tabs(tmp_path, [_sheet("2n", ncols=14, today=None)])
     flush.select(1)
     assert _text(flush.render(31, 24)).split("\n")[2].split() == ["H6", "H7", "H8", "H9", "H10", "H11"]
-    t = _tabs(tmp_path, [_sheet("0n", ncols=14)])
+    t = _tabs(tmp_path, [_sheet("0s897", ncols=14)])
     t.select(1)
     frags = t.render(31, 24)
     lines = _text(frags).split("\n")
@@ -731,3 +731,38 @@ def test_0fen_narrow_pane_falls_back_without_blanking(tmp_path):
     t = _tabs(tmp_path, [sh])
     t.select(1)
     assert "950" in _text(t.render(30, 24))                # Σ keeps its text wherever greedy puts it
+
+
+def _habits_sheet(today=5):
+    """0n-shaped: A, day letter, date frozen; habits a..e, then N color (not a
+    habit), 其他人 (the last habit), then a sum column that is not one."""
+    heads = ["mee", "日", "2026", "a", "b", "N color", "c", "其他人", "∑x"]
+    rows = [[[h, 0] for h in heads]] + [[["", 0], ["", 0], ["", 0]] for _ in range(3)]
+    vals = {4: ["", "M", "11/23", "1", "0", "1910", "", "1", "9"],
+            5: ["", "T", "11/24", "1", "1", "", "1", "1", "9"],
+            6: ["", "W", "11/25", "", "", "", "", "", ""]}
+    for r in range(4, 7):
+        rows.append([[v, 0] for v in vals[r]])
+    for r in range(1, 4):
+        rows[r] = [["", 0] for _ in heads]
+    return {"name": "0n", "tab": None, "header_rows": 4, "frozen_cols": 3, "today_row": today,
+            "cols": [chr(65 + c) for c in range(len(heads))], "row_nums": list(range(1, 8)),
+            "widths": [3] * len(heads), "styles": [[None, None, 0, "l"]], "rows": rows, "skipped_rules": 0}
+
+
+def test_0n_lists_the_habits_not_done(tmp_path):
+    """JM 2026-11-30: "it's the ones I didn't do that are most important, so
+    maybe just show a list of habits that weren't complete for that day"."""
+    sh = _habits_sheet()
+    assert [sh["rows"][0][j][0] for j in nt.habit_cols(sh)] == ["a", "b", "c", "其他人"]
+    assert nt.missing(sh, 4) == ["b", "c"]            # 0 and blank both count as not done
+    assert nt.missing(sh, 5) == []
+    t = _tabs(tmp_path, [sh])
+    t.select(1)
+    frags = t.render(60, 12)
+    text = _text(frags)
+    assert "M 11/23" in text and " b " in text and " c " in text and "N color" not in text
+    assert "all done" in text
+    assert ("bg:#ffffff #000000", " b ") in frags
+    assert "11/25" not in text                        # the list ends at today
+    assert all(ng.cwidth(ln) <= 60 for ln in text.split("\n"))

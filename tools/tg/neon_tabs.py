@@ -73,6 +73,17 @@ ONE_LINE = {"hcbi"}
 # line; a column already drawn earlier on the page keeps its fill but not its
 # text, so the Σ reads as one cell two lines tall.
 LINE_GROUPS = {"0分": {"span": ("D",), "lines": (("G", "O"), ("P", "Y"))}}
+# Missing-habits view (JM 2026-11-30, 0n: "it's the ones I didn't do that are
+# most important, so maybe just show a list of habits that weren't complete for
+# that day"): each day is its date and the habits still blank or 0, in white.
+# The habits run from the first column after the date to LAST_HABIT, minus the
+# computed columns in NOT_HABITS; hidden ones (词汇, qft) count too.
+MISSING = {"0n"}
+LAST_HABIT = "其他人"
+NOT_HABITS = {"N color", "⎣∀clr", "#", ""}
+MISSING_STYLE = "bg:#ffffff #000000"
+ALL_DONE_STYLE = "#5faf5f"
+MISSING_LINES = 3           # lines one day may wrap onto; the rest is "+N"
 STRIP_STYLE = "bg:#303030 #9a9a9a"
 STATUS_STYLE = "#8a8a8a"
 
@@ -356,6 +367,8 @@ class Tabs:
 
     # --- scrolling -----------------------------------------------------------
     def _body(self, sh: dict) -> int:
+        if sh["name"] in MISSING and sh.get("today_row") is not None:
+            return max(0, sh["today_row"] + 1 - sh["header_rows"])      # nothing after today
         return max(0, len(sh["rows"]) - sh["header_rows"])
 
     def _pos(self, sh: dict, body_h: int) -> list:
@@ -363,7 +376,8 @@ class Tabs:
         if pos is None or pos[0] is None:
             top = 0
             if sh.get("today_row") is not None:
-                top = sh["today_row"] - sh["header_rows"] - max(0, body_h - 1 - TODAY_FROM_BOTTOM)
+                gap = 0 if sh["name"] in MISSING else TODAY_FROM_BOTTOM     # the list ends at today
+                top = sh["today_row"] - sh["header_rows"] - max(0, body_h - 1 - gap)
             pos = self.scroll[sh["name"]] = [top, pos[1] if pos else 0]
         pos[0] = max(0, min(pos[0], max(0, self._body(sh) - body_h)))
         pos[1] = max(0, min(pos[1], len(_pages(sh, self.cols)) - 1))
@@ -402,6 +416,9 @@ class Tabs:
         """(pages, lines per row, panel fragments-by-line, body rows that fit).
         The lines per row are the same on every page of columns (the widest
         page's), so paging sideways never changes how many rows fit."""
+        if sh["name"] in MISSING:
+            per = _missing_per(sh, cols)
+            return [[[]]], per, [], max(1, (lines - 2) // per)
         pages = _pages(sh, cols)
         per = max(len(p) for p in pages)
         fixed = 2 + sh["header_rows"] * per                 # strip + status line + pinned header
@@ -437,6 +454,18 @@ class Tabs:
         else:
             pages, per, panel, body_h = self._layout(sh, cols, lines)
             top, page = self._pos(sh, body_h)
+            if sh["name"] in MISSING:
+                key = key[:6] + (tuple(self.scroll[sh["name"]]), handler)
+                hdr = sh["header_rows"]
+                last = min(hdr + self._body(sh), hdr + top + body_h)
+                for r in range(hdr + top, last):
+                    out += _missing_row(sh, r, cols, per)
+                out += [("", "\n")] * max(0, lines - 2 - per * (last - hdr - top))
+                out.append((STATUS_STYLE, self._status(sh, top, body_h, [], cols)))
+                if handler is not None:
+                    out = [(f[0], f[1], handler) for f in out]
+                self._memo = (key, out)
+                return out
             # recompute the key now that _pos may have initialised the scroll
             key = key[:6] + (tuple(self.scroll[sh["name"]]), handler)
             segs = pages[page] + [[]] * (per - len(pages[page]))
@@ -859,6 +888,78 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         out.append(line + [("", "\n")])
     out.append([("", "\n")])
     return out
+
+
+# --- 0n: the habits not done, one entry per day --------------------------------
+def habit_cols(sh: dict) -> list:
+    """Indices into sh["cols"] of the habit columns: from the first column
+    after the frozen ones up to LAST_HABIT's, minus NOT_HABITS headers."""
+    out = []
+    for j in range(sh["frozen_cols"], len(sh["cols"])):
+        name = sh["rows"][0][j][0].strip()
+        if name not in NOT_HABITS:
+            out.append(j)
+        if name == LAST_HABIT:
+            break
+    return out
+
+
+def missing(sh: dict, r: int) -> list:
+    """Header names of the habits row `r` has blank or 0."""
+    return [sh["rows"][0][j][0].strip() for j in habit_cols(sh)
+            if sh["rows"][r][j][0].strip() in ("", "0")]
+
+
+def _missing_lead(sh: dict, r: int) -> str:
+    """'Su 11/29 ' from the day-letter and date columns (the frozen ones after A)."""
+    bits = [sh["rows"][r][j][0].strip() for j in range(1, sh["frozen_cols"])]
+    return " ".join(b for b in bits if b).ljust(9)
+
+
+def _missing_lines(sh: dict, r: int, cols: int) -> list:
+    """Row r's chips laid out as lines: [[name, ...], ...] (no cap)."""
+    lead = neon_grid.cwidth(_missing_lead(sh, r))
+    lines, cur, used = [], [], lead
+    for name in missing(sh, r):
+        w = neon_grid.cwidth(name) + 3                    # " name" chip + a gap
+        if cur and used + w > cols:
+            lines.append(cur)
+            cur, used = [], lead
+        cur.append(name)
+        used += w
+    return lines + [cur]
+
+
+def _missing_per(sh: dict, cols: int) -> int:
+    """Lines per day: what the busiest day up to today needs, at most MISSING_LINES."""
+    end = sh.get("today_row")
+    end = len(sh["rows"]) - 1 if end is None else end
+    need = max((len(_missing_lines(sh, r, cols)) for r in range(sh["header_rows"], end + 1)), default=1)
+    return max(1, min(MISSING_LINES, need))
+
+
+def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
+    """`per` lines for day r: date, then a white chip per habit not done.
+    Days after today show only their date; a day with nothing missing says so."""
+    lead = _missing_lead(sh, r)
+    today = sh.get("today_row")
+    out = [(TODAY_STYLE if r == today else DATE_STYLE, lead)]
+    if today is not None and r > today:
+        return out + [("", "\n")] + [("", "\n")] * (per - 1)
+    lines = _missing_lines(sh, r, cols)
+    if not lines[0]:
+        out.append((ALL_DONE_STYLE, " all done"))
+    shown = lines[:per]
+    rest = sum(len(l) for l in lines[per:])
+    for i, names in enumerate(shown):
+        if i:
+            out.append(("", " " * neon_grid.cwidth(lead)))
+        for name in names:
+            out += [("", " "), (MISSING_STYLE, " %s " % name)]
+        if i == len(shown) - 1 and rest:
+            out.append((STATUS_STYLE, " +%d" % rest))
+        out.append(("", "\n"))
+    return out + [("", "\n")] * (per - len(shown))
 
 
 def _hang(sh: dict, cols: int) -> int:
