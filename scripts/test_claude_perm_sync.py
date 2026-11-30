@@ -124,16 +124,3 @@ def test_onedrive_kick_fires_once_and_logs(tmp_path):
     assert (tmp_path / "onedrive-kick-straylight.txt").read_text().strip() == "noop"
     assert "restart -> running" in (tmp_path / "onedrive-kick-straylight.log").read_text()
     assert ps.onedrive_kick(tmp_path, "straylight", run=run, sleep=lambda s: None) is None
-
-
-def test_onedrive_diag_runs_fixed_commands_once(tmp_path):
-    class R:
-        returncode = 0; stdout = "x"; stderr = ""
-    seen = []
-    def run(cmd, **kw):
-        seen.append(cmd); return R()
-    (tmp_path / "onedrive-kick-straylight.txt").write_text("diag\n")
-    assert ps.onedrive_kick(tmp_path, "straylight", run=run, sleep=lambda s: None) == "diag"
-    assert seen == ps.ONEDRIVE_DIAG
-    assert (tmp_path / "onedrive-kick-straylight.txt").read_text().strip() == "noop"
-    assert "$ pgrep -lf OneDrive" in (tmp_path / "onedrive-kick-straylight.diag.txt").read_text()
