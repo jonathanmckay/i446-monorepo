@@ -6,7 +6,8 @@
 #
 #   printf 'wear\n%s\n' "$(date)" > ~/files/i447/ios-deploy-trigger.txt
 #
-#   wear                 build, install, then a test nudge 2 minutes out
+#   wear [all ip:port]   build, install, then a test nudge 2 minutes out (address
+#                        when mDNS cannot see the watch from this Mac)
 #   wear install         build and install only
 #   wear test [HH:MM]    test nudge only (installed build)
 #   wear pair <code>     pair this Mac; the watch must show Pair new device
@@ -24,8 +25,8 @@ verb="${1:-all}"; shift 2>/dev/null
 {
   echo "=== wear $verb start $(date '+%F %T') on $(hostname -s) ==="
   case "$verb" in
-    all)     ./install-wear.sh && ./install-wear.sh test ;;
-    install) ./install-wear.sh ;;
+    all)     ./install-wear.sh "$@" && ./install-wear.sh test ;;
+    install) ./install-wear.sh "$@" ;;
     test)    ./install-wear.sh test "$@" ;;
     pair)    ./install-wear.sh pair-auto "$@" ;;
     log)     adb devices | sed 1d
