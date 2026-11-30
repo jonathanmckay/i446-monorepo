@@ -349,6 +349,74 @@ def format_blockers(blockers: dict) -> str:
     return "\n".join(lines)
 
 
+# Blocker cards (2026-11-30, JM: "populate these tasks that are blocking in
+# the same way that 1hcme does"). Every 0s/0l blocker becomes a dated 0l card
+# through 1hcme's ensure_0l_cards: the 0l habit on day H is the 0s survey
+# about H-1, so a missing 0s on D and a blank 0l on D+1 are one card, `0l
+# D+1`. Enter on it in dtd opens the 0s form for D; completing it marks 0l on
+# its own day and credits today. A day short on Toggl gets a plain backfill
+# card. Today's 0l is the live recurring card and never gets a copy.
+HCME_PY = Path(__file__).resolve().parent.parent / "1hcme" / "1hcme.py"
+TOGGL_CARD = "Toggl backfill %d.%d (10) [5]"
+TOGGL_LABELS = ["g245"]
+
+
+def _hcme():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("hcme_for_1s", HCME_PY)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def ensure_blocker_cards(blockers: dict, today: _dt.date | None = None) -> list[str]:
+    """Create (or find open) one Todoist card per blocker, due today. Returns
+    display lines. Never raises: a failure is reported in its line."""
+    today = today or _dt.date.today()
+    one = _dt.timedelta(days=1)
+    habit_days = sorted({d + one for d in blockers.get("missing_0s", [])}
+                        | set(blockers.get("missing_0l", [])))
+    habit_days = [h for h in habit_days if h < today]
+    lines = []
+    try:
+        hcme = _hcme()
+    except Exception as e:  # noqa: BLE001
+        return ["  ✗ could not load 1hcme's card helper: %s" % str(e)[:120]]
+    for day, st in hcme.ensure_0l_cards(habit_days, today):
+        lines.append("  %-26s %s" % (hcme.ZERO_L_CARD % (day.month, day.day), st))
+    low = [d for d, _m in blockers.get("low_tracking", [])]
+    if low:
+        have, df, created = hcme._open_task_names(), None, False
+        for day in low:
+            content = TOGGL_CARD % (day.month, day.day)
+            if content in have:
+                st = "exists"
+            else:
+                try:
+                    if df is None:
+                        import importlib.util
+                        spec = importlib.util.spec_from_file_location("defer_fast_1s", hcme.DEFER_FAST)
+                        df = importlib.util.module_from_spec(spec)
+                        spec.loader.exec_module(df)
+                    df.create_task(content, TOGGL_LABELS, None, today.isoformat())
+                    st, created = "created", True
+                except Exception as e:  # noqa: BLE001
+                    st = "error: " + str(e)[:120]
+            lines.append("  %-26s %s" % (content, st))
+        if created:
+            hcme._refresh_cache()
+    return lines
+
+
+def report_blocked(blockers: dict) -> None:
+    print("1s blocked — backfill the week first:")
+    print(format_blockers(blockers))
+    cards = ensure_blocker_cards(blockers)
+    if cards:
+        print("cards in dtd (due today; Enter on a 0l card opens that day's 0s form):")
+        print("\n".join(cards))
+
+
 # ---------------------------------------------------------------------------
 # Write to 1分+1s
 # ---------------------------------------------------------------------------
@@ -786,8 +854,7 @@ def main() -> int:
     if args.check_week:
         blockers = check_week(dates)
         if any(blockers.values()):
-            print("1s blocked — backfill the week first:")
-            print(format_blockers(blockers))
+            report_blocked(blockers)
             return 3
         print("week %s complete — 1s clear to run" % week_row_label(sunday))
         return 0
@@ -811,8 +878,7 @@ def main() -> int:
     if not args.force:
         blockers = check_week(dates, ctx)
         if any(blockers.values()):
-            print("1s blocked — backfill the week first:")
-            print(format_blockers(blockers))
+            report_blocked(blockers)
             print("(rerun with --force to fill the survey anyway)")
             return 3
 

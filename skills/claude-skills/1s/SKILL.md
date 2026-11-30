@@ -58,9 +58,13 @@ python3 ~/i446-monorepo/tools/1s/1s-survey.py --check-week [YYYY-MM-DD]
 ```
 
 Exit 0 = clear, proceed. Exit 3 = blockers: missing daily 0s surveys, days
-with 0l unmarked, or days with under 20h of Toggl recording. Present the
-tool's blocker list verbatim (it names the exact backfill commands — `/0s
-<date>`, `/did 0l <M/D>`, `/tg`) and **STOP — do not run any further step**
+with 0l unmarked, or days with under 20h of Toggl recording. The gate also
+puts each blocker in dtd as a card due today, the way /1hcme does: a missing
+0s on D and a blank 0l on D+1 are one card, `0l D+1 (8) [20]` (Enter opens
+D's 0s form; completing it marks 0l on its day and credits today), and a
+short Toggl day is `Toggl backfill M.D (10) [5]`. Open cards are reused, so
+reruns create nothing new. Present the tool's output verbatim (blocker list
+plus the cards) and **STOP — do not run any further step**
 until the user has backfilled and the check passes. The survey tool enforces
 the same gate itself (`--force` is the deliberate escape hatch; use it only
 if the user explicitly says to skip backfilling).
