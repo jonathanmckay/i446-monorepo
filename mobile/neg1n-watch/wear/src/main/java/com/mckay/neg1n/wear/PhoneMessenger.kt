@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "Neg1n"
 
@@ -24,19 +25,35 @@ private const val TAG = "Neg1n"
  * old state, same as if nothing had been swiped). */
 object PhoneMessenger {
     suspend fun send(context: Context, path: String, payload: String = ""): Boolean {
-        return try {
-            val nodes = Wearable.getNodeClient(context).connectedNodes.await()
-            val node = nodes.firstOrNull()
+        val viaPhone = try {
+            val nodes = withTimeoutOrNull(800) { Wearable.getNodeClient(context).connectedNodes.await() }
+            val node = nodes?.firstOrNull()
             if (node == null) {
                 Log.e(TAG, "PhoneMessenger: no connected phone node for $path")
-                return false
+                false
+            } else {
+                Wearable.getMessageClient(context).sendMessage(node.id, path, payload.toByteArray()).await()
+                Log.i(TAG, "PhoneMessenger: sent $path to ${node.displayName}")
+                true
             }
-            Wearable.getMessageClient(context).sendMessage(node.id, path, payload.toByteArray()).await()
-            Log.i(TAG, "PhoneMessenger: sent $path to ${node.displayName}")
-            true
         } catch (e: Exception) {
             Log.e(TAG, "PhoneMessenger: send $path failed", e)
             false
+        }
+        return viaPhone || direct(context, path, payload)
+    }
+
+    /** No phone: go to Ix directly (DirectApi, 2026-11-30). An UNKNOWN
+     * outcome (deadline passed with the request sent) counts as delivered:
+     * callers reconcile by re-reading status, and a prayer tap must not be
+     * re-tapped into a double count. */
+    private suspend fun direct(context: Context, path: String, payload: String): Boolean {
+        if (!DirectApi.enabled) return false
+        return when (path) {
+            "/neg1n_sync_now" -> DirectApi.fetchStatus(context)
+            "/neg1n_complete" -> DirectApi.complete(payload) != DirectApi.Outcome.FAILED
+            "/neg1n_goal" -> DirectApi.goal(payload) != DirectApi.Outcome.FAILED
+            else -> false
         }
     }
 }

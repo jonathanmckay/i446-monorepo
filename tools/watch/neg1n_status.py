@@ -156,6 +156,10 @@ def _load_prayer_nonces() -> list:
 
 
 def _prayer_tap(tag: str):
+    return jsonify(_prayer_apply(tag))
+
+
+def _prayer_apply(tag: str) -> dict:
     with _prayer_lock:
         claimed = _load_prayer_nonces()
         plan = prayer_tap_plan(tag, int(time.time() * 1000), claimed)
@@ -175,14 +179,14 @@ def _prayer_tap(tag: str):
                 tail = (proc.stdout + proc.stderr).strip()[-300:]
             except Exception as e:  # noqa: BLE001
                 ran_ok, tail = False, f"salat-fast.py failed to run: {e}"
-    return jsonify({
+    return {
         "ok": True,            # always: the phone must never retry a prayer tap
         "tag": tag,
         "prayer": plan,
         "applied": ran_ok,
         "detail": tail,
         "status": compute_status(),
-    })
+    }
 
 
 @app.route("/api/neg1n/complete", methods=["POST"])
@@ -195,17 +199,32 @@ def api_neg1n_complete():
     without a second round trip."""
     body = request.get_json(silent=True) or {}
     tag = body.get("tag", "")
-    if isinstance(tag, str) and tag.startswith(PRAYER_TAG_PREFIX):
+    is_prayer = isinstance(tag, str) and tag.startswith(PRAYER_TAG_PREFIX)
+    if not is_prayer:
+        valid_tags = {r["tag"] for r in load_rituals()}
+        if tag not in valid_tags:
+            return jsonify({"error": f"unknown ritual tag {tag!r}", "known": sorted(valid_tags)}), 400
+    # "async": the watch calling directly (no phone) has a ~2 s budget, and
+    # did-fast takes longer; a timeout after the server had already applied
+    # the change would read as failure and invite a second prayer tap. So
+    # queue it and answer 202 now; the watch's next status fetch shows it.
+    if body.get("async"):
+        work = _prayer_apply if is_prayer else _ritual_apply
+        threading.Thread(target=work, args=(tag,), daemon=True).start()
+        return jsonify({"ok": True, "tag": tag, "queued": True}), 202
+    if is_prayer:
         return _prayer_tap(tag)
-    valid_tags = {r["tag"] for r in load_rituals()}
-    if tag not in valid_tags:
-        return jsonify({"error": f"unknown ritual tag {tag!r}", "known": sorted(valid_tags)}), 400
+    return jsonify(_ritual_apply(tag))
+
+
+def _ritual_apply(tag: str) -> dict:
     try:
         proc = subprocess.run(
             ["/usr/bin/python3", str(DID_FAST), "--ritual", tag],
             capture_output=True, text=True, timeout=30)
     except Exception as e:
-        return jsonify({"error": f"did-fast.py failed to run: {e}"}), 500
+        return {"ok": False, "tag": tag, "error": f"did-fast.py failed to run: {e}",
+                "status": compute_status()}
     ritual_result = None
     brace = proc.stdout.find("{")
     if brace >= 0:
@@ -213,13 +232,13 @@ def api_neg1n_complete():
             ritual_result = json.loads(proc.stdout[brace:])
         except Exception:
             pass
-    return jsonify({
+    return {
         "ok": proc.returncode == 0,
         "tag": tag,
         "ritual_result": ritual_result,
         "stderr_tail": proc.stderr.strip()[-500:],
         "status": compute_status(),
-    })
+    }
 
 
 GOAL_PROJECT_ID = "6XfvCQ3p8Gq6fhGR"  # Todoist project "0g"
@@ -387,5 +406,17 @@ def api_hcmp():
     })
 
 
+# The watch's own route when no phone is connected (2026-11-30, wear
+# DirectApi.kt): Tailscale Funnel → this loopback listener behind a bearer
+# gate. The Funnel must never point at PORT, which is unauthenticated.
+#   tailscale funnel --bg --https=8443 --set-path /neg1n http://127.0.0.1:15562
+# Its own token file, NOT vault-mobile's tokens.json: vault-mobile accepts
+# every device in that file, so a token baked into the APK would open it.
+FUNNEL_PORT = 15562
+FUNNEL_TOKENS = Path.home() / ".config" / "neg1n" / "tokens.json"
+FUNNEL_DEVICES = {"neg1n-watch"}
+
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=PORT)
+    import funnel_gate  # lib/, already on sys.path for neon
+    funnel_gate.start(app.wsgi_app, FUNNEL_PORT, FUNNEL_TOKENS, FUNNEL_DEVICES)
+    app.run(host="0.0.0.0", port=PORT, threaded=True)

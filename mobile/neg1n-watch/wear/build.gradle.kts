@@ -15,6 +15,18 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        // The watch's own route to Ix when no phone is connected (DirectApi,
+        // 2026-11-30). The token is this watch's alone, synced to the build
+        // Mac through ~/files/i447/secrets; absent = direct path disabled.
+        val tokenFile = File(System.getProperty("user.home"), "files/i447/secrets/neg1n-watch.token")
+        val directToken = if (tokenFile.exists()) tokenFile.readText().trim() else ""
+        buildConfigField("String", "DIRECT_BASE", "\"https://ix.tail9c51d5.ts.net:8443/neg1n\"")
+        buildConfigField("String", "DIRECT_TOKEN", "\"$directToken\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
