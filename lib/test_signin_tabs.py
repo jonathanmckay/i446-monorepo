@@ -52,3 +52,39 @@ def test_scan_unknown_when_browser_unreadable(monkeypatch):
     monkeypatch.setattr(st, "_running", lambda app: app == "Google Chrome")
     monkeypatch.setattr(st, "_osascript", lambda s: None)
     assert st.scan(["x"]) == st.UNKNOWN
+
+
+def _check_env(monkeypatch, tmp_path, tabs):
+    monkeypatch.setattr(st, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(st, "scan", lambda n: tabs)
+    closed = []
+    monkeypatch.setattr(st, "close", lambda n: closed.append(n) or 1)
+    return closed
+
+
+def test_check_no_tab_goes_and_marks(monkeypatch, tmp_path):
+    _check_env(monkeypatch, tmp_path, [])
+    assert st.check("a", st.MS_NEEDLES, 900, 900, now=NOW, log=lambda m: None)
+    assert st.marked_at("a") is not None
+
+
+def test_check_fresh_tab_refuses(monkeypatch, tmp_path):
+    closed = _check_env(monkeypatch, tmp_path, ["https://login.microsoftonline.com/x"])
+    st.mark("a")
+    msgs = []
+    assert not st.check("a", st.MS_NEEDLES, 900, 900, log=msgs.append)
+    assert "max one" in msgs[0] and not closed
+
+
+def test_check_stale_tab_closed_then_goes(monkeypatch, tmp_path):
+    closed = _check_env(monkeypatch, tmp_path, ["https://login.microsoftonline.com/x"])
+    assert st.check("a", st.MS_NEEDLES, 900, 900, log=lambda m: None)  # no marker = stale
+    assert closed
+
+
+def test_check_blind_interactive_uses_blind_ttl(monkeypatch, tmp_path):
+    _check_env(monkeypatch, tmp_path, st.UNKNOWN)
+    st.mark("a")
+    t = st.marked_at("a")
+    assert not st.check("a", st.MS_NEEDLES, 900, 900, now=t + 60, log=lambda m: None)
+    assert st.check("a", st.MS_NEEDLES, 900, 900, now=t + 901, log=lambda m: None)

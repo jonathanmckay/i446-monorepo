@@ -38,4 +38,14 @@ if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
   shift
 fi
 
+# One Microsoft sign-in tab at most (2026-11-29). Agency's default MCPs open
+# a login.microsoftonline.com tab in this Mac's browser whenever their token
+# is stale; run over ssh on ix nobody sees it, and each `ca` added another
+# (three on 11-24/25, ~1 GB of Chrome apiece). Refuse while one is waiting;
+# a tab older than Agency's 15-minute sign-in wait is dead and gets closed.
+# CA_FORCE=1 skips the check.
+if [ "${CA_FORCE:-}" != "1" ]; then
+  python3 "$HOME/i446-monorepo/lib/signin_tabs.py" check-ms agency 900 900 || exit 3
+fi
+
 exec "$AGENCY" copilot ${args[@]+"${args[@]}"} "$@"

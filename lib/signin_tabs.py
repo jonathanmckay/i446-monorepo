@@ -154,10 +154,51 @@ def decide(tabs: list[str] | str, opened_at: float | None, now: float,
     return OPEN
 
 
+MS_NEEDLES = [("login.microsoftonline.com", "login.live.com")]
+
+
+def check(name: str, needles: list, ttl: float, blind_ttl: float | None = None,
+          now: float | None = None, log=print) -> bool:
+    """Gate for a launcher that MAY open a sign-in tab (e.g. scripts/ca before
+    `agency copilot`). True = go ahead (stale tab closed, marker set); False =
+    a sign-in tab is already waiting, don't start. `blind_ttl`: when the scan
+    can't see the browser, refuse only while the marker is younger than this
+    (interactive launchers, where a human reads the warning); None = refuse
+    while any marker exists."""
+    now = time.time() if now is None else now
+    tabs, opened = scan(needles), marked_at(name)
+    verdict = decide(tabs, opened, now, ttl)
+    if (verdict == REFUSE and tabs == UNKNOWN and blind_ttl is not None
+            and now - opened >= blind_ttl):
+        log(f"{name}: can't read browser tabs; last sign-in started "
+            f"{int((now - opened) / 60)} min ago, assuming it's gone")
+        verdict = OPEN
+    if verdict == REFUSE:
+        since = time.strftime("%H:%M", time.localtime(opened)) if opened else "?"
+        where = tabs[0][:80] + "..." if isinstance(tabs, list) and tabs else "(tabs unreadable)"
+        log(f"{name}: a sign-in tab is already waiting in the browser on this Mac "
+            f"since {since} {where}\n  Not starting another (max one). Finish or close it, "
+            f"then rerun; or: python3 {__file__} reset {name} "
+            + " ".join(n if isinstance(n, str) else n[0] for n in needles))
+        return False
+    if verdict == REPLACE:
+        close(needles)
+    mark(name)
+    return True
+
+
 def main(argv: list[str]) -> int:
     """`signin_tabs.py reset <name> <needle>...`: close matching tabs (run it
     from a terminal, which has the Apple Events permission) and clear the
-    marker so the tool may open one fresh tab."""
+    marker so the tool may open one fresh tab.
+    `signin_tabs.py check-ms <name> <ttl_s> [blind_ttl_s]`: exit 0 = go, 3 =
+    a Microsoft sign-in tab is already waiting (message on stderr)."""
+    if len(argv) >= 3 and argv[0] == "check-ms":
+        blind = float(argv[3]) if len(argv) > 3 else None
+        import sys
+        ok = check(argv[1], MS_NEEDLES, float(argv[2]), blind,
+                   log=lambda m: print(m, file=sys.stderr))
+        return 0 if ok else 3
     if len(argv) >= 3 and argv[0] == "reset":
         n = close(argv[2:])
         clear(argv[1])
