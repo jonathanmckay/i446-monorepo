@@ -734,35 +734,47 @@ def test_0fen_narrow_pane_falls_back_without_blanking(tmp_path):
 
 
 def _habits_sheet(today=5):
-    """0n-shaped: A, day letter, date frozen; habits a..e, then N color (not a
-    habit), 其他人 (the last habit), then a sum column that is not one."""
-    heads = ["mee", "日", "2026", "a", "b", "N color", "c", "其他人", "∑x"]
-    rows = [[[h, 0] for h in heads]] + [[["", 0], ["", 0], ["", 0]] for _ in range(3)]
-    vals = {4: ["", "M", "11/23", "1", "0", "1910", "", "1", "9"],
-            5: ["", "T", "11/24", "1", "1", "", "1", "1", "9"],
-            6: ["", "W", "11/25", "", "", "", "", "", ""]}
+    """0n-shaped: A, day letter, date frozen; did-or-didn't habits a, b, c
+    (N color between them is computed, not a habit); amount habits 问学 and
+    其他人 (the last habit); then a sum column that is not one."""
+    heads = ["mee", "日", "2026", "a", "b", "N color", "c", "问学", "其他人", "∑x"]
+    # styles: 0 plain, 1 a's done fill, 2 grey (a low amount), 3 an amount's colour
+    styles = [[None, None, 0, "l"], ["#00e776", "#000000", 0, "r"], ["#d9d9d9", "#000000", 0, "r"],
+              ["#ff6d00", "#000000", 0, "r"]]
+    rows = [[[h, 0] for h in heads]] + [[["", 0] for _ in heads] for _ in range(3)]
+    vals = {4: ["", "M", "11/23", "1", "0", "1910", "", "40", "", "9"],
+            5: ["", "T", "11/24", "1", "1", "", "1", "5", "1", "9"],
+            6: ["", "W", "11/25", "", "", "", "", "", "", ""]}
     for r in range(4, 7):
-        rows.append([[v, 0] for v in vals[r]])
-    for r in range(1, 4):
-        rows[r] = [["", 0] for _ in heads]
+        rows.append([[v, 1 if c == 3 and v == "1" else 3 if c == 7 and v == "40" else 2 if c == 7 and v else 0]
+                     for c, v in enumerate(vals[r])])
     return {"name": "0n", "tab": None, "header_rows": 4, "frozen_cols": 3, "today_row": today,
             "cols": [chr(65 + c) for c in range(len(heads))], "row_nums": list(range(1, 8)),
-            "widths": [3] * len(heads), "styles": [[None, None, 0, "l"]], "rows": rows, "skipped_rules": 0}
+            "widths": [3] * len(heads), "styles": styles, "rows": rows, "skipped_rules": 0}
 
 
 def test_0n_lists_the_habits_not_done(tmp_path):
     """JM 2026-11-30: "it's the ones I didn't do that are most important, so
-    maybe just show a list of habits that weren't complete for that day"."""
+    maybe just show a list of habits that weren't complete for that day", then
+    amounts (hcmp, xk87) as numbers, each habit in its Neon fill, and "show
+    today by default and about 2 weeks of open space after"."""
     sh = _habits_sheet()
-    assert [sh["rows"][0][j][0] for j in nt.habit_cols(sh)] == ["a", "b", "c", "其他人"]
+    assert [sh["rows"][0][j][0] for j in nt.habit_cols(sh)] == ["a", "b", "c", "问学", "其他人"]
     assert nt.missing(sh, 4) == ["b", "c"]            # 0 and blank both count as not done
     assert nt.missing(sh, 5) == []
+    assert nt.habit_fill(sh, 3) == "bg:#00e776 #000000"      # a's done colour
+    assert nt.habit_fill(sh, 4) == nt.MISSING_STYLE           # b never done: white
     t = _tabs(tmp_path, [sh])
     t.select(1)
     frags = t.render(60, 12)
     text = _text(frags)
-    assert "M 11/23" in text and " b " in text and " c " in text and "N color" not in text
-    assert "all done" in text
-    assert ("bg:#ffffff #000000", " b ") in frags
-    assert "11/25" not in text                        # the list ends at today
-    assert all(ng.cwidth(ln) <= 60 for ln in text.split("\n"))
+    lines = text.split("\n")
+    assert lines[1].split() == ["问学", "其他人"]             # the amount header
+    assert lines[2].startswith("T 11/24") and "all done" in lines[2]   # today first
+    assert ("bg:#d9d9d9 #000000", "   5") in frags              # an amount keeps its own cell fill
+    assert "W 11/25" in text                                    # open days after today
+    assert "M 11/23" not in text                                # yesterday is above, a scroll away
+    t.move(drow=-1, body_h=t.body_height(12, 60))
+    frags = t.render(60, 12)
+    assert ("bg:#ff6d00 #000000", "  40") in frags and (nt.MISSING_STYLE, " b ") in frags
+    assert all(ng.cwidth(ln) <= 60 for ln in _text(frags).split("\n"))
