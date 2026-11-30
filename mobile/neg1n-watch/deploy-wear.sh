@@ -16,6 +16,9 @@
 #   wear build           build only and drop the signed APK in ~/files/i447/
 #                        wear-debug.apk, for a Mac on the watch's LAN (Ix) to
 #                        install when this one cannot reach the watch
+#   wear key             copy this Mac's debug keystore (the key both the phone
+#                        and watch apps are signed with) to the synced secrets
+#                        folder, so Ix can build and install on its own
 #   wear info            model, Wear OS version, LTE radio or not
 #   wear always on [H]  buzz at +30 in every block for H (72) hours, even when
 #                        all rituals are done; wear always off ends it
@@ -49,6 +52,9 @@ verb="${1:-all}"; shift 2>/dev/null
              [[ -s wear/build/outputs/apk/debug/wear-debug.apk ]] || { echo "✗ build failed"; false; } &&
              cp wear/build/outputs/apk/debug/wear-debug.apk "$HOME/files/i447/wear-debug.apk" \
                && echo "✓ $(shasum -a 256 "$HOME/files/i447/wear-debug.apk" | cut -c1-12) → ~/files/i447/wear-debug.apk" ;;
+    key)     dst="$HOME/files/i447/secrets/android-debug.keystore"
+             cp "$HOME/.android/debug.keystore" "$dst" && chmod 600 "$dst" \
+               && echo "✓ keystore → $dst" ;;
     info)    serial=$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')
              echo "model: $(adb -s "$serial" shell getprop ro.product.model | tr -d '\r')"
              echo "android: $(adb -s "$serial" shell getprop ro.build.version.release | tr -d '\r')"
