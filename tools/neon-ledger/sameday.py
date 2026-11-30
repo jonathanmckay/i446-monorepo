@@ -14,6 +14,9 @@ puts one dtd card up with the fix for each miss, while there is still time.
                           accept a hand-typed 0n/hcbi cell: re-set the same value
                           through the daemon (the ledger now has it, Excel is
                           unchanged) and ack the chain break it causes
+  sameday.py adopt SHEET!COL formula [--date D]
+                          the same for a +N typed onto a FORMULA cell (hcbi!Y):
+                          re-sets the cell's live formula, typed term included
 
 Cron on Ix: 30 22 * * * (config/ix.crontab).
 """
@@ -40,6 +43,8 @@ _CELL = re.compile(r"^(0n|hcbi)!([A-Z]+)\d*(?:\((.+?)\))?: Excel (\S+), ledger (
 HEADERS = Path.home() / ".claude/skills/did/headers.json"
 ADOPT = "sameday.py adopt"
 _TYPED = re.compile(r"^([+-]\d+(?:\.\d+)?) in (?:Excel|0分) formula, never journaled")
+# A +N typed onto a formula cell that a 0分 column reads (hcbi!Y's "+ 0+15").
+_REF_TYPED = re.compile(r"^([+-]\d+(?:\.\d+)?) in (0n|hcbi)!([A-Z]+)\d*(?:\(.+?\))? formula, never journaled")
 _GONE = re.compile(r"^([+-]\d+(?:\.\d+)?) journaled (?:to 0分 )?but gone from Excel")
 
 
@@ -61,7 +66,14 @@ def fixes(misses: list[dict]) -> list[str]:
             z = _CELL.match(why)
             t = _TYPED.match(why)
             g = _GONE.match(why)
-            if z:
+            rt = _REF_TYPED.match(why)
+            if rt:
+                # No fix line existed for this cause, so the 11/26 card named
+                # the +15 in hcbi!Y and nothing to run (2026-11-29).
+                n, sheet, cell = rt.groups()
+                out.append(f"{sheet}!{cell} has {n} typed into its formula in Excel → "
+                           f"`{ADOPT} {sheet}!{cell} formula`")
+            elif z:
                 sheet, cell, hdr, xv, lv = z.groups()
                 hdr = " ".join((hdr or cell).replace("\xa0", " ").split())
                 cleared = xv in ("—", "None", "blank", "''")
@@ -117,14 +129,22 @@ def adopt(target: str, value: str, day: dt.date) -> int:
     sheet, col = target.split("!", 1)
     if sheet not in ("0n", "hcbi"):
         raise SystemExit("adopt takes 0n!COL or hcbi!COL; a 0分 term is deleted and re-logged as a 分 log")
+    from neon import excel
+    md = f"{day.month}/{day.day}"
+    if value == "formula":
+        # A formula cell: journal the live formula as it stands. Setting a
+        # bare number here would replace the formula with a constant.
+        cur = excel.read(sheet, col, date=md)
+        value = str((cur or {}).get("formula") or "")
+        if not (cur or {}).get("ok") or not value.startswith("="):
+            print(f"ERROR: {target} on {md} holds no formula to adopt: {cur}")
+            return 1
     v: object = "" if value in ("''", '""', "") else value
     try:
         f = float(v)
         v = int(f) if f.is_integer() else f
     except (TypeError, ValueError):
         pass
-    from neon import excel
-    md = f"{day.month}/{day.day}"
     r = excel.batch_write(sheet, [{"col": col, "value": v, "mode": "set"}], date=md,
                           src=f"adopt hand edit {target}")
     if not r.get("ok"):

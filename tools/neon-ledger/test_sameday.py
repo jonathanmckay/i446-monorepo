@@ -35,6 +35,28 @@ def test_hcbi_cells_are_adopted_as_is():
                    "hcbi!H (cr) = 3 typed in Excel → `sameday.py adopt hcbi!H 3`"]
 
 
+def test_term_typed_onto_a_formula_cell_adopts_the_formula():
+    """11/26: +15 typed onto hcbi!Y got a card line with nothing to run."""
+    out = sd.fixes([_m("W", "+15 in hcbi!Y332 formula, never journaled (typed into hcbi?)"),
+                    _m("W", "+5 in hcbi!Y332(hcbp) formula, never journaled (typed into hcbi?)")])
+    assert out == ["hcbi!Y has +15 typed into its formula in Excel → `sameday.py adopt hcbi!Y formula`",
+                   "hcbi!Y has +5 typed into its formula in Excel → `sameday.py adopt hcbi!Y formula`"]
+
+
+def test_adopt_formula_resets_the_live_formula(monkeypatch):
+    from neon import excel
+    live = "='0n'!AE331*2  + 0+15"
+    calls = []
+    monkeypatch.setattr(excel, "read", lambda sheet, col, date=None, row=None: {"ok": True, "formula": live})
+    monkeypatch.setattr(excel, "batch_write",
+                        lambda sheet, writes, date=None, src=None: calls.append((sheet, writes, date)) or {"ok": True})
+    monkeypatch.setattr(sd.subprocess, "run", lambda *a, **k: None)
+    assert sd.adopt("hcbi!Y", "formula", sd.dt.date(2026, 11, 26)) == 0
+    assert calls == [("hcbi", [{"col": "Y", "value": live, "mode": "set"}], "11/26")]
+    monkeypatch.setattr(excel, "read", lambda sheet, col, date=None, row=None: {"ok": True, "formula": "15"})
+    assert sd.adopt("hcbi!Y", "formula", sd.dt.date(2026, 11, 26)) == 1 and len(calls) == 1
+
+
 def test_adopt_refuses_fen_terms():
     import datetime as dt
     import pytest
