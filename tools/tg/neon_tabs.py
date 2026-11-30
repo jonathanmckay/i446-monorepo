@@ -763,19 +763,28 @@ def _cell_style(sh: dict, cell: list) -> str:
 
 
 def _hcbi_window(sh: dict) -> tuple:
-    """(rows shown, rows summed), oldest first, both ending on today. Shown:
-    the last HCBI_WINDOW days, so there is history on any weekday. Summed: the
-    hcb week so far, from the last Thursday BEFORE today (HCBI_WEEK_STARTS;
-    column A's Sunday weeks are not it), so a Thursday sums Thursday through
-    Thursday rather than itself alone."""
+    """(rows shown, rows summed), oldest first. Summed: the hcb week so far,
+    from the last Thursday BEFORE today (HCBI_WEEK_STARTS; column A's Sunday
+    weeks are not it), so a Thursday sums Thursday through Thursday rather
+    than itself alone. Shown: that week, then its days still to come through
+    Wednesday, blank (JM 2026-11-30: "show the hcbp week, not last 7 days, so
+    it should start at Thursday, and then show blanks for Tuesday and
+    Wednesday upcoming"; was the last HCBI_WINDOW days)."""
     today, hdr = sh["today_row"], sh["header_rows"]
-    c = sh["cols"].index("C")
+    b, c = sh["cols"].index("B"), sh["cols"].index("C")
     start = today
     for r in range(today - 1, max(hdr, today - HCBI_WEEK) - 1, -1):
         start = r
         if sh["rows"][r][c][0].strip() == HCBI_WEEK_STARTS:
             break
-    return list(range(max(hdr, today - HCBI_WINDOW + 1), today + 1)), list(range(start, today + 1))
+    summed = list(range(start, today + 1))
+    shown = list(summed)
+    if sh["rows"][start][c][0].strip() == HCBI_WEEK_STARTS:
+        for r in range(today + 1, min(len(sh["rows"]), start + HCBI_WEEK)):
+            if "/" not in sh["rows"][r][b][0]:
+                break                                   # past the day rows (a quarter label)
+            shown.append(r)
+    return shown, summed
 
 
 def _meals(sh: dict, r: int) -> list:
@@ -808,7 +817,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     labels = [_rpad(rows[r][b][0].strip(), 5) + " " + rows[r][c_][0].strip().ljust(2) + " " for r in days]
     gutter = 9
 
-    def date(i, r):                                         # last week's days sit back
+    def date(i, r):                                         # days still to come sit back
         return (TODAY_STYLE if r == today else DATE_STYLE if r in week else _DIM, labels[i])
 
     # 1. the sums
@@ -844,7 +853,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         if target is None:
             sums.append((_big(total), "bold"))
             goals.append(("", ""))
-            texts.append([rows[r][ci(col)][0].strip().replace(",", "") for r in days])
+            texts.append([rows[r][ci(col)][0].strip().replace(",", "") if r <= today else "" for r in days])
             continue
         # a goal is the 7-day week's however many days are summed; a ceiling
         # (kcal) grows with them, or a Thursday's eighth day would be eaten free
@@ -857,7 +866,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
             on_pace, done = 0 < total <= pace, n >= HCBI_WEEK and 0 < total <= full
         sums.append((_big(total), (fill + " bold") if on_pace else "bold"))
         goals.append((("≤" if kind == "<=" else "") + _big(full), fill if done else _DIM))
-        texts.append([rows[r][ci(col)][0].strip().replace(",", "") for r in days])
+        texts.append([rows[r][ci(col)][0].strip().replace(",", "") if r <= today else "" for r in days])
     # 3b. the year's standing against its targets (JM 2026-11-26: "also show
     # the annual total targets below target but above the food area"): the
     # sheet's block under the first year label below today, which splits the
@@ -888,7 +897,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
 
     out.append([("", "\n")])
     for i, r in enumerate(days):
-        out.append(cells_line(date(i, r), [(texts[k][i], _cell_style(sh, rows[r][ci(plan[k][0])]))
+        out.append(cells_line(date(i, r), [(texts[k][i], _cell_style(sh, rows[r][ci(plan[k][0])]) if r <= today else "")
                                            for k in range(len(plan))]))
     out.append(cells_line((_DIM, "∑".ljust(gutter)), sums))
     out.append(cells_line((_DIM, "target".ljust(gutter)), goals))
@@ -899,6 +908,8 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     # 4. the meals
     room = max(8, cols - gutter)
     for i, r in enumerate(days):
+        if r > today:
+            break                                           # the meals stop at today
         line, used, first = [date(i, r)], 0, True
         for glyph, name, tail in _meals(sh, r) or [("", "·", "")]:
             # a meal wider than the pane loses the end of its name, never its numbers
