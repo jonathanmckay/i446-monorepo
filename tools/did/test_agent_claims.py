@@ -327,6 +327,8 @@ def hooked(tmp_path, monkeypatch):
     real_claim, real_release = ac.claim, ac.release
     monkeypatch.setattr(ac, "claim", lambda t, s, root=None, now=None: real_claim(t, s, root=tmp_path, now=now))
     monkeypatch.setattr(ac, "release", lambda s, root=None: real_release(s, root=tmp_path))
+    # /d checks Toggl live; default to "a timer is running" so no test touches Toggl
+    monkeypatch.setattr(ac, "running_timer", lambda: {"id": 1, "description": "other"})
     return tmp_path
 
 
@@ -420,7 +422,7 @@ def test_dt_created_task_starts_timer(hooked, monkeypatch, prompt):
 
 
 @pytest.mark.parametrize("prompt", [
-    "/d source logging", "/dt source", "/dt", "/dt off", "/dt release",
+    "/claim source logging", "/d source", "/d", "/d off", "/dt source", "/dt", "/dt off", "/dt release",
     "/dt done", "/dt 999", "/dtd source logging",
 ])
 def test_dt_unresolved_or_control_prompts_never_start_timer(hooked, monkeypatch, prompt):
@@ -1378,3 +1380,58 @@ def test_hook_code_colon_form_and_bare_code_unchanged(hooked, monkeypatch):
     monkeypatch.setattr(ac, "_dtd_codes", _codes({"sr": "T2"}))
     assert "Matched by the leading dtd code" not in _fast("/d sr: do the thing")
     assert "😈 claimed: source review" in _fast("/d sr")
+
+
+# --- /d starts the timer only when none is running (2026-11-30) --------------
+
+def test_d_starts_timer_when_idle_without_stopping(hooked, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ac, "running_timer", lambda: None)
+    monkeypatch.setattr(ac, "start_task_timer", lambda t, stop=True: calls.append((t["id"], stop)) or "Started: x")
+    monkeypatch.setattr(ac, "_retitle", lambda *a: None)
+    out = _fast("/d source logging: build it")
+    assert calls == [("T1", False)]
+    assert "😈 claimed:" in out and "No timer was running; Started: x" in out
+
+
+def test_d_leaves_running_timer_alone(hooked, monkeypatch):
+    monkeypatch.setattr(ac, "start_task_timer", lambda *a, **k: pytest.fail("unexpected timer start"))
+    monkeypatch.setattr(ac, "_retitle", lambda *a: None)
+    out = _fast("/d source logging")
+    assert "Timer left running: other." in out
+    assert (hooked / "by-session" / "S9").read_text().strip() == "T1"
+
+
+def test_d_toggl_check_failure_keeps_claim(hooked, monkeypatch):
+    def boom():
+        raise RuntimeError("429 quota")
+    monkeypatch.setattr(ac, "running_timer", boom)
+    monkeypatch.setattr(ac, "start_task_timer", lambda *a, **k: pytest.fail("unexpected timer start"))
+    monkeypatch.setattr(ac, "_retitle", lambda *a: None)
+    out = _fast("/d source logging")
+    assert "Couldn't check Toggl (429 quota); timer left alone." in out
+    assert (hooked / "by-session" / "S9").read_text().strip() == "T1"
+
+
+def test_bare_and_ambiguous_d_never_route_to_dt(hooked):
+    for prompt in ("/d", "/d source"):
+        out = _fast(prompt)
+        assert "dt <id>" not in out and "bare /dt" not in out
+
+
+def test_start_task_timer_stop_false_skips_stop(hooked, monkeypatch):
+    import types
+    calls = []
+    state = {"cur": None}
+    def start(args):
+        calls.append(("start", args[0]))
+        state["cur"] = {"id": 7, "description": args[0]}
+    cli = types.SimpleNamespace(
+        PROJECT_MAP={}, cmd_stop=lambda a: calls.append(("stop",)), cmd_start=start,
+        toggl_api=types.SimpleNamespace(get_current_cached=lambda: state["cur"]))
+    tg = types.SimpleNamespace(resolve=lambda c: (c, None, []))
+    monkeypatch.setattr(ac, "_timer_tools", lambda: (tg, cli))
+    monkeypatch.setattr(ac, "_did", lambda: _FakeDid([TASK]))
+    monkeypatch.setattr(ac, "link_timer", lambda *a, **k: True)
+    ac.start_task_timer({"id": "T1", "content": "source logging"}, stop=False)
+    assert ("stop",) not in calls and calls[0][0] == "start"

@@ -28,8 +28,13 @@ user-invocable: true
   token becomes its label), then claims it, so work that isn't in dtd yet
   still shows up there as underway.
 - `/d off` releases.
-- `/dt` takes the same arguments and also starts the claimed task's Toggl timer.
-  Use the `/dt` skill for that variant; plain `/d` does not change the timer.
+- `/d <task>` also starts the claimed task's Toggl timer **if no timer is
+  running** (2026-11-30); a running timer is left alone. The hook line says
+  which: `No timer was running; Started: ...`, `Timer left running: ...`, or
+  `Couldn't check Toggl (...)` (quota or network; the claim still held). Bare
+  and ambiguous `/d`, `/claim`, auto-claim and re-grab never touch the timer.
+- `/dt` takes the same arguments and always switches the timer to the claimed
+  task, stopping whatever runs. Use the `/dt` skill for that variant.
 - `/d done` marks every task this session holds as agent-finished (✅ on the
   left in dtd); see "When you think the claimed work is done" below.
 - **Bare `/d`** (2026-10-19) attaches this session to the task it is *already*

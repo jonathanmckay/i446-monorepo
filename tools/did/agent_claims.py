@@ -988,8 +988,18 @@ def _timer_tools():
     return modules
 
 
-def start_task_timer(task: dict) -> str:
-    """Switch to the resolved task, never parse its title as a /tg command."""
+def running_timer():
+    """The running Toggl entry, LIVE (None when idle). Used by /d's start-if-idle
+    check: the shared cache can lag a timer JM just started on the phone, and a
+    stale "idle" would replace it. User-bucket read (30/hr)."""
+    _tg, cli = _timer_tools()
+    return cli.toggl_api.get_current()
+
+
+def start_task_timer(task: dict, stop: bool = True) -> str:
+    """Switch to the resolved task, never parse its title as a /tg command.
+    stop=False (/d start-if-idle, 2026-11-30) skips the explicit stop of the
+    running entry: the caller has just seen none."""
     import contextlib
     import io
 
@@ -1013,9 +1023,10 @@ def start_task_timer(task: dict) -> str:
         args += ["--due", due]
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
-        cli.cmd_stop([])
-        output.seek(0)
-        output.truncate()
+        if stop:
+            cli.cmd_stop([])
+            output.seek(0)
+            output.truncate()
         cli.cmd_start(args)
     current = cli.toggl_api.get_current_cached()
     if not current:
@@ -1025,11 +1036,28 @@ def start_task_timer(task: dict) -> str:
     return output.getvalue().strip()
 
 
-def _hook_claim(task: dict, session: str, *, timer: bool, created: bool = False) -> str:
+def _hook_claim(task: dict, session: str, *, timer, created: bool = False) -> str:
+    """timer: True = /dt (always switch), "if_idle" = /d (start only when no
+    Toggl timer is running, 2026-11-30: "/d also claims the timer IF it is not
+    currently active"), False = claim only."""
     rec = claim(task, session)
     prefix = "created and 😈 claimed" if created else "😈 claimed"
     out = f"[claim hook] {prefix}: {rec['task']} (id {rec['task_id']})."
-    if timer:
+    if timer == "if_idle":
+        try:
+            current = running_timer()
+        except Exception as e:  # quota (30/hr), network, import: never fail the claim
+            current = None
+            out += f" Couldn't check Toggl ({e}); timer left alone."
+        else:
+            if current:
+                out += f" Timer left running: {current.get('description', '')}."
+            else:
+                try:
+                    out += " No timer was running; " + start_task_timer(task, stop=False)
+                except (OSError, RuntimeError, ValueError, ImportError) as e:
+                    out += f" Timer failed: {e}. The claim is held; report the timer failure."
+    elif timer:
         try:
             out += " " + start_task_timer(task)
         except (OSError, RuntimeError, ValueError, ImportError) as e:
@@ -1197,7 +1225,8 @@ def hook(payload: str) -> str:
     m = HOOK_RE.match(prompt)
     if not m or not session:
         return ""
-    timer = prompt.lstrip().split(None, 1)[0] == "/dt"
+    first = prompt.lstrip().split(None, 1)[0]
+    timer = True if first == "/dt" else ("if_idle" if first == "/d" else False)
     arg = (m.group(1) or "").strip()
     # The task is the first line, up to a colon. Anything after (a `:` or a
     # newline) is the request: `/d work offline sync` + a pasted /bug
@@ -1216,7 +1245,7 @@ def hook(payload: str) -> str:
         # call) without a second round trip; claim nothing here.
         tq = df.load_task_queue()
         line = bare_d_line(all_tasks(tq), df, tq)
-        if timer:
+        if timer is True:
             line = (line.replace("bare /d,", "bare /dt,")
                     .replace("agent_claims.py claim <id>", "agent_claims.py dt <id>")
                     .replace('new "<thread goal>', 'dt new "<thread goal>'))
@@ -1263,7 +1292,7 @@ def hook(payload: str) -> str:
     if len(cands) > 1:
         opts = "; ".join(f"{t['id']}: {t.get('content', '')}" for t in cands[:5])
         tail = (" After selection, run `python3 ~/code/i446/tools/did/agent_claims.py dt <id>`."
-                if timer else "")
+                if timer is True else "")
         return f"[claim hook] ambiguous, nothing claimed. Candidates: {opts}" + tail
     line = _hook_claim(cands[0], session, timer=timer)
     if by_code:
