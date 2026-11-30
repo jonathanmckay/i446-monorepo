@@ -60,7 +60,11 @@ def default_host():
     raise SystemExit(f"unknown host {h!r}: pass --host explicitly")
 
 
-NEON_COPY = Path.home() / "Library/CloudStorage/OneDrive-Personal/vault-excel/Neon分v12.2.xlsx"
+# Since 2026-11-29 the copy other Macs read is Ix's Syncthing mirror
+# (scripts/neon-mirror.sh); OneDrive stalled on Straylight 10-19. The OneDrive
+# copy is still stamped, as "neon_onedrive", for information.
+NEON_COPY = Path.home() / "vault/.neon-mirror/Neon分v12.2.xlsx"
+NEON_ONEDRIVE = Path.home() / "Library/CloudStorage/OneDrive-Personal/vault-excel/Neon分v12.2.xlsx"
 
 
 def neon_copy(path=None):
@@ -180,6 +184,7 @@ def sync(host, claude_dir, state_dir, now=None):
         "tombstones": sorted(tombstones, key=str.lower),
         "merged": {name: p["synced_at"] for name, p in sorted(peers.items())},
         "neon": neon_copy(),
+        "neon_onedrive": neon_copy(NEON_ONEDRIVE),
     }
     atomic_write(state_dir / f"{host}.json", json.dumps(state, indent=1, ensure_ascii=False) + "\n")
     log(f"published {host}.json; peers merged: {', '.join(peers) or 'none'}")

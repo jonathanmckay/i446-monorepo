@@ -84,3 +84,5 @@
 */15 * * * * /usr/bin/python3 $HOME/i446-monorepo/tools/vault/ix_mem_sample.py >/dev/null 2>&1 || $HOME/bin/cron-alert.sh ix_mem sample_failed "ix_mem_sample.py exited non-zero"
 # group-stall: one 😈 card listing task groups (grp parents) with no input moved in 7 days: re-value / delegate / drop
 25 4 * * * python3 $HOME/i446-monorepo/tools/did/group_stall.py >> $HOME/i446-monorepo/tools/did/.group-stall.log 2>&1
+# neon-mirror: Ix's Neon workbook → ~/vault/.neon-mirror/ (Syncthing) so Straylight has a current read-only copy; OneDrive there stalled 10-19 (2026-11-29)
+7 * * * * bash $HOME/i446-monorepo/scripts/neon-mirror.sh >> $HOME/i446-monorepo/scripts/.neon-mirror.log 2>&1 || $HOME/bin/cron-alert.sh neon-mirror copy_failed "neon-mirror.sh failed (see scripts/.neon-mirror.log)"
