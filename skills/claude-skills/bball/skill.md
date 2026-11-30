@@ -1,6 +1,6 @@
 ---
 name: "bball"
-description: "Log a basketball game to bball.md. Usage: /bball <shots> <pts> <opp> <len> [notes...]"
+description: "Log a basketball game to bball.md. Usage: /bball <shots>-<pts>-<net> [notes...] (JM's usual form; net is the score margin) or /bball <shots> <pts> <opp> <len> [notes...]"
 user-invocable: true
 ---
 
@@ -38,6 +38,14 @@ Examples:
 - `/bball 3,4,0,15 missed two layups`
 
 If notes contain `|`, escape as `\|` so the markdown table doesn't break.
+
+## Three-number form (JM's usual, 2026-11-29)
+
+`/bball 3-3-6` = shots, my points, **net** (score margin, signed; no sign = +).
+JM does not count opponent points or game length here. Write the row with the
+Opp column blank and Net = the third number:
+`| M.DD | 3 | 3 | | +6 | | | |`. Never derive opp or net from it.
+Report: `logged: <date> | <shots> shots | <pts> pts | <±net>`.
 
 ## Steps
 
