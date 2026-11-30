@@ -776,7 +776,7 @@ def test_0n_lists_the_habits_not_done(tmp_path):
     assert "M 11/23" not in text                                # yesterday is above, a scroll away
     t.move(drow=-1, body_h=t.body_height(12, 60))
     frags = t.render(60, 12)
-    assert ("bg:#ff6d00 #000000", "40") in frags and (nt.MISSING_STYLE, " b ") in frags
+    assert ("bg:#ff6d00 #000000", "40") in frags and (nt.MISSING_STYLE, "b") in frags
     assert all(ng.cwidth(ln) <= 60 for ln in _text(frags).split("\n"))
 
 
@@ -803,3 +803,15 @@ def test_0n_ratings_numbers_and_second_line(tmp_path):
     first = text.split("\n")[0]
     assert first.split()[:5] == ["M", "11/23", "0", "2", "15"]      # cpap 0, i444 2, hiit 15
     assert ("bg:#fb15ff #ffffff", "15") in out
+
+
+def test_0n_missing_habits_use_short_codes():
+    """JM 2026-11-30: "like 2h rather than 2nd hci"."""
+    heads = ["mee", "日", "2026", "2nd hci", "slack i9", "zz"]
+    rows = [[[h, 0] for h in heads]] + [[["", 0] for _ in heads] for _ in range(3)]
+    rows.append([[v, 0] for v in ["", "M", "11/23", "", "", ""]])
+    sh = {"name": "0n", "tab": None, "header_rows": 4, "frozen_cols": 3, "today_row": 4,
+          "cols": [chr(65 + c) for c in range(len(heads))], "row_nums": list(range(1, 6)),
+          "widths": [3] * len(heads), "styles": [[None, None, 0, "l"]], "rows": rows, "skipped_rules": 0}
+    text = "".join(f[1] for f in nt._missing_row(sh, 4, 80, 1))
+    assert text.split() == ["M", "11/23", "2h", "sl9", "zz"]

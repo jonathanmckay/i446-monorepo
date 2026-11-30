@@ -95,6 +95,13 @@ SECOND_ROW = ()            # i444 moved into the numbers (JM 2026-11-30: "i444 s
 NOT_HABITS = {"N color", "⎣∀clr", "#", "", "问学", "词汇"}   # 问学, 词汇: not tracked (JM 2026-11-30)
 MISSING_STYLE = "bg:#ffffff #000000"        # a habit with no fill on record
 ALL_DONE_STYLE = "#5faf5f"
+# A missing habit's chip: its code, no padding, a plain space between chips (JM
+# 2026-11-30: "let's try and shorten them, and put them on the same row - like
+# 2h rather than 2nd hci"). Habits not listed show their header name.
+SHORT = {"睡觉": "睡", "wake up": "wak", "i447": "447", "charge": "chg", "i446": "446", "tmrw": "tmr",
+         "2nd hci": "2h", "1st hci": "1h", "ibx s897": "ibs", "night hcmc": "nhc", "₦156": "156",
+         "stats i9": "st9", "notes": "nts", "ibx i9": "ib9", "teams": "tms", "slack i9": "sl9",
+         "slack m5x2": "slm", "ibx m5x2": "ibm", "m5x2 stats": "stm", "早餐": "早", "cpap": "cp"}
 MISSING_LINES = 3           # lines one day may wrap onto; the rest is "+N"
 FUTURE_DAYS = 14
 FILL_DAYS = 60             # habit fills are read from this many recent days
@@ -1050,7 +1057,7 @@ def _missing_lines(sh: dict, r: int, cols: int) -> list:
     starts = [lead + _amounts_w(sh), lead + sum(neon_grid.cwidth(x[1]) + 1 for x in _second_cells(sh, r))]
     lines, cur, used = [], [], starts[0]
     for name in missing(sh, r):
-        w = neon_grid.cwidth(name) + 3                    # " name" chip + a gap
+        w = neon_grid.cwidth(SHORT.get(name, name)) + 1   # chip + a gap
         if used + w > cols and (cur or used > lead):
             lines.append(cur)
             cur = []
@@ -1110,7 +1117,7 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
             for style, text in _second_cells(sh, r):
                 out += [(style, text), ("", " ")]
         for name in chips:
-            out += [("", " "), (habit_fill(sh, names[name]), " %s " % name)]
+            out += [("", " "), (habit_fill(sh, names[name]), SHORT.get(name, name))]
         if i == 0 and not any(lines):
             out.append((ALL_DONE_STYLE, " all done"))
         if i == len(shown) - 1 and rest:
