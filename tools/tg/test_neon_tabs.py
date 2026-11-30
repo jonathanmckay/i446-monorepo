@@ -794,13 +794,12 @@ def test_0n_ratings_numbers_and_second_line(tmp_path):
           "widths": [3] * len(heads), "styles": styles, "rows": rows, "skipped_rules": 0}
     binary, nums, second = nt._split(sh)
     assert [nt._name(sh, j) for j in binary] == ["a"]
-    assert [nt._name(sh, j) for j in nums] == ["cpap", "hiit", "xk20", "其他人"]     # 问学 gone
-    assert [nt._name(sh, j) for j in second] == ["i444"]
+    assert [nt._name(sh, j) for j in nums] == ["cpap", "i444", "hiit", "xk20", "其他人"]     # 问学 gone
+    assert second == []
     assert nt.missing(sh, 4) == ["a"]                 # cpap 0 is a rating, not missing
     assert nt.missing(sh, 5) == ["cpap"]              # a blank rating is
     out = nt._missing_row(sh, 4, 80, 2)
     text = "".join(f[1] for f in out)
-    first, second_line = text.split("\n")[:2]
-    assert first.split()[:4] == ["M", "11/23", "0", "15"]           # cpap 0, hiit 15
+    first = text.split("\n")[0]
+    assert first.split()[:5] == ["M", "11/23", "0", "2", "15"]      # cpap 0, i444 2, hiit 15
     assert ("bg:#fb15ff #ffffff", "15") in out
-    assert second_line.split()[:2] == ["i444", "2"]
