@@ -9,6 +9,7 @@ AUTOSIGN_SENDERS = [
     "stefanie@m5c7.com",
     "andrea@m5c7.com",
     "karyn@m5c7.com",
+    "adrian@m5c7.com",   # Adrian Soto, added 2026-11-30 (JM)
 ]
 
 # AppFolio credentials (env var AF_PASSWORD or ~/.config/m5x2/af_password)
