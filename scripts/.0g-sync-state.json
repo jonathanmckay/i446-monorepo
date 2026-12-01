@@ -1,14 +1,6 @@
 {
   "version": 1,
   "tasks": {
-    "draft asha counter bullets {40} @i9": {
-      "todoist_id": "6j6PVrPffQrhX674",
-      "minutes": null
-    },
-    "draft alex schultz annual reach out": {
-      "todoist_id": "6j6PWFQCRff2M9q2",
-      "minutes": 20
-    },
     "gain 20 points hcbp": {
       "todoist_id": "6j6PWFM6Jpx89Hmw",
       "minutes": 20
@@ -18,5 +10,5 @@
       "minutes": 30
     }
   },
-  "last_sync": "2026-12-01T10:00:06.363948-08:00"
+  "last_sync": "2026-12-01T12:00:06.045263-08:00"
 }
