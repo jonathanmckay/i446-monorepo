@@ -9145,6 +9145,54 @@ async def ticker_points(app):
         _bg_fetch(app, fetch_habits_today)
 
 
+LEDGER_TICK_S = 0.5
+
+
+def _ledger_refresh() -> None:
+    """One watcher-driven re-read of the Neon strip, book only. When the book
+    cannot answer (unknown journaled write, seed behind the workbook) this is
+    a no-op: the Excel fallback stays on ticker_points' 120 s cadence instead
+    of firing 2 × 15 s AppleScripts on every ledger write."""
+    if neon_book_reads.live_book() is None:
+        return
+    fetch_points()
+    fetch_habits_today()
+
+
+async def ticker_ledger(app):
+    """Repaint the habit / Daily Dozen / kcal strip within ~1 s of any Neon
+    ledger write (2026-12-01: an /ate from Claude Code took up to 120 s to
+    show, because only ticker_points re-read and nothing nudged janus). Polls
+    the ledger's mtime key; no-op on hosts without the ledger (it lives on Ix).
+
+    A key must hold for one tick before firing (a write can move the db and
+    -wal mtimes in separate ticks). `shown` is the key the drawn data really
+    reflects — the book's loaded_key() after the fetch — so a read that hit
+    live_book()'s RELOAD_S cache fires again on the next tick instead of
+    leaving the strip stale."""
+    shown = prev = None
+    while True:
+        await asyncio.sleep(LEDGER_TICK_S)
+        try:
+            key = await asyncio.to_thread(neon_book_reads.ledger_key)
+            if key is None:
+                continue
+            if shown is None:
+                shown = prev = key          # boot: the initial fetches cover it
+                continue
+            stable, prev = key == prev, key
+            if key == shown or not stable or STATE.conversion_in_flight:
+                continue
+            await asyncio.to_thread(_ledger_refresh)
+            app.invalidate()
+            # No book (loaded_key None or behind): stop retrying until the
+            # ledger moves again rather than reloading every tick.
+            loaded = neon_book_reads.loaded_key()
+            shown = loaded if loaded is not None and neon_book_reads.live_book() is not None else key
+        except Exception:
+            pass
+
+
 class _own_writes:
     """Hold SIGUSR1 refreshes while janus is mid-way through its own Toggl
     writes; on the outermost exit run ONE deferred refresh if any nudge came
@@ -9316,6 +9364,7 @@ async def main():
     app.create_background_task(ticker_today(app))
     app.create_background_task(ticker_gcal(app))
     app.create_background_task(ticker_points(app))
+    app.create_background_task(ticker_ledger(app))
     app.create_background_task(ticker_self_restart(app))
     app.create_background_task(ticker_neon(app))
     _sz = shutil.get_terminal_size((0, 0))

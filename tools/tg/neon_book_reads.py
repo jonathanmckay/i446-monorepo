@@ -37,6 +37,24 @@ _lock = threading.RLock()
 RELOAD_S = 2.0
 
 
+def ledger_key():
+    """(seed mtime, neon.db mtime, -wal mtime): what live_book() reloads on,
+    and what janus's ticker_ledger watches. None when the seed or ledger is
+    not on this host. Stats only (-shm is ignored: reads touch it)."""
+    try:
+        from neon import book, ledger
+        wal = Path(str(ledger.DB_PATH) + "-wal")
+        return (book.SEED.stat().st_mtime, ledger.DB_PATH.stat().st_mtime,
+                wal.stat().st_mtime if wal.exists() else 0)
+    except (OSError, ImportError):
+        return None
+
+
+def loaded_key():
+    """The ledger_key() the cached book was built from (None before a load)."""
+    return _cache["key"]
+
+
 def live_book():
     """The current book, or None (see the module docstring). Reloaded when
     the seed or the ledger changed, at most every RELOAD_S."""
@@ -47,10 +65,8 @@ def live_book():
     try:
         from neon import book, ledger
         now = time.monotonic()
-        try:
-            key = (book.SEED.stat().st_mtime, ledger.DB_PATH.stat().st_mtime,
-                   Path(str(ledger.DB_PATH) + "-wal").stat().st_mtime if Path(str(ledger.DB_PATH) + "-wal").exists() else 0)
-        except OSError:
+        key = ledger_key()
+        if key is None:
             return None
         if _cache["book"] is not None and (key == _cache["key"] or now - _cache["at"] < RELOAD_S):
             return _cache["book"]
