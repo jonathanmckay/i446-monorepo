@@ -9668,5 +9668,115 @@
     "unit": "L207",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-12-01",
+    "kind": "movein",
+    "unit_id": "995",
+    "prop": "kn47 K2",
+    "unit": "A104",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-11-30",
+    "kind": "moveout",
+    "unit_id": "510",
+    "prop": "h731",
+    "unit": "737 C",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-11-30",
+    "kind": "moveout",
+    "unit_id": "562",
+    "prop": "rl16",
+    "unit": "C01",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-12-04",
+    "kind": "leased",
+    "unit_id": "1206",
+    "prop": "tc68",
+    "unit": "B57",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-12-01",
+    "kind": "movein",
+    "unit_id": "177",
+    "prop": "b101",
+    "unit": "14",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-12-01",
+    "kind": "movein",
+    "unit_id": "1242",
+    "prop": "tc68",
+    "unit": "D093",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-12-01",
+    "kind": "movein",
+    "unit_id": "589",
+    "prop": "rl16",
+    "unit": "D04",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-11-30",
+    "kind": "moveout",
+    "unit_id": "931",
+    "prop": "kn47 K1",
+    "unit": "H205",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-11-30",
+    "kind": "moveout",
+    "unit_id": "797",
+    "prop": "v202",
+    "unit": "11",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-12-18",
+    "kind": "leased",
+    "unit_id": "1315",
+    "prop": "c702",
+    "unit": "C205",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-01",
+    "effective": "2026-11-30",
+    "kind": "moveout",
+    "unit_id": "878",
+    "prop": "kn47 K1",
+    "unit": "D208",
+    "tenant": null,
+    "baseline": false
   }
 ]
