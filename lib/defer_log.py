@@ -2,7 +2,8 @@
 
 defer-fast appends one line per real deferral of a one-off task; undo-fast
 appends a tombstone when the defer is undone. group_stall.py reads the totals
-on Ix and lists a task deferred DEFER_LIMIT times on the stalled card, so the
+on Ix and lists a task deferred DEFER_LIMIT times on the stalled ca
+rd, so the
 fourth move is a decision (re-value, delegate, drop) instead of another date.
 
 Per-host append-only files in the vault inbox, carried by Syncthing, because

@@ -21,6 +21,23 @@ export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}"
 # is quarantined and hangs on a Gatekeeper prompt in a headless session.
 export PATH="/opt/homebrew/share/android-commandlinetools/platform-tools:$PATH"
 
+# Ix's adb server cannot open LAN connections (macOS Local Network privacy:
+# a bare CLI binary never prompts and has no System Settings entry; python3
+# from the same shell can). via_relay starts adb-relay.py in front of a
+# watch address; the trap is top-level because zsh fires a function's EXIT
+# trap when the function returns (2026-11-30).
+RELAY_PID=""; RELAY_ADDR=""
+trap '[[ -n "$RELAY_PID" ]] && kill "$RELAY_PID" 2>/dev/null; true' EXIT
+via_relay() {  # via_relay <ip:port> → sets RELAY_ADDR=127.0.0.1:<port>
+  local f; f=$(mktemp)
+  [[ -n "$RELAY_PID" ]] && kill "$RELAY_PID" 2>/dev/null
+  python3 "$PWD/adb-relay.py" "${1%:*}" "${1##*:}" >"$f" 2>/dev/null &
+  RELAY_PID=$!
+  local i; for i in 1 2 3 4 5; do [[ -s "$f" ]] && break; sleep 0.5; done
+  RELAY_ADDR="127.0.0.1:$(head -1 "$f")"; rm -f "$f"
+  [[ "$RELAY_ADDR" != "127.0.0.1:" ]]
+}
+
 # First time from a given Mac: ./install-wear.sh pair <ip:pairport> <code> <ip:port>
 # (watch: Wireless debugging → Pair new device shows the pair port and code;
 # the main Wireless debugging screen shows the connect port).
@@ -59,6 +76,24 @@ mdns_addr() {
   return 1
 }
 
+# bonjour_addr <service>: same as mdns_addr through macOS Bonjour (dns-sd),
+# which sees the watch when adb's own browser lists nothing (Ix, 2026-11-30).
+# dns-sd never exits, so it runs 3s in the background; the watch shows up
+# once per interface, so take the first instance.
+bonjour_addr() {
+  local f inst hp host ip; f=$(mktemp)
+  dns-sd -B "$1._tcp" local. >"$f" 2>&1 & local p=$!; sleep 3; kill $p 2>/dev/null
+  inst=$(awk '$2=="Add"{print $NF; exit}' "$f")
+  [[ -n "$inst" ]] || { rm -f "$f"; return 1; }
+  dns-sd -L "$inst" "$1._tcp" local. >"$f" 2>&1 & p=$!; sleep 3; kill $p 2>/dev/null
+  hp=$(grep -o 'reached at [^ ]*' "$f" | head -1 | awk '{print $3}'); rm -f "$f"
+  [[ -n "$hp" ]] || return 1
+  host=${hp%:*}; host=${host%.}
+  ip=$(dscacheutil -q host -a name "$host" | awk '/^ip_address:/{print $2; exit}')
+  [[ -n "$ip" ]] || return 1
+  echo "$ip:${hp##*:}"
+}
+
 # pair-auto <code>: pair with the watch whose Pair new device screen is open,
 # found over mDNS, so only the 6-digit code has to be read off the watch.
 if [[ "${1:-}" == pair-auto ]]; then
@@ -67,9 +102,15 @@ if [[ "${1:-}" == pair-auto ]]; then
   # Optional explicit pair address (2026-11-22): adb's own mDNS browser can
   # list nothing while Bonjour (dns-sd -B _adb-tls-pairing._tcp) sees the watch.
   pa="${3:-}"
-  [[ -n "$pa" ]] || pa=$(mdns_addr _adb-tls-pairing) || { echo "✗ no watch is showing Pair new device on this Wi-Fi"; exit 1; }
+  [[ -n "$pa" ]] || pa=$(mdns_addr _adb-tls-pairing) || pa=$(bonjour_addr _adb-tls-pairing) \
+    || { echo "✗ no watch is showing Pair new device on this Wi-Fi"; exit 1; }
   echo "→ adb pair $pa"
   out=$(adb pair "$pa" "$2" 2>&1) || true; echo "  $out"
+  # The pairing connection is opened by the adb server too: relay on failure.
+  if [[ "$out" != *Successfully* ]] && via_relay "$pa"; then
+    echo "→ adb pair $pa via relay $RELAY_ADDR"
+    out=$(adb pair "$RELAY_ADDR" "$2" 2>&1) || true; echo "  $out"
+  fi
   [[ "$out" == *Successfully* ]] || { echo "✗ pairing failed (code expired?)"; exit 1; }
   exit 0
 fi
@@ -78,13 +119,21 @@ addr="${1:-}"
 # No address and nothing attached: find the watch's Wireless debugging port
 # over mDNS instead of having it typed in.
 if [[ -z "$addr" ]] && ! adb devices | awk 'NR>1 && $2=="device"{f=1} END{exit !f}'; then
-  addr=$(mdns_addr _adb-tls-connect) || { echo "✗ no watch found on this Wi-Fi (Wireless debugging on? same network?)"; exit 1; }
+  addr=$(mdns_addr _adb-tls-connect) || addr=$(bonjour_addr _adb-tls-connect) \
+    || { echo "✗ no watch found on this Wi-Fi (Wireless debugging on? same network?)"; exit 1; }
   echo "→ found $addr over mDNS"
 fi
 if [[ -n "$addr" ]]; then
   echo "→ adb connect $addr"
   out=$(adb connect "$addr" 2>&1) || true; echo "  $out"
-  [[ "$out" == *connected* ]] || { echo "✗ could not connect (Wireless debugging on? current port? this Mac paired?)"; exit 1; }
+  if [[ "$out" != *connected* && "$addr" != 127.0.0.1:* ]] && via_relay "$addr"; then
+    echo "→ adb connect $addr via relay $RELAY_ADDR"
+    out=$(adb connect "$RELAY_ADDR" 2>&1) || true; echo "  $out"
+    [[ "$out" == *connected* ]] && addr="$RELAY_ADDR"
+    sleep 1
+  fi
+  [[ "$out" == *connected* && "$(adb -s "$addr" get-state 2>/dev/null)" == device ]] \
+    || { echo "✗ could not connect (Wireless debugging on? current port? this Mac paired?)"; exit 1; }
 fi
 serial="${addr:-$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')}"
 [[ -n "$serial" ]] || { echo "✗ no device attached — pass the watch's ip:port"; exit 1; }

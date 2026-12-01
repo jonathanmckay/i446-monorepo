@@ -22,6 +22,17 @@ android {
         versionName = "1.0"
     }
 
+    // Sign debug builds with Straylight's debug key, synced to every build Mac
+    // through ~/files/i447/secrets (`wear key`). Phone and watch halves must
+    // share one signature (Data Layer, `adb install -r`), and Ix's own debug
+    // key differs. Absent file = this Mac's own key (install -r will refuse).
+    val sharedDebugKey = File(System.getProperty("user.home"), "files/i447/secrets/android-debug.keystore")
+    if (sharedDebugKey.exists()) {
+        signingConfigs.getByName("debug") { storeFile = sharedDebugKey }
+    } else {
+        logger.warn("neg1n: $sharedDebugKey missing; signing with this Mac's own debug key")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
