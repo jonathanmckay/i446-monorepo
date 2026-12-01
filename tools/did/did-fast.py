@@ -2785,6 +2785,33 @@ def _toggl_api():
     return mod.toggl_api
 
 
+def am_overwrite_refusals(items, now: Optional[datetime] = None, entries=None) -> list[dict]:
+    """One refused result per range item that looks like a PM time typed as AM
+    for an earlier day (toggl_api.am_overwrite_warning, shared with tg-fast).
+    Empty when nothing is suspect or the check itself fails: a broken check
+    must never block a completion."""
+    out: list[dict] = []
+    today = _daytime.today()
+    for it in items:
+        tr, td = it.time_range, it.target_date
+        if not tr or not td or getattr(it, "tag_companion_of", None):
+            continue
+        try:
+            mo, dy = (int(x) for x in td.split("/"))
+            day = date(today.year, mo, dy)
+            if day >= today:
+                continue
+            start_dt = datetime(day.year, day.month, day.day, int(tr[0][:2]), int(tr[0][2:4]), tzinfo=_tz())
+            end_dt = datetime(day.year, day.month, day.day, int(tr[1][:2]), int(tr[1][2:4]), tzinfo=_tz())
+            warn = _toggl_api().am_overwrite_warning(start_dt, end_dt, now=now, entries=entries)
+        except Exception as e:  # noqa: BLE001
+            print(f"am-overwrite check failed: {e}", file=sys.stderr)
+            continue
+        if warn:
+            out.append({"name": it.name, "step": "refused", "reason": warn})
+    return out
+
+
 def _trim_toggl_range(start_dt: datetime, end_dt: datetime) -> list[str]:
     """Ensure no existing Toggl entry keeps covering [start_dt, end_dt)
     before a new entry lands there. Thin delegate to toggl_api.trim_range
@@ -4520,6 +4547,11 @@ def main():
         task_id_override = argv[_i + 1] if _i + 1 < len(argv) else None
         del argv[_i:_i + 2]
     raw = " ".join(argv)
+    # "!!" anywhere: yes, the morning time on a past day is meant (see
+    # am_overwrite_refusals). Stripped before parsing so it never names a task.
+    am_confirmed = bool(re.search(r"(?<!\S)!!(?!\S)", raw))
+    if am_confirmed:
+        raw = re.sub(r"\s*(?<!\S)!!(?!\S)", "", raw).strip()
 
     # 1. Parse
     items = parse_input(raw)
@@ -4530,6 +4562,13 @@ def main():
     if not items:
         _emit({"error": "no items parsed"})
         sys.exit(1)
+    # 1a. Past-day morning range over existing entries with the evening
+    # empty: ask before anything is written (no points, no trim, no close).
+    if not am_confirmed:
+        am_refused = am_overwrite_refusals(items)
+        if am_refused:
+            _emit({"error": am_refused[0]["reason"], "results": am_refused})
+            sys.exit(1)
     points_log_run = is_points_log_run(items)
     if points_log_run:
         points_only = True  # 分 log: note → ledger/completed-today only

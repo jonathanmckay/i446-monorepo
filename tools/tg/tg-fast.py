@@ -35,6 +35,7 @@ def _tz() -> ZoneInfo:
 # Set by main() from a `--date YYYY-MM-DD` arg (janus viewing a past day);
 # only ever a NON-today date. Range creates honor it; live-timer forms error.
 _DATE_OVERRIDE: date | None = None
+_AM_CONFIRMED = False   # input carried "!!": skip the past-day AM overwrite check
 _TASK_ID: str | None = None   # --task <todoist id>: the task a live start is FOR (→ toggl_cli start --task)
 # Entry ids created earlier in THIS invocation. A multi-item command with
 # overlapping ranges ("1427-1447 冥想 #xk26, 1427-1652 hcm #-1", 2026-07-31)
@@ -405,6 +406,13 @@ def cmd_create_range(desc, project, tags, start_t, end_t):
     start_dt, end_dt = _parse(start_t), _parse(end_t)
     if end_dt <= start_dt:
         end_dt += timedelta(days=1)
+    if _DATE_OVERRIDE and not _AM_CONFIRMED:
+        try:
+            warn = _toggl_api().am_overwrite_warning(start_dt, end_dt)
+        except Exception:  # noqa: BLE001 — a failed check never blocks the entry
+            warn = None
+        if warn:
+            return f"err: {warn}"
     try:
         # exclude_ids: never trim an entry created by an EARLIER item of the
         # same invocation — overlapping batch items are deliberate.
@@ -524,6 +532,13 @@ def main():
     if task_m:
         _TASK_ID = task_m.group(1)
         raw = (raw[:task_m.start()] + raw[task_m.end():]).strip()
+
+    # "!!" anywhere: yes, the morning time on a past day is meant
+    # (toggl_api.am_overwrite_warning). Stripped before any parsing.
+    global _AM_CONFIRMED
+    if re.search(r"(?<!\S)!!(?!\S)", raw):
+        _AM_CONFIRMED = True
+        raw = re.sub(r"\s*(?<!\S)!!(?!\S)", "", raw).strip()
 
     # --date YYYY-MM-DD (janus viewing a past day): range creates land on
     # that date. Live-timer forms make no sense in the past and error below.

@@ -575,6 +575,54 @@ def delete_entry(entry_id):
         raise RuntimeError(f"Toggl API DELETE -> {e.code}: {body}")
 
 
+AM_CONFIRM_TOKEN = "!!"
+
+
+def am_overwrite_warning(start_dt, end_dt, now=None, entries=None):
+    """'are you sure?' text when a range typed for an EARLIER day sits in the
+    morning, would overwrite entries there, and the same clock time twelve
+    hours later is empty: the shape of a PM time typed without its 12
+    (2026-12-01: "fall asleep 0900-0945" and "1st hci 0800-0830" logged the
+    next morning for the evening before, each trimming that morning's real
+    entries). None when the range looks deliberate. `entries` is for tests;
+    otherwise the day is fetched the way trim_range fetches it. Callers
+    (tg-fast range create, did-fast range items) refuse on a warning unless
+    the input carries AM_CONFIRM_TOKEN."""
+    tz = start_dt.tzinfo
+    now = now or datetime.now(tz)
+    day = start_dt.date()
+    if day >= now.astimezone(tz).date():
+        return None
+    noon = start_dt.replace(hour=12, minute=0, second=0, microsecond=0)
+    if end_dt > noon or end_dt <= start_dt:
+        return None
+    if entries is None:
+        entries = get_entries(
+            start_date=(day - timedelta(days=1)).isoformat(),
+            end_date=(day + timedelta(days=2)).isoformat(),
+        ) or []
+    pm_start, pm_end = start_dt + timedelta(hours=12), end_dt + timedelta(hours=12)
+    hit, pm_busy = [], False
+    for e in entries:
+        try:
+            e_start = datetime.fromisoformat(e["start"]).astimezone(tz)
+            e_end = datetime.fromisoformat(e["stop"]).astimezone(tz)
+        except (KeyError, ValueError, TypeError):
+            continue  # running or malformed: not evidence either way
+        if (e_end - e_start).total_seconds() < 60:
+            continue  # 0-minute markers (-1g stamps) neither block nor count
+        if e_start < end_dt and e_end > start_dt:
+            hit.append(e.get("description") or "(no name)")
+        if e_start < pm_end and e_end > pm_start:
+            pm_busy = True
+    if not hit or pm_busy:
+        return None
+    names = ", ".join(dict.fromkeys(hit))
+    return (f"are you sure? {start_dt:%H%M}-{end_dt:%H%M} on {day.month}/{day.day} overwrites "
+            f"{names}, and {pm_start:%H%M}-{pm_end:%H%M} is empty. "
+            f"Retype with {pm_start:%H%M}-{pm_end:%H%M}, or add {AM_CONFIRM_TOKEN} to keep the morning time.")
+
+
 def trim_range(start_dt, end_dt, exclude_ids=None):
     """Ensure no existing Toggl entry -- completed or the currently-running
     one -- keeps covering [start_dt, end_dt) once a new or retimed entry
