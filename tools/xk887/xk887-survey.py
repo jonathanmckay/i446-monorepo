@@ -971,6 +971,8 @@ def run_paginated(sunday: _dt.date, saturday: _dt.date, no_mark: bool = False,
         print("xk887 → week %s: saving in the background (%s)%s · log %s" % (
             week_row_label(sunday), ", ".join(queued),
             "; closing " + ", ".join(marked) if marked else "", LOG))
+        if i >= total:
+            show_rates_screen(sunday)
         return 0
     if saver:
         saver.end("cancelled")   # it keeps the pages it has; marks run below
@@ -983,7 +985,47 @@ def run_paginated(sunday: _dt.date, saturday: _dt.date, no_mark: bool = False,
     print("xk887 → week %s done (%s)%s" % (
         week_row_label(sunday), ", ".join(queued),
         "; closed " + ", ".join(marked) if marked else ""))
+    if i >= total:
+        show_rates_screen(sunday)
     return 0 if all_ok else 1
+
+
+def attendance_rates(sunday: _dt.date) -> str:
+    """Theo's and Ren's late rate for the review week, its month and the
+    school year (tools/xk87/veracross_attendance.py). JM 2026-12-01: shown
+    after the survey. Never raises: a rate is a nicety, not part of the save."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "xk87"))
+        import veracross_attendance as va
+        return va.rates_text(sunday)
+    except Exception as e:
+        return "late rate unavailable: %s" % e
+
+
+def show_rates_screen(sunday: _dt.date) -> None:
+    """Hold the late rates on screen until a key is pressed, so they outlive
+    the form (its tab closes the moment the process exits)."""
+    text = attendance_rates(sunday)
+    print("xk887 → school late rate\n" + text, flush=True)
+    if not sys.stdin.isatty():
+        return
+    try:
+        from prompt_toolkit import Application
+        from prompt_toolkit.key_binding import KeyBindings
+        from prompt_toolkit.layout import HSplit, Layout, Window
+        from prompt_toolkit.layout.controls import FormattedTextControl
+        from prompt_toolkit.widgets import Frame
+        kb = KeyBindings()
+
+        @kb.add("<any>")
+        def _(e):
+            e.app.exit()
+        body = Window(FormattedTextControl(text.replace(" · ", "\n    ") + "\n\nany key to close"),
+                      wrap_lines=True)
+        Application(layout=Layout(HSplit([Frame(body, title="School late rate (tardy days / days attended)")])),
+                    key_bindings=kb, full_screen=True).run()
+    except Exception:
+        pass
 
 
 def main() -> int:

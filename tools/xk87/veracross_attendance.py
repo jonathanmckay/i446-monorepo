@@ -20,6 +20,7 @@ import argparse
 import re
 import statistics
 import sys
+import urllib.request
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -28,6 +29,16 @@ LOG = CURR / "cais-attendance.md"
 DOC = CURR / "independence-agency-enterprise.md"
 START, END = "<!-- attendance:start -->", "<!-- attendance:end -->"
 SCHOOL_YEAR_START = date(2026, 8, 24)
+# CAIS's public Google calendar: every "No School" event (holidays, breaks,
+# in-service, conference days) comes off the weekday count. Cached so a
+# network blip still gives a rate (2026-12-01, JM: "late rate for the year,
+# week and month after the survey").
+CAIS_ICS = ("https://calendar.google.com/calendar/ical/"
+            "cais.org_9a73uipke087r1vmo86s73ekkk%40group.calendar.google.com/public/basic.ics")
+ICS_CACHE = Path.home() / ".cache" / "cais-calendar.ics"
+# Grade band per child: a "K-8th" no-school day (conferences) still has
+# preschool, so it only comes off the K-8 child's count.
+BAND = {"Theo": "K-8", "Ren": "Preschool"}
 
 LOG_HEADER = """---
 title: "CAIS Attendance Log"
@@ -132,6 +143,13 @@ def summary(rows: list[dict]) -> str:
     children = sorted({r["child"] for r in rows}, key=lambda c: {"Theo": 0, "Ren": 1}.get(c, 9))
     out = ["#### School arrival (CAIS Veracross, weekly)", "",
            "Unlisted school days = on time. Source: [[cais-attendance]] (updated weekly by `/attendance`, run from `/xk887`).", ""]
+    today = date.today()
+    last_sun = today - timedelta(days=(today.weekday() + 1) % 7 + 7)
+    try:
+        out += ["**Late rate** (tardy days / days attended; school days from the CAIS calendar):", "",
+                *[f"- {line}" for line in rates_text(last_sun, rows).splitlines()], ""]
+    except Exception as e:  # a rate is a nicety; never block the table
+        out += [f"_late rate unavailable: {e}_", ""]
     for child in children:
         cr = [r for r in rows if r["child"] == child]
         weeks: dict[date, list[dict]] = {}
@@ -156,6 +174,102 @@ def summary(rows: list[dict]) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+def _ics_text() -> str | None:
+    try:
+        with urllib.request.urlopen(CAIS_ICS, timeout=10) as r:
+            t = r.read().decode("utf-8", "replace")
+        if "BEGIN:VEVENT" in t:
+            ICS_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            ICS_CACHE.write_text(t)
+            return t
+    except Exception:
+        pass
+    return ICS_CACHE.read_text() if ICS_CACHE.exists() else None
+
+
+def no_school_days(child: str, ics: str | None) -> set[date] | None:
+    """Dates with no school for `child`, from the CAIS calendar's all-day
+    "No School" events (DTEND exclusive). None when the calendar is unreadable."""
+    if ics is None:
+        return None
+    t = ics.replace("\r\n ", "").replace("\n ", "")
+    out: set[date] = set()
+    for ev in t.split("BEGIN:VEVENT")[1:]:
+        m = re.search(r"^SUMMARY:(.*)$", ev, re.M)
+        summ = m.group(1).strip() if m else ""
+        if "no school" not in summ.lower():
+            continue
+        if BAND.get(child) == "Preschool" and "K-8" in summ and "Preschool" not in summ:
+            continue
+        ds = re.search(r"^DTSTART[^:]*:(\d{8})", ev, re.M)
+        if not ds:
+            continue
+        de = re.search(r"^DTEND[^:]*:(\d{8})", ev, re.M)
+        d0 = datetime.strptime(ds.group(1), "%Y%m%d").date()
+        d1 = datetime.strptime(de.group(1), "%Y%m%d").date() if de else d0 + timedelta(days=1)
+        while d0 < d1:
+            out.add(d0)
+            d0 += timedelta(days=1)
+    return out
+
+
+def school_days(start: date, end: date, off: set[date]) -> list[date]:
+    start = max(start, SCHOOL_YEAR_START)
+    days, d = [], start
+    while d <= end:
+        if d.weekday() < 5 and d not in off:
+            days.append(d)
+        d += timedelta(days=1)
+    return days
+
+
+def rates(sunday: date, rows: list[dict] | None = None, ics: str | None = None) -> list[dict]:
+    """Late rate per child for the review week (Sun-Sat from `sunday`), that
+    week's calendar month up to its Saturday, and the school year to date.
+    Rate = tardy days / days attended (school days minus absences)."""
+    rows = read_log() if rows is None else rows
+    ics = _ics_text() if ics is None else ics
+    sat = sunday + timedelta(days=6)
+    periods = [("week", sunday, sat), ("month", sat.replace(day=1), sat),
+               ("year", SCHOOL_YEAR_START, sat)]
+    out = []
+    for child in sorted({r["child"] for r in rows} | set(BAND), key=lambda c: {"Theo": 0, "Ren": 1}.get(c, 9)):
+        off = no_school_days(child, ics)
+        cr = [r for r in rows if r["child"] == child]
+        for name, a, b in periods:
+            days = set(school_days(a, b, off or set()))
+            absent = {r["date"] for r in cr if r["type"] == "Absence" and r["date"] in days}
+            tardy = {r["date"] for r in cr if r["type"] == "Tardy" and r["date"] in days} - absent
+            att = len(days) - len(absent)
+            mins = [m for m in (_minutes(r["time"]) for r in cr
+                                if r["type"] == "Tardy" and r["date"] in tardy) if m]
+            out.append({"child": child, "period": name, "start": max(a, SCHOOL_YEAR_START), "end": b,
+                        "attended": att, "tardy": len(tardy),
+                        "rate": (len(tardy) / att) if att else None,
+                        "avg": _fmt(statistics.mean(mins)) if mins else None,
+                        "calendar": off is not None})
+    return out
+
+
+def rates_text(sunday: date, rows: list[dict] | None = None, ics: str | None = None) -> str:
+    rs = rates(sunday, rows, ics)
+    lines = []
+    for child in dict.fromkeys(r["child"] for r in rs):
+        parts = []
+        for r in (x for x in rs if x["child"] == child):
+            label = {"week": "week of %s" % r["start"].strftime("%b %-d"),
+                     "month": r["end"].strftime("%b"), "year": "school year"}[r["period"]]
+            if not r["attended"]:
+                parts.append(f"{label}: no school")
+                continue
+            parts.append(f"{label}: {r['rate']:.0%} late ({r['tardy']}/{r['attended']} days"
+                         + (f", avg {r['avg']}" if r["avg"] else "") + ")")
+        lines.append(f"{child}: " + " · ".join(parts))
+    if rs and not rs[0]["calendar"]:
+        lines.append("(CAIS calendar unreadable: holidays not excluded, rates run low)")
+    return "\n".join(lines)
+
+
 def render() -> None:
     rows = read_log()
     block = f"{START}\n{summary(rows)}{END}"
@@ -178,7 +292,13 @@ def main() -> int:
     i.add_argument("--child", required=True)
     i.add_argument("--text-file", required=True)
     sub.add_parser("render")
+    rp = sub.add_parser("rates", help="late rate for a review week, its month, and the school year")
+    rp.add_argument("--week", help="any date in the review week (default: last completed Sun-Sat week)")
     a = ap.parse_args()
+    if a.cmd == "rates":
+        d = date.fromisoformat(a.week) if a.week else date.today() - timedelta(days=7)
+        print(rates_text(d - timedelta(days=(d.weekday() + 1) % 7)))
+        return 0
     if a.cmd == "ingest":
         new, total = ingest(a.child, Path(a.text_file).read_text())
         print(f"{a.child}: +{new} new records ({total} in log)")
