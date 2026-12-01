@@ -1,4 +1,8 @@
 #!/bin/zsh
+# Since 2026-11-30 Ix deploys on its own: ./install-wear.sh there builds with the
+# synced Straylight key, finds the watch through Bonjour and reaches it through
+# adb-relay.py. This drop box remains for when the watch is on Straylight's LAN.
+#
 # Watch deploy without a terminal on Straylight. Run by the com.jm.ios-deploy-sync
 # drop box (mobile/inkwell-ios/deploy.sh hands over any trigger whose first
 # word is `wear`), because the watch APK must be signed with Straylight's
