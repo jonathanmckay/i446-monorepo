@@ -3234,7 +3234,7 @@ function renderEmailChart(data) {
   &nbsp;·&nbsp;
   <a href="http://ix:5556" style="color:var(--h2); text-decoration:none; border-bottom:1px dotted var(--h2);">→ AI Dashboard (m5x2)</a>
   &nbsp;·&nbsp;
-  <a href="/f695" style="color:var(--h2); text-decoration:none; border-bottom:1px dotted var(--h2);">→ f695 weekly reports</a>
+  <a href="/f695" style="color:var(--h2); text-decoration:none; border-bottom:1px dotted var(--h2);">→ JM Weekly reports</a>
   &nbsp;·&nbsp;
   <a href="/jmreads" style="color:var(--h2); text-decoration:none; border-bottom:1px dotted var(--h2);">→ jmreads</a>
   &nbsp;·&nbsp;

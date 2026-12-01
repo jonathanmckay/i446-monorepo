@@ -1,5 +1,22 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-01T08:00:06.469726-08:00"
+  "tasks": {
+    "draft asha counter bullets {40} @i9": {
+      "todoist_id": "6j6PVrPffQrhX674",
+      "minutes": null
+    },
+    "draft alex schultz annual reach out": {
+      "todoist_id": "6j6PWFQCRff2M9q2",
+      "minutes": 20
+    },
+    "gain 20 points hcbp": {
+      "todoist_id": "6j6PWFM6Jpx89Hmw",
+      "minutes": 20
+    },
+    "look at scaling people": {
+      "todoist_id": "6j6PWFPqfGXv32gR",
+      "minutes": 30
+    }
+  },
+  "last_sync": "2026-12-01T10:00:06.363948-08:00"
 }

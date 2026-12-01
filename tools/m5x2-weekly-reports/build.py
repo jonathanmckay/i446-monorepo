@@ -44,8 +44,8 @@ FOLDER_URL = f"https://drive.google.com/drive/folders/{FOLDER_ID}"
 DRIVE_ID = "0ALnip0aznECYUk9PVA"                   # m5x2 Main
 DEFAULT_WEEKS = 5
 
-# i9 (Xbox) side has no API access (Outlook) — sourced instead by parsing the
-# vault doc that /f695 keeps current via manual paste-in. Read-only here;
+# i9 (Xbox) side is sourced by parsing the vault doc that /f695 keeps current
+# from Outlook updates or manual paste-in. Read-only here;
 # this script never writes to it.
 F695_DOC = Path.home() / "vault" / "h335" / "f693" / "1-f695-weekly-updates.md"
 F695_OBSIDIAN_URI = "obsidian://open?path=" + urllib.parse.quote(str(F695_DOC))
@@ -329,7 +329,7 @@ def render_i9_section(grid: dict, weeks: list[dt.date]) -> str:
         rows.append(f"<tr><td class='wk'>{label}</td>{''.join(cells)}</tr>")
     return f"""
 <h1 style="margin-top:32px">i9 (Xbox) Weekly Reports</h1>
-<div class="sub">Outlook has no API access — filed manually via <code>/f695</code> into
+<div class="sub">Outlook updates filed via <code>/f695</code> into
 <a class="folder" href="{html.escape(F695_OBSIDIAN_URI)}">1-f695-weekly-updates.md</a></div>
 <table><tr><th style="text-align:left">Week of</th>{head}</tr>
 {''.join(rows)}
@@ -368,7 +368,7 @@ def render(grid: dict, weeks: list[dt.date], n_mail: int, n_docs: int, i9_html: 
         label = f"{wk.month}/{wk.day}" + (" (this wk)" if wk == cur_wk else "")
         rows.append(f"<tr><td class='wk'>{label}</td>{''.join(cells)}</tr>")
     return f"""<!doctype html><html><head><meta charset="utf-8">
-<title>m5x2 Weekly Reports</title>
+<title>JM Weekly reports</title>
 <style>
 body{{margin:0;background:#0d0f12;color:#e7ecf0;font:14px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;padding:24px;max-width:1000px;margin:auto}}
 h1{{font-size:22px;margin:0 0 2px}}
@@ -387,7 +387,8 @@ select.grade.saved{{border-color:#2faa4d}} select.grade.err{{border-color:#e23b3
 .note{{color:#8b96a3;font-size:12px;margin-top:12px}}
 a.folder{{color:#2979ff}}
 </style></head><body>
-<h1>m5x2 Weekly Reports</h1>
+<h1>JM Weekly reports</h1>
+<h2>m5x2</h2>
 <div class="sub">As of {today.isoformat()} · {n_mail} update emails + {n_docs} docs in
 <a class="folder" href="{FOLDER_URL}">Weekly Reports</a> scanned</div>
 <table><tr><th style="text-align:left">Week of</th>{head}</tr>
