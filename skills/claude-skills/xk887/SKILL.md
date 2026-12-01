@@ -25,6 +25,15 @@ answering the Theo/Ren pages. If Chrome or Veracross isn't available, /attendanc
 prints one `attendance: skipped (...)` line; pass it through and open the form.
 No setup instructions for JM; attendance is best-effort.
 
+## Late rate after the survey (2026-12-01)
+
+When every page is submitted, the form holds one last screen (any key closes
+it) with Theo's and Ren's late rate for the review week, that week's month
+and the school year: tardy days / days attended, school days = weekdays minus
+the CAIS public calendar's "No School" days (`veracross_attendance.py rates
+[--week YYYY-MM-DD]`; calendar cached in `~/.cache/cais-calendar.ics`). The
+same lines head the attendance block in independence-agency-enterprise.
+
 ## Field → sheet/column map
 
 Rows are keyed by col A's **M.W label** (Sunday-anchored: `M` = the
