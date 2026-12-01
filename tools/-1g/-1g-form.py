@@ -341,6 +341,80 @@ def save_daily(lines: list[str], *, dry_run: bool = False, out=sys.stdout) -> in
     return 1 if failed else 0
 
 
+# ── active goals panel (2026-12-01, JM: "the -1g survey screen shows 0g goals
+# and 1g goals that are active; 0g survey screen shows 1g goals") ───────────
+ONE_G_CACHE = Path.home() / ".cache" / "1g-active-goals.json"
+_GOAL_TAIL_RE = re.compile(r"(\s*(\(\d+\)|\[\d+\]))+\s*$")
+
+
+def open_zerog_goals(text: str) -> list[str]:
+    """Unchecked goals under `## 0₲`, above its `###` subsections (indented or
+    flush-left; today's goals are written indented)."""
+    lines = text.split("\n")
+    try:
+        start = next(i for i, l in enumerate(lines) if l.startswith(nb.DAILY_SECTION))
+    except StopIteration:
+        return []
+    out = []
+    for l in lines[start + 1:]:
+        if l.startswith("#"):
+            break
+        m = re.match(r"^\s*- \[ \]\s*(.+)$", l)
+        if m:
+            out.append(m.group(1).strip())
+    return out
+
+
+def _clean_1g(content: str) -> str:
+    c = re.sub(r"^\W*1g:\s*", "", content).strip()
+    # keep the {N} bonus, drop (N) minutes and [N] values wherever they trail
+    tail = re.findall(r"\{\d+\}", c)
+    c = re.sub(r"\s*(\(\d+\)|\[\d+\]|\{\d+\})", "", c).strip()
+    return c + (" " + tail[-1] if tail else "")
+
+
+def open_onegee_goals(timeout: float = 4.0) -> list[str]:
+    """Open "😈 1g: <goal>" Todoist cards, any due date, soonest first. Falls
+    back to the last good fetch (cache) when Todoist is slow or unreachable."""
+    import urllib.request
+    from urllib.parse import quote
+    try:
+        tok = TODOIST_TOKEN_FILE.read_text().strip()
+        url = ("https://api.todoist.com/api/v1/tasks/filter?query=%s&limit=200"
+               % quote("search: 😈 1g:"))
+        req = urllib.request.Request(url, headers={"Authorization": "Bearer " + tok})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            res = json.loads(r.read()).get("results", [])
+        res = [t for t in res if t.get("content", "").startswith("😈 1g:")]
+        res.sort(key=lambda t: ((t.get("due") or {}).get("date") or "9999"))
+        goals = [_clean_1g(t["content"]) for t in res]
+        try:
+            ONE_G_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            ONE_G_CACHE.write_text(json.dumps(goals, ensure_ascii=False))
+        except OSError:
+            pass
+        return goals
+    except Exception:  # noqa: BLE001 - the panel is context, never a blocker
+        try:
+            return json.loads(ONE_G_CACHE.read_text())
+        except Exception:  # noqa: BLE001
+            return []
+
+
+def goals_panel_lines(daily: bool, zerog: list[str] | None, onegee: list[str] | None) -> list[str]:
+    """Context shown above the form, one goal per line: -1g sees 0₲ + 1₲,
+    the 0g form sees 1₲."""
+    out = []
+    if not daily:
+        out += [" 0₲"] + ([f"   · {g}" for g in zerog] if zerog else ["   none open"])
+    out.append(" 1₲")
+    if onegee is None:
+        out.append("   …")
+    else:
+        out += [f"   · {g}" for g in onegee] if onegee else ["   none open"]
+    return out
+
+
 def run_form(block: str, daily: bool = False) -> list[str] | None:
     from prompt_toolkit import Application
     from prompt_toolkit.key_binding import KeyBindings
@@ -381,7 +455,20 @@ def run_form(block: str, daily: bool = False) -> list[str] | None:
     status = Window(FormattedTextControl(
         " Enter/Tab next · Enter on last, Esc or ^S save · ^Q cancel"), height=1, style="class:status")
     title = "0g · daily goals" if daily else f"-1g · {block} goals"
-    root = HSplit([Frame(HSplit([hint, *rows]), title=title), status])
+    # Active-goals panel: 0₲ from build-order.md (instant), 1₲ from Todoist in
+    # a background thread so the form opens without waiting on the network.
+    try:
+        zerog = open_zerog_goals(nb.BUILD_ORDER.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        zerog = []
+    panel = {"1g": None}
+
+    def _panel_text():
+        return "\n".join(goals_panel_lines(daily, zerog, panel["1g"]))
+    goals_win = Window(FormattedTextControl(_panel_text), wrap_lines=True,
+                       dont_extend_height=True, style="class:goals")
+    root = HSplit([Frame(goals_win, title="active goals"),
+                   Frame(HSplit([hint, *rows]), title=title), status])
     last = len(areas) - 1
 
     def _idx(app):
@@ -420,10 +507,20 @@ def run_form(block: str, daily: bool = False) -> list[str] | None:
         areas[0].buffer.suggestion = None
 
     style = Style([("label", "fg:#7c7c7c"), ("input", "bg:#1b1b1b fg:#cfcfcf"),
-                   ("status", "bg:#111111 fg:#00e676"), ("auto-suggestion", "fg:#5a5a5a italic"), ("frame.border", "fg:#333333")])
+                   ("status", "bg:#111111 fg:#00e676"), ("auto-suggestion", "fg:#5a5a5a italic"), ("frame.border", "fg:#333333"),
+                   ("goals", "fg:#8a8a8a")])
     app = Application(layout=Layout(root, focused_element=areas[0]), key_bindings=kb,
                       full_screen=True, style=style, mouse_support=True)
     app.timeoutlen = 0.05   # lone Esc fires after 50ms instead of the 1s chord wait
+
+    def _load_1g():
+        panel["1g"] = open_onegee_goals()
+        try:
+            app.invalidate()
+        except Exception:  # noqa: BLE001
+            pass
+    import threading
+    threading.Thread(target=_load_1g, daemon=True).start()
     # Suggestion eval (2026-11-16): one record per render of the block form,
     # the same log the -2n goal card writes (nb.log_1g_suggestions, read by
     # /1-1n's suggest_eval.py). The pool here is the single 0₲ ghost: accepted
