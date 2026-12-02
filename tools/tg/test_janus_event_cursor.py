@@ -369,8 +369,30 @@ def test_tab_and_shift_tab_are_bound_and_gated_on_empty_input():
         mod.input_buffer.text = ""
         assert bool(b.filter()), f"{key!r} must fire on an empty command line"
         mod.input_buffer.text = "some typed thing"
-        assert not bool(b.filter()), f"{key!r} must not intercept mid-input text"
+        if key in ("tab", "s-tab"):
+            assert not bool(b.filter()), f"{key!r} must not intercept mid-input text"
+        else:
+            # JM 2026-12-01: arrows navigate rows even with text in the box.
+            assert bool(b.filter()), f"{key!r} must navigate with typed text"
     mod.input_buffer.text = ""
+
+
+def test_arrows_keep_hand_typed_text():
+    """↑/↓ with a hand-typed command move the cursor and leave the text alone
+    (only an ARMED edit's prefill is cancelled by navigation)."""
+    mod = _load_tui()
+    today = _midnight()
+    mod.STATE.visible_events = [
+        _gcal_event("a", today.replace(hour=1), today.replace(hour=2)),
+        _gcal_event("b", today.replace(hour=3), today.replace(hour=4)),
+    ]
+    mod.STATE.event_sel = None
+    mod.input_buffer.text = "write 1200-"
+    _binding(mod, "up").handler(_FakeEvent())
+    assert mod.STATE.event_sel is not None, "↑ must select a row"
+    assert mod.input_buffer.text == "write 1200-", "typed text must survive navigation"
+    mod.input_buffer.text = ""
+    mod.STATE.event_sel = None
 
 
 def test_down_up_arrows_cycle_the_same_as_tab_shift_tab():

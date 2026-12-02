@@ -73,7 +73,9 @@ def test_arrows_move_while_an_edit_is_armed_and_cancel_it():
     _run(body)
 
 
-def test_typed_command_still_gates_arrows():
+def test_typed_command_arrows_navigate_and_keep_text():
+    """JM 2026-12-01: ↑/↓ navigate rows even with typed text in the box
+    (was gated off; the buffer has no history, so they were dead keys)."""
     from prompt_toolkit.keys import Keys
 
     async def body():
@@ -83,7 +85,7 @@ def test_typed_command_still_gates_arrows():
         J.STATE.split_target = None
         J.input_buffer.text = "coffee @hcb"
         _press(Keys.Down)
-        assert J.STATE.event_sel is None
+        assert J.STATE.event_sel is not None
         assert J.input_buffer.text == "coffee @hcb", "typed text is never thrown away"
     _run(body)
 

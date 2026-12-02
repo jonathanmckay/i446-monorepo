@@ -8718,8 +8718,10 @@ def _day_forward(event):
 # An armed edit/split pre-fills the command line, which used to gate ↑/↓
 # off entirely: select an entry, ⏎ (edit armed), then no arrow worked until
 # Esc -- "janus won't let me use arrows to navigate entries" (2026-10-20).
-# Arrows now cancel the armed edit and move; a hand-typed command keeps the
-# gate (↑/↓ are the command line's own history keys then).
+# Arrows now cancel the armed edit and move. A hand-typed command no longer
+# gates them either (JM 2026-12-01: "still use the up arrow to navigate if
+# there are inputs in the box"): the single-line buffer keeps no history, so
+# ↑/↓ were dead keys there. The typed text stays put; Enter still runs it.
 _edit_armed = Condition(lambda: STATE.edit_target is not None or STATE.split_target is not None or STATE.points_edit_target is not None)
 
 
@@ -8787,7 +8789,7 @@ for _i, _d in enumerate("1234567890"):
 
 
 @kb.add("tab", filter=_input_empty & ~_neon_tab)
-@kb.add("down", filter=(_input_empty | _edit_armed) & ~_neon_tab)  # arrow-key alias (user request 2026-07-17)
+@kb.add("down", filter=~_neon_tab)  # arrow-key alias (2026-07-17); ungated on typed text 2026-12-01
 def _(event):
     """Move the selection cursor forward (stopping at the last row) through everything currently on
     screen and selectable — calendar events, real tracked entries, and
@@ -8822,7 +8824,7 @@ def _(event):
 
 
 @kb.add("s-tab", filter=_input_empty & ~_neon_tab)
-@kb.add("up", filter=(_input_empty | _edit_armed) & ~_neon_tab)  # arrow-key alias (user request 2026-07-17)
+@kb.add("up", filter=~_neon_tab)  # arrow-key alias (2026-07-17); ungated on typed text 2026-12-01
 def _(event):
     """Move the selection cursor backward, stopping at the first row. See the "tab" binding above —
     same nearest-to-now start for a fresh selection."""
