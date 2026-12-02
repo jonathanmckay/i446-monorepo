@@ -759,7 +759,13 @@ HCBI_HCBP = "Y"
 # the right of the DoW"): ∑c (AA, the food / dozen composite) + hcbp (Y), what
 # 0分 W credits (=hcbi!AA<r>+hcbi!Y<r>; a literal credit typed onto W is not
 # in the snapshot and is not counted). Off when the sheet has no AA.
+# Shown against the day's target (JM 2026-12-01: "we count 86 as the daily
+# target ... each day - 86. Then if it's above zero it should be filled in
+# with the fill color for hcb"); 86 is the sheet ledger's food target
+# (tools/1hcb FOOD_TARGET).
 HCBI_NET = ("AA", HCBI_HCBP)
+HCBI_NET_TARGET = 86
+HCBI_NET_FILL = "bg:#f81d78 #ffffff bold"     # janus PROJECT_COLORS["hcb"]
 HCBI_TOTAL = (388, "X")         # the sheet's combined hcbc+hcbp cell (janus.HCBI_HCB_TOTAL_CELL)
 # Column C's weekday of the first day of an hcb week, /1hcb's Th-W frame. A
 # Thursday is summed with the week it closes, Thursday through Thursday, eight
@@ -922,15 +928,17 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     widths += [1 + max(neon_grid.cwidth(t) for t in texts[k] + [sums[k][0], goals[k][0]])
                for k in range(nd, len(plan))]
     # the day's net 分 (HCBI_NET), its own column between the weekday and beans
-    net, net_sum, nw = None, "", 0
+    net, net_sum, nw = None, None, 0
     if all(c in sh["cols"] for c in HCBI_NET):
         def day_net(r):
             vals = [_num(rows[r][ci(c)][0]) for c in HCBI_NET]
-            return None if r > today or all(v is None for v in vals) else sum(v or 0 for v in vals)
-        nets = [day_net(r) for r in days]
-        net = ["" if v is None else "%d" % round(v) for v in nets]
-        net_sum = "%d" % round(sum(day_net(r) or 0 for r in week))
-        nw = 1 + max(neon_grid.cwidth(t) for t in net + [net_sum])
+            return (None if r > today or all(v is None for v in vals)
+                    else sum(v or 0 for v in vals) - HCBI_NET_TARGET)
+        def cell(v):
+            return ("", "") if v is None else ("%+d" % round(v), HCBI_NET_FILL if round(v) > 0 else "bold")
+        net = [cell(day_net(r)) for r in days]
+        net_sum = cell(sum(day_net(r) or 0 for r in week))
+        nw = 1 + max(neon_grid.cwidth(t) for t, _ in net + [net_sum])
     fit, used = 0, gutter + nw                              # a pane too narrow drops the last columns
     while fit < len(plan) and used + widths[fit] <= cols:
         used += widths[fit]
@@ -944,8 +952,8 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     for i, r in enumerate(days):
         out.append(cells_line(date(i, r), [(texts[k][i], _cell_style(sh, rows[r][ci(plan[k][0])]) if r <= today else "")
                                            for k in range(len(plan))],
-                              (net[i], "bold") if net else ("", "")))
-    out.append(cells_line((_DIM, "∑".ljust(gutter)), sums, (net_sum, "bold")))
+                              net[i] if net else ("", "")))
+    out.append(cells_line((_DIM, "∑".ljust(gutter)), sums, net_sum or ("", "")))
     out.append(cells_line((_DIM, "target".ljust(gutter)), goals))
     if year:
         out.append(cells_line((_DIM, year.ljust(gutter)), annual))

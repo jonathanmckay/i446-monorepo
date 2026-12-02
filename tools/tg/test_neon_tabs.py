@@ -866,7 +866,8 @@ def test_0fen_fits_one_line_with_staggered_titles(tmp_path):
 def test_hcbi_week_shows_the_days_net_between_weekday_and_beans():
     """JM 2026-12-01: "the net number of points that I got for the day ... to
     the left of daily beans, to the right of the DoW", in the 7-day summary.
-    Net = AA (∑c) + Y (hcbp), what 0分 W credits; the ∑ row sums the hcb week;
+    Net = AA (∑c) + Y (hcbp), what 0分 W credits, less the 86 daily target,
+    signed, in the hcb fill when above zero; the ∑ row sums the hcb week;
     target and days to come stay blank."""
     sh = _hcbi()
     sh["cols"].append("AA")
@@ -877,10 +878,13 @@ def test_hcbi_week_shows_the_days_net_between_weekday_and_beans():
     sh["rows"][4][aa] = ["71.7", 0]                         # Th: 71.7 + 45 hcbp
     sh["rows"][5][aa] = ["-20", 0]                          # F: -20 + 0
     sh["rows"][7][aa] = ["99", 0]                           # after today: not shown, not summed
-    lines = "".join(f[1] for ln in nt.hcbi_panel(sh, 80) for f in ln).split("\n")
-    assert lines[2].startswith("11/22 Th  117   3")          # 116.7 → 117, then beans
-    assert lines[3].startswith("11/23 F   -20   7")
-    assert lines[4].startswith("11/24 S    64")             # only hcbp that day
-    assert lines[5].startswith("∑         161")             # 117 + (-20) + 64, rounded once
+    frags = [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
+    lines = "".join(f[1] for f in frags).split("\n")
+    assert lines[2].startswith("11/22 Th   +31   3")         # 116.7 - 86 → +31, then beans
+    assert lines[3].startswith("11/23 F   -106   7")
+    assert lines[4].startswith("11/24 S    -22")            # only hcbp that day: 64 - 86
+    assert lines[5].startswith("∑          -97")            # 30.7 - 106 - 22, rounded once
+    assert (nt.HCBI_NET_FILL, "  +31") in frags              # above target: the hcb fill
+    assert ("bold", " -106") in frags and ("bold", "  -97") in frags
     assert lines[6].startswith("target        ")
     assert nt.hcbi_panel(_hcbi(), 80)[2][1][1].startswith("   3") # no AA on the sheet: no column
