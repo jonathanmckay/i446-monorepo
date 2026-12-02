@@ -754,6 +754,12 @@ HCBI_EXTRA = (("P", 100, ">="), ("U", 1800, "<="), ("W", None, None), ("Y", 45, 
 HCBI_MET = "bg:#5fd75f #000000"     # on pace / reached, in a column the sheet left unfilled all week
 HCBI_BLOCKS = "卯辰巳午未申戌"     # header glyphs of the meal triads: name, kcal, protein g
 HCBI_HCBP = "Y"
+# The day's net hcb 分, between the weekday and beans (JM 2026-12-01: "the net
+# number of points that I got for the day ... to the left of daily beans, to
+# the right of the DoW"): ∑c (AA, the food / dozen composite) + hcbp (Y), what
+# 0分 W credits (=hcbi!AA<r>+hcbi!Y<r>; a literal credit typed onto W is not
+# in the snapshot and is not counted). Off when the sheet has no AA.
+HCBI_NET = ("AA", HCBI_HCBP)
 HCBI_TOTAL = (388, "X")         # the sheet's combined hcbc+hcbp cell (janus.HCBI_HCB_TOTAL_CELL)
 # Column C's weekday of the first day of an hcb week, /1hcb's Th-W frame. A
 # Thursday is summed with the week it closes, Thursday through Thursday, eight
@@ -915,19 +921,31 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     widths = [max(w, 1 + neon_grid.cwidth(annual[k][0]) if annual else 0) for k in range(nd)]
     widths += [1 + max(neon_grid.cwidth(t) for t in texts[k] + [sums[k][0], goals[k][0]])
                for k in range(nd, len(plan))]
-    fit, used = 0, gutter                                   # a pane too narrow drops the last columns
+    # the day's net 分 (HCBI_NET), its own column between the weekday and beans
+    net, net_sum, nw = None, "", 0
+    if all(c in sh["cols"] for c in HCBI_NET):
+        def day_net(r):
+            vals = [_num(rows[r][ci(c)][0]) for c in HCBI_NET]
+            return None if r > today or all(v is None for v in vals) else sum(v or 0 for v in vals)
+        nets = [day_net(r) for r in days]
+        net = ["" if v is None else "%d" % round(v) for v in nets]
+        net_sum = "%d" % round(sum(day_net(r) or 0 for r in week))
+        nw = 1 + max(neon_grid.cwidth(t) for t in net + [net_sum])
+    fit, used = 0, gutter + nw                              # a pane too narrow drops the last columns
     while fit < len(plan) and used + widths[fit] <= cols:
         used += widths[fit]
         fit += 1
 
-    def cells_line(lead, items):
-        return [lead] + [(st, _rpad(t, widths[k])) for k, (t, st) in enumerate(items[:fit])] + [("", "\n")]
+    def cells_line(lead, items, n=("", "")):
+        mid = [(n[1], _rpad(n[0], nw))] if nw else []
+        return [lead] + mid + [(st, _rpad(t, widths[k])) for k, (t, st) in enumerate(items[:fit])] + [("", "\n")]
 
     out.append([("", "\n")])
     for i, r in enumerate(days):
         out.append(cells_line(date(i, r), [(texts[k][i], _cell_style(sh, rows[r][ci(plan[k][0])]) if r <= today else "")
-                                           for k in range(len(plan))]))
-    out.append(cells_line((_DIM, "∑".ljust(gutter)), sums))
+                                           for k in range(len(plan))],
+                              (net[i], "bold") if net else ("", "")))
+    out.append(cells_line((_DIM, "∑".ljust(gutter)), sums, (net_sum, "bold")))
     out.append(cells_line((_DIM, "target".ljust(gutter)), goals))
     if year:
         out.append(cells_line((_DIM, year.ljust(gutter)), annual))
