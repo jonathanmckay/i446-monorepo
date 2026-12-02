@@ -442,6 +442,17 @@ LABEL_TO_0FEN = {
     "家": "X",
 }
 
+def _habit_domain(name: str) -> Optional[str]:
+    """Domain code of the habit `name` names (config/tasks.json via
+    lib/registry), or None. Never raises."""
+    try:
+        import registry  # noqa: PLC0415  lib/ is on sys.path above
+        h = registry.get_habit(name.strip())
+        return h.domain if h and h.domain else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
 HCBI_ROUTE_PREFIX = "hcbi:"
 ZERO_N_ROUTE_PREFIX = "0n:"
 
@@ -1827,6 +1838,11 @@ def route_items(items: list[ParsedItem], headers: dict, tq: dict,
         # Domain = @code, else the note itself when it IS a domain code.
         if item.points_log:
             code = item.project_override or (name_lower if name_lower in LABEL_TO_0FEN else None)
+            if not code:
+                # A habit name as the note ("+4 o314", JM 2026-12-02) takes
+                # the habit's registry domain (o314 → hcm) instead of
+                # bouncing to needs_agent.
+                code = _habit_domain(item.name)
             if code and code in LABEL_TO_0FEN:
                 r = RouteResult(item=item, step="variable",
                                 fen_col=LABEL_TO_0FEN[code],

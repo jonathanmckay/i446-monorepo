@@ -99,3 +99,11 @@ def test_plain_habit_completion_is_untouched_by_the_0g_column_alias():
     headers = {"0n": {"0g": 20}, "1n": {}}
     (r,) = df.route_items(df.parse_input("0g"), headers, {}, skip_todoist=True)
     assert r.step == "0n"
+
+
+def test_points_log_with_habit_name_note_takes_the_habit_domain():
+    """Bug 2026-12-02: "+4 o314" in janus bounced with "分 log needs a
+    domain"; o314 is an hcm habit, so the points belong in hcm's column."""
+    (it,) = df.parse_input("+4 o314")
+    (r,) = df.route_items([it], {"0n": {}, "1n": {}}, {}, skip_todoist=True)
+    assert (r.step, r.fen_col, r.fen_points) == ("variable", df.LABEL_TO_0FEN["hcm"], 4)
