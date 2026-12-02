@@ -6791,7 +6791,53 @@ def _is_loggable_on_past_day(part: str) -> bool:
 
 
 def run_did_fast(text: str, flags: tuple[str, ...] | None = None) -> str:
+    global _LAST_AGENT_NEEDED
+    _LAST_AGENT_NEEDED = []
     return run_did_fast_data(text, flags)[0]
+
+
+# ── Intent alerts (2026-12-02) ──────────────────────────────────────────────
+# A typed command did-fast could not act on alone ("+4 o314" → "分 log needs a
+# domain") files an alert for tools/autofix's janus-intent lane, whose headless
+# agent infers what JM meant and proposes (held, never applied) the parser fix.
+# One file per host: alerts.jsonl is Syncthing-synced and appended on Ix.
+_LAST_AGENT_NEEDED: list = []
+INTENT_SKIP = ("how many minutes",)   # JM left the minutes out: not a parser gap
+
+
+def _intent_alerts_path() -> Path:
+    host = os.uname().nodename.split(".")[0].lower()
+    return Path(os.environ.get("JANUS_INTENT_ALERTS")
+                or Path.home() / "vault" / "z_ibx" / f"alerts.{host}.jsonl")
+
+
+def _file_intent_alert(typed: str, agent_needed: list) -> int:
+    """Append one janus-intent alert per did-fast agent_needed item worth an
+    agent's look. Returns how many were filed. Never raises."""
+    n = 0
+    try:
+        if ("pytest" in sys.modules or os.environ.get("PYTEST_CURRENT_TEST")) \
+                and not os.environ.get("JANUS_INTENT_ALERTS"):
+            return 0
+        host = os.uname().nodename.split(".")[0].lower()
+        path = _intent_alerts_path()
+        for a in agent_needed or []:
+            reason = str(a.get("reason") or "needs agent")
+            if any(k in reason.lower() for k in INTENT_SKIP):
+                continue
+            line = {"ts": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "host": host, "tool": "janus-intent", "severity": "critical",
+                    "reason": reason[:120],
+                    "detail": f"JM typed {typed!r} into janus; did-fast item {a.get('name', '?')!r} "
+                              f"came back needs_agent: {reason}",
+                    "evidence": f"~/vault/z_meta/events/janus-events.{host}.tsv"}
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a") as f:
+                f.write(json.dumps(line, ensure_ascii=False) + "\n")
+            n += 1
+    except Exception:  # noqa: BLE001 -- an alert must never cost the UI anything
+        pass
+    return n
 
 
 def run_did_fast_data(text: str, flags: tuple[str, ...] | None = None) -> tuple[str, dict | None]:
@@ -6818,6 +6864,8 @@ def run_did_fast_data(text: str, flags: tuple[str, ...] | None = None) -> tuple[
                 data = json.loads(proc.stdout[proc.stdout.index("{"):])
             except Exception:
                 data = None
+            global _LAST_AGENT_NEEDED
+            _LAST_AGENT_NEEDED = list((data or {}).get("agent_needed") or [])
             return _did_summary(proc.stdout), data
         out = (proc.stdout or proc.stderr or "").strip()
         return (out.splitlines()[-1] if out else "(no output)"), None
@@ -8071,6 +8119,8 @@ def _on_enter(event):
         for cmd, is_did in resolved_pairs:
             runner = run_did_fast if is_did else run_tg_fast
             results.append(await asyncio.to_thread(runner, cmd))
+            if is_did and _LAST_AGENT_NEEDED:
+                _file_intent_alert(cmd, _LAST_AGENT_NEEDED)
             event.app.invalidate()
         flash(" | ".join(results) if len(results) > 1 else results[0], 6.0)
         event.app.invalidate()

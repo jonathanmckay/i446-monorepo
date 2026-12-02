@@ -53,7 +53,12 @@ TOKEN_FILE = HOME / ".claude" / "oauth-token"   # the headless token run_0r_arch
 MAX_RUNS_PER_DAY = 4                            # cost fuse across all lanes
 RESULT_RE = re.compile(r"AUTOFIX_RESULT\s*(\{.*\})")
 DEFAULTS = {"enabled": False, "paths": [], "runbook": "", "evidence": "", "health": "",
-            "health_timeout_s": 300, "resume": "hold", "restart": "", "budget_usd": 2, "timeout_min": 20}
+            "health_timeout_s": 300, "resume": "hold", "restart": "", "budget_usd": 2, "timeout_min": 20,
+            # any_host: dispatch alerts filed on any Mac (janus runs on Straylight).
+            # brief: lane-specific instructions appended to the generic brief.
+            # max_per_day: the lane's own daily cap; its runs then do NOT count
+            # toward MAX_RUNS_PER_DAY, so a noisy lane cannot starve the others.
+            "any_host": False, "brief": "", "max_per_day": 0}
 
 sys.path.insert(0, str(MONO / "lib"))
 
@@ -94,9 +99,32 @@ def lane_for(a, cfg):
     lane = (cfg.get("lanes") or {}).get(a.get("tool"))
     if not lane or not lane.get("enabled"):
         return None
-    if a.get("severity") != "critical" or not str(a.get("host") or "").lower().startswith("ix"):
+    lane = {**DEFAULTS, **lane}
+    if a.get("severity") != "critical":
         return None
-    return {**DEFAULTS, **lane}
+    if not lane["any_host"] and not str(a.get("host") or "").lower().startswith("ix"):
+        return None
+    return lane
+
+
+def alert_files():
+    """alerts.jsonl plus the per-host sinks (alerts.<host>.jsonl) of tools that
+    run off Ix, minus Syncthing conflict copies."""
+    sinks = [ALERTS] + sorted(p for p in ALERTS.parent.glob("alerts.*.jsonl")
+                              if "sync-conflict" not in p.name)
+    return [p for p in sinks if p.exists()]
+
+
+def over_cap(tool, lane, runs, today, cfg):
+    """(cap, reached). A lane with its own max_per_day counts only its runs;
+    every other lane shares MAX_RUNS_PER_DAY, which skips the capped lanes."""
+    todays = [r for r in runs if r["ts"][:10] == today]
+    if lane.get("max_per_day"):
+        n = sum(1 for r in todays if r["tool"] == tool)
+        return lane["max_per_day"], n >= lane["max_per_day"]
+    own = {t for t, l in (cfg.get("lanes") or {}).items() if l.get("max_per_day")}
+    n = sum(1 for r in todays if r["tool"] not in own)
+    return MAX_RUNS_PER_DAY, n >= MAX_RUNS_PER_DAY
 
 
 def outside_lane(files, globs):
@@ -135,6 +163,7 @@ The live tree at {MONO} runs production jobs: read it and its logs freely, never
 LANE: you may change only these paths (relative to the workspace): {', '.join(lane['paths']) or '(none)'}
 Read first: {lane['runbook'] or '(no runbook; read the failing script)'}
 After you finish, the dispatcher checks health with: {lane['health'] or '(no health command)'}
+{lane['brief']}
 
 RULES
 - Find the cause in the evidence before changing anything. If it was transient and needs no
@@ -343,6 +372,8 @@ def decide(result, err, files, outside, lane):
     if outside:
         return "needs_jm", f"its patch touches files outside the lane: {', '.join(outside[:4])}"
     if not files:
+        if result.get("ask") and not lane["health"]:
+            return "needs_jm", result["ask"]   # nothing to verify; the agent's ask is the card
         return "verify", ""
     if lane["resume"] != "auto":
         return "hold", ""
@@ -379,7 +410,7 @@ def run_fix(a, lane, key):
         outcome = "fixed" if ok else "needs_jm"
         ask = "" if ok else f"the health check still fails after the fix ({detail[-160:]})"
     if outcome == "hold":
-        ask = (f"review and apply the patch: python3 ~/i446-monorepo/tools/autofix/autofix.py apply {run_id}"
+        ask = ((f"{result['ask']}; then " if (result or {}).get("ask") else "") + f"review and apply the patch: python3 ~/i446-monorepo/tools/autofix/autofix.py apply {run_id}"
                + (f" (then: {lane['restart']})" if lane["restart"] else ""))
     comment = (f"autofix {run_id}: {outcome}. {summary or err}\n"
                + (f"Files: {', '.join(files)}\n" if files else "No code change.\n")
@@ -406,7 +437,7 @@ def tick(dry_run=False):
     except OSError:
         return 0                                   # a run is still in progress
     cfg = _read_json(CONFIG, {})
-    alerts = parse_alerts(ALERTS.read_text() if ALERTS.exists() else "")
+    alerts = [x for p in alert_files() for x in parse_alerts(p.read_text())]
     seen = _read_json(SEEN, None)
     if seen is None:                               # first tick: history is not a to-do list
         if not dry_run:
@@ -430,8 +461,9 @@ def tick(dry_run=False):
         if prior and card_open(prior):
             log(f"skip {key}: card {prior} is still open")
             continue
-        if sum(1 for r in load_runs() if r["ts"][:10] == today) >= MAX_RUNS_PER_DAY:
-            log(f"skip {key}: {MAX_RUNS_PER_DAY} runs already today")
+        cap, over = over_cap(a["tool"], lane, load_runs(), today, cfg)
+        if over:
+            log(f"skip {key}: {cap} runs already today")
             continue
         if dry_run:
             log(f"would run {key}")

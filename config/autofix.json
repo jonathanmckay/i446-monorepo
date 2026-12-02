@@ -3,7 +3,9 @@
   "lanes": {
     "lease-signer": {
       "enabled": true,
-      "paths": ["tools/m5x2-automations/*"],
+      "paths": [
+        "tools/m5x2-automations/*"
+      ],
       "runbook": "tools/m5x2-automations/relogin.py (module docstring), then lease_signerd.py try_auto_relogin",
       "evidence": "~/Library/Logs/lease-signerd.log",
       "resume": "hold",
@@ -13,7 +15,9 @@
     },
     "neon_db_backup": {
       "enabled": true,
-      "paths": ["bin/neon_db_backup.sh"],
+      "paths": [
+        "bin/neon_db_backup.sh"
+      ],
       "runbook": "bin/neon_db_backup.sh",
       "evidence": "~/.cache/neon-rules/db-backup.log",
       "health": "bash bin/neon_db_backup.sh",
@@ -22,18 +26,41 @@
     },
     "onedrive-backup": {
       "enabled": true,
-      "paths": ["bin/onedrive-backup.sh"],
+      "paths": [
+        "bin/onedrive-backup.sh"
+      ],
       "runbook": "bin/onedrive-backup.sh",
       "resume": "hold"
     },
     "autofix-selftest": {
       "enabled": true,
-      "paths": ["tools/autofix/selftest/*"],
+      "paths": [
+        "tools/autofix/selftest/*"
+      ],
       "runbook": "tools/autofix/selftest/check.py",
       "health": "python3 tools/autofix/selftest/check.py",
       "resume": "auto",
       "budget_usd": 1,
       "timeout_min": 10
+    },
+    "janus-intent": {
+      "enabled": true,
+      "any_host": true,
+      "resume": "hold",
+      "max_per_day": 3,
+      "budget_usd": 2,
+      "timeout_min": 15,
+      "paths": [
+        "tools/did/did-fast.py",
+        "tools/did/test_*.py",
+        "tools/tg/janus.py",
+        "tools/tg/tg-fast.py",
+        "tools/tg/test_*.py",
+        "config/tasks.json"
+      ],
+      "runbook": "tools/did/did-fast.py parse_input + route_items (the 分 log / habit / Todoist routing), tools/tg/janus.py _resolve_part (which runner a typed part goes to)",
+      "evidence": "~/vault/z_meta/events/janus-events.*.tsv (action cmd lines are what JM typed)",
+      "brief": "THIS LANE: no job failed. JM typed a command into janus (his time/points TUI) and did-fast could not act on it alone. The alert detail quotes what he typed and did-fast's reason. 1) Work out what he meant, from the command, his past janus commands in the evidence file and config/tasks.json. 2) Make the smallest parser/routing change so that input does the right thing next time, with a regression test in the test file beside the code; run that test file. Never change what an already-working input does. 3) In `ask`, put the exact command he can type into janus now to log what he meant (e.g. `+4 @hcm o314`), then one line on what the patch changes. If his intent is genuinely ambiguous, make no change and say in `ask` what to decide."
     }
   }
 }
