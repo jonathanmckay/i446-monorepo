@@ -40,7 +40,8 @@ def find_task(cache: dict, task_id: str) -> dict | None:
 
 def first_url(task: dict) -> str | None:
     urls = dtd_link.urls_in(task.get("content") or "", task.get("description") or "")
-    return urls[0] if urls else None
+    # Description and obsidian:// links ride in the row's link field (2026-12-02).
+    return urls[0] if urls else (task.get("link") or None)
 
 
 def profile_for(task: dict) -> tuple[str, str]:
@@ -58,7 +59,8 @@ def open_url(url: str, labels) -> tuple[bool, str]:
     """Open url in the labels' Chrome profile (over ssh to straylight on ix).
     Shared with edit-form.py's ctrl-l on the details screen (2026-11-08)."""
     pdir, pname = dtd_link.profile_for(labels)
-    cmd = open_cmd(url, pdir)
+    obsidian = dtd_link.is_obsidian(url)
+    cmd = ["open", url] if obsidian else open_cmd(url, pdir)
     if on_ix():
         cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", STRAYLIGHT,
                " ".join(shlex.quote(c) for c in cmd)]
@@ -68,7 +70,7 @@ def open_url(url: str, labels) -> tuple[bool, str]:
         return False, f"✗ link: {e}"
     if r.returncode != 0:
         return False, f"✗ link: {(r.stderr or r.stdout).strip()[:120]}"
-    return True, f"🔗 opened in Chrome · {pname}"
+    return True, ("🔗 opened in Obsidian" if obsidian else f"🔗 opened in Chrome · {pname}")
 
 
 def main(argv: list[str]) -> int:

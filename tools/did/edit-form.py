@@ -393,8 +393,14 @@ def task_links(task: dict, bundle: dict | None) -> list[str]:
     t = (bundle or {}).get("task") or {}
     kept = [c for c in ((bundle or {}).get("comments") or [])
             if not (c.get("content") or "").startswith("dtd-short:")]
-    return dtd_link.urls_in(task.get("content", ""), t.get("content", ""), t.get("description", ""),
+    urls = dtd_link.urls_in(task.get("content", ""), t.get("content", ""), t.get("description", ""),
                             *[c.get("content", "") for c in kept])
+    # obsidian:// links (2026-12-02): the live description's, else the row's.
+    for u in [m.group(0) for m in dtd_link.OBSIDIAN.finditer(t.get("description", ""))] \
+            + [task.get("link") or ""]:
+        if u and u not in urls:
+            urls.append(u)
+    return urls
 
 
 def wrap_url(url: str, width: int) -> list[str]:

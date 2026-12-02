@@ -120,3 +120,48 @@ def test_every_link_shows_as_link():
     assert "\x1b]8;;hammerspoon://dtdlink?p=Profile%201&u=https%3A%2F%2Fexample.com%2Fvery%2Flong%2Fpath%3Fx%3D1\x1b" in b
     assert "🔗" in s and s.index("🔗") < s.index("(30)")      # short name dropped it; re-added before estimates
     assert "Bob" in n and "🔗" in n
+
+
+# Bug 2026-12-02 ("the link in this task is not showing top level"): the only
+# link was an obsidian:// one in the description, and cache rows carried no
+# description, so the row had no 🔗 and ctrl-l said "no link on this task".
+OBS = "obsidian://open?vault=vault&file=i447%2Fi444%2Fwhats-in-my-bags"
+
+
+def test_task_link_reads_description_and_obsidian():
+    sys.path.insert(0, str(HERE))
+    from dtd_link import task_link
+    assert task_link({"content": "streamline bags (20) [20]",
+                      "description": f"Obsidian: [Whats in my bags?]({OBS})"}) == {"link": OBS}
+    assert task_link({"content": "x [(link)](https://a.com)", "description": OBS}) == {"link": "https://a.com"}
+    assert task_link({"content": "x", "description": "see https://c.io then " + OBS}) == {"link": "https://c.io"}
+    assert task_link({"content": "no link"}) == {}
+    assert task_link({"content": "shaped", "link": OBS}) == {"link": OBS}   # already-shaped row keeps it
+
+
+def test_refresh_cache_shape_keeps_the_description_link():
+    spec = importlib.util.spec_from_file_location("refresh_cache", HERE / "refresh-cache.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    row = mod._shape({"id": "1", "content": "streamline bags (20) [20]", "labels": ["i447"],
+                      "description": f"[bags]({OBS})", "due": {"date": "2026-12-02"}})
+    assert row["link"] == OBS and "description" not in row
+
+
+def test_did_fast_row_writers_carry_the_link():
+    src = (HERE / "did-fast.py").read_text()
+    assert src.count("**_pid(t)") == src.count("**_pid(t), **_link(t)") >= 5
+
+
+def test_description_obsidian_link_shows_on_the_row_and_opens_in_obsidian():
+    t = _t("O", "streamline bags (20) [20]")
+    t["link"] = OBS
+    row = _row_for_id(_rows([t]), "O")
+    assert "🔗" in row and "\x1b]8;;" + OBS + "\x1b" in row
+    mod = _load()
+    assert mod.first_url(t) == OBS
+    calls = []
+    mod.on_ix = lambda: False
+    mod.subprocess.run = lambda cmd, **k: calls.append(cmd) or type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    ok, msg = mod.open_url(OBS, ["i447"])
+    assert ok and calls == [["open", OBS]] and "Obsidian" in msg

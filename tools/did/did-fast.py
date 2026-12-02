@@ -1318,6 +1318,17 @@ def _pid(t: dict) -> dict:
     return {"parent_id": str(pid)} if pid else {}
 
 
+def _link(t: dict) -> dict:
+    """{"link": url} from content or description (dtd_link.task_link), to
+    splat into a shaped row next to _pid (bug 2026-12-02)."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from dtd_link import task_link
+        return task_link(t)
+    except Exception:  # noqa: BLE001  a row without its link beats no row
+        return {}
+
+
 def union_claimed_tasks(today: list, known_ids: set, today_iso: str,
                         root: Path | None = None, get=None) -> list:
     """Append to `today` every task a session is working on that the fetch did
@@ -1346,7 +1357,7 @@ def union_claimed_tasks(today: list, known_ids: set, today_iso: str,
                "due": due, "due_datetime": _due_datetime(t),
                "due_string": (t.get("due") or {}).get("string", "") or "",
                "recurring": bool((t.get("due") or {}).get("is_recurring")),
-               **_pid(t)}
+               **_pid(t), **_link(t)}
         today.append(row)
         known_ids.add(t["id"])
         added.append(row)
@@ -1388,7 +1399,7 @@ def _refresh_task_queue_inner() -> dict:
                          "due_datetime": _due_datetime(t),
                          "due_string": (t.get("due") or {}).get("string", "") or "",
                          "recurring": bool((t.get("due") or {}).get("is_recurring")),
-                         **_pid(t)}
+                         **_pid(t), **_link(t)}
                         for t in tasks]
         except Exception as e:
             print(f"WARN: fetch {label}: {e}", file=sys.stderr)
@@ -1431,7 +1442,7 @@ def _refresh_task_queue_inner() -> dict:
                     "due_datetime": _due_datetime(t),
                     "due_string": (t.get("due") or {}).get("string", "") or "",
                     "recurring": bool(t.get("due", {}).get("is_recurring")) if t.get("due") else False,
-                    **_pid(t),
+                    **_pid(t), **_link(t),
                 })
             cursor = raw.get("next_cursor") if isinstance(raw, dict) else None
             if not cursor:
@@ -3146,7 +3157,7 @@ def _fetch_task_by_id(task_id: str) -> Optional[dict]:
             "due": due.get("date", ""),
             "due_string": due.get("string", "") or "",
             "recurring": bool(due.get("is_recurring")),
-            **_pid(t),
+            **_pid(t), **_link(t),
         }
     except Exception:
         return None
@@ -3273,7 +3284,7 @@ def _live_todoist_search(query: str) -> Optional[dict]:
                         "due": (t.get("due") or {}).get("date", ""),
                         "due_string": (t.get("due") or {}).get("string", "") or "",
                         "recurring": bool((t.get("due") or {}).get("is_recurring")),
-                        **_pid(t),
+                        **_pid(t), **_link(t),
                     })
                 cursor = raw.get("next_cursor") if isinstance(raw, dict) else None
                 if not cursor:

@@ -27,6 +27,31 @@ MD_LINK = re.compile(r"\[([^\]]*)\]\((https?://[^\s()]*(?:\([^\s()]*\)[^\s()]*)*
 URL = re.compile(r"https?://(?:[^\s<>()\[\]]|\([^\s<>()\[\]]*\))+")
 
 
+OBSIDIAN = re.compile(r"obsidian://open\?[^\s<>()\[\]\"'`]+")
+
+
+def task_link(t: dict) -> dict:
+    """{"link": url} for a cache row: the first web or obsidian:// link in the
+    task's content, then its description; {} when there is none.
+
+    Bug 2026-12-02 ("the link in this task is not showing top level"): cache
+    rows carry no description, so a link kept there (the task style guide's
+    rule) never reached the dtd row or ctrl-l, and obsidian:// links were
+    never recognised at all. Every cache writer splats this in; an already
+    shaped row keeps the link it was given."""
+    t = t or {}
+    for text in (t.get("content") or "", t.get("description") or ""):
+        hits = [(m.start(), m.group(0)) for m in OBSIDIAN.finditer(text)]
+        hits += [(text.find(u), u) for u in urls_in(text)]
+        if hits:
+            return {"link": min(hits)[1]}
+    return {"link": t["link"]} if t.get("link") else {}
+
+
+def is_obsidian(url: str) -> bool:
+    return (url or "").startswith("obsidian://")
+
+
 def profile_for(labels) -> tuple[str, str]:
     for dom, prof in PROFILES.items():
         if dom in (labels or []):
@@ -46,7 +71,10 @@ def urls_in(*texts: str) -> list[str]:
 
 
 def click_url(url: str, labels) -> str:
-    """The OSC 8 target that opens url in the labels' profile, new window."""
+    """The OSC 8 target that opens url in the labels' profile, new window.
+    An obsidian:// link is its own target: macOS hands it to Obsidian."""
+    if is_obsidian(url):
+        return url
     return f"hammerspoon://dtdlink?p={quote(profile_for(labels)[0], safe='')}&u={quote(url, safe='')}"
 
 

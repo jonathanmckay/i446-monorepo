@@ -27,6 +27,8 @@ import daytime  # noqa: E402  shared "now"/"today" resolution — see lib/daytim
 from neon_blocks import current_block_index  # noqa: E402  canonical 地支 block schedule
 import todoist  # noqa: E402
 import task_queue_filter  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from dtd_link import task_link  # noqa: E402  description/obsidian links (2026-12-02)
 
 import sys as _sys; _sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib")); import state_paths as _sp
 CACHE = _sp.TASK_QUEUE
@@ -56,6 +58,7 @@ def _shape(t: dict) -> dict:
         "due": (due or {}).get("date") if isinstance(due, dict) else due,
         "recurring": bool((due or {}).get("is_recurring")) if isinstance(due, dict)
                      else bool(t.get("recurring")),
+        **task_link(t),
     }
     # Groups (lib/dtd_groups.py, 2026-11-23): a subtask keeps its parent id, and
     # an already-shaped row keeps the parent stamps attach_parents() gave it, so

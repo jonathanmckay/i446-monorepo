@@ -2775,6 +2775,10 @@ for t in unique:
     if not link_url:
         _rl = re.search(r'https?://[^\s)\]]+', raw)
         link_url = _rl.group(0) if _rl else None
+    # A link in the description, or an obsidian:// one, arrives precomputed
+    # as the cache row's link field (dtd_link.task_link, bug 2026-12-02).
+    if not link_url:
+        link_url = t.get('link') or None
     # Shown as a chain emoji rather than (link) (2026-10-30, shorter).
     # Escaped, not literal: this body must stay ASCII-safe under any locale.
     _chain = '\U0001F517'
