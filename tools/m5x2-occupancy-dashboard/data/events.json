@@ -9778,5 +9778,35 @@
     "unit": "D208",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-02",
+    "effective": "2026-12-14",
+    "kind": "leased",
+    "unit_id": "526",
+    "prop": "rl16",
+    "unit": "A13",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-02",
+    "effective": "2026-12-01",
+    "kind": "moveout",
+    "unit_id": "1226",
+    "prop": "tc68",
+    "unit": "C77",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-02",
+    "effective": "2026-12-04",
+    "kind": "leased",
+    "unit_id": "1279",
+    "prop": "c702",
+    "unit": "A203",
+    "tenant": null,
+    "baseline": false
   }
 ]
