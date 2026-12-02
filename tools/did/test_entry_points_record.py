@@ -159,3 +159,24 @@ def test_undo_voids_the_credit(store):
     except Exception:  # noqa: BLE001 -- only the record is under test
         pass
     assert ep.for_day(DAY) == {"9": None}
+
+
+def test_tag_companion_points_land_on_the_tagged_tasks_entry(df):
+    """Bug 2026-12-01: "data org v2 proposal #业写" stopped its timer and
+    recorded 45 on that entry; the 业写 companion's +68 matched no timer
+    (its name is 业写) and was dropped, so the entry showed 45, not 113."""
+    out = {"results": []}
+    stop = {"description": "data org v2 proposal", "stopped": True, "id": "77"}
+    parent = {"name": "data org v2 proposal", "step": "todoist", "0fen": {"points": 45}}
+    out["results"].append(parent)
+    df._note_entry_points(out, parent, stop, DAY)
+    df._note_entry_points(out, {"name": "业写", "step": "1n", "0fen": {"points": 68}},
+                          stop, DAY, companion_of="data org v2 proposal")
+    assert out["entry_points"] == {DAY: {"77": 113}}
+
+
+def test_tag_companion_of_a_ranged_item_uses_the_created_entry(df):
+    out = {"results": [RANGED]}
+    df._note_entry_points(out, {"name": "业写", "step": "1n", "0fen": {"points": 40}},
+                          None, DAY, companion_of="一起发")
+    assert out["entry_points"] == {DAY: {"4612720841": 40}}

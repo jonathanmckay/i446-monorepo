@@ -5535,7 +5535,8 @@ def main():
             entry["night_hcmc_toggl"] = night_hcmc_results[r.item.name]
         output["results"].append(entry)
         _note_entry_points(output, entry, toggl_stop,
-                           target_date_iso(r.item.target_date, _daytime.today()))
+                           target_date_iso(r.item.target_date, _daytime.today()),
+                           companion_of=r.item.tag_companion_of)
         if not (points_only or past_target or no_credit):
             _note_open_credit(output, entry, r,
                               target_date_iso(r.item.target_date, _daytime.today()), toggl_stop)
@@ -5765,13 +5766,22 @@ def _entry_point_id(entry: dict, toggl_stop: Optional[dict]) -> Optional[str]:
     return None
 
 
-def _note_entry_points(output: dict, entry: dict, toggl_stop: Optional[dict], day_iso: str) -> None:
+def _note_entry_points(output: dict, entry: dict, toggl_stop: Optional[dict], day_iso: str,
+                       companion_of: Optional[str] = None) -> None:
     """output["entry_points"] = {day: {entry id: 分}}; undo-fast reads it back
     from the journal. Zero stays out: a sheet-priced habit reports no points
-    here and its clients price it from the minutes."""
+    here and its clients price it from the minutes.
+
+    A tag companion ("业写" earned by "data org v2 proposal #业写") has no
+    entry of its own: its 分 go on the tagged task's entry (bug 2026-12-01:
+    the +68 业写 never showed on the data org entry, which got only its 45)."""
     try:
         from janus_done import did_points
         pts, eid = did_points(entry), _entry_point_id(entry, toggl_stop)
+        if companion_of:
+            parent = next((e for e in output.get("results", [])
+                           if e.get("name") == companion_of), {"name": companion_of})
+            eid = _entry_point_id(parent, toggl_stop)
         if pts > 0 and eid and entry.get("step") not in ("refused", "skipped"):
             day = output.setdefault("entry_points", {}).setdefault(day_iso, {})
             day[eid] = day.get(eid, 0) + pts
