@@ -202,3 +202,51 @@ def test_s897_badge_ignores_imessages_and_blanks_on_gmail_failure(tmp_path):
     bad = ic.build_snapshot([], {"gmail:gmail": False, "imsg": True}, host="h", now=1000.0)
     ic.write_snapshot(bad, tmp_path)
     assert ic.card_badge("ibx s897", ic.read_badges(tmp_path, now=1001.0)) == ""
+
+
+# ── carry_forward / ok-first ranking (2026-12-03: slack m5x2 badge blanked
+# by one failed Slack ping on ix) ──────────────────────────────────────────
+
+def test_carry_forward_keeps_last_good_record_when_channel_missing():
+    prev = {"ts": 1000.0, "host": "ix", "habits": {"slack m5x2": {"count": 2, "ok": True}}}
+    snap = {"ts": 1300.0, "host": "ix", "habits": {}}
+    out = ic.carry_forward(snap, prev, now=1300.0)
+    assert out["habits"]["slack m5x2"] == {"count": 2, "ok": True, "ts": 1000.0, "carried": True}
+
+
+def test_carry_forward_replaces_failed_record_but_not_good_one():
+    prev = {"ts": 1000.0, "habits": {"slack m5x2": {"count": 2, "ok": True},
+                                     "ibx m5x2": {"count": 5, "ok": True}}}
+    snap = {"ts": 1300.0, "habits": {"slack m5x2": {"count": 0, "ok": False},
+                                     "ibx m5x2": {"count": 1, "ok": True}}}
+    out = ic.carry_forward(snap, prev, now=1300.0)
+    assert out["habits"]["slack m5x2"]["count"] == 2 and out["habits"]["slack m5x2"]["carried"]
+    assert out["habits"]["ibx m5x2"] == {"count": 1, "ok": True}
+
+
+def test_carry_forward_expires_on_original_ts():
+    prev = {"ts": 1000.0, "habits": {"slack m5x2": {"count": 2, "ok": True, "ts": 100.0, "carried": True}}}
+    snap = {"ts": 1300.0, "habits": {}}
+    assert ic.carry_forward(snap, prev, now=1300.0)["habits"] == {}
+    assert ic.carry_forward({"ts": 1, "habits": {}}, None)["habits"] == {}
+
+
+def test_read_badges_expires_carried_record_by_its_own_ts(tmp_path):
+    now = 10_000.0
+    _write(tmp_path, "ix", now - 10, {"slack m5x2": {"count": 2, "ok": True,
+                                                       "ts": now - ic.MAX_AGE_S - 1, "carried": True},
+                                       "ibx m5x2": {"count": 1, "ok": True}})
+    b = ic.read_badges(tmp_path, now=now)
+    assert "slack m5x2" not in b and b["ibx m5x2"]["count"] == 1
+
+
+def test_read_badges_prefers_other_hosts_ok_over_own_failure(tmp_path):
+    now = 10_000.0
+    _write(tmp_path, "ix-local", now - 5, {"slack m5x2": {"count": 0, "ok": False}})
+    _write(tmp_path, "straylight", now - 60, {"slack m5x2": {"count": 3, "ok": True}})
+    b = ic.read_badges(tmp_path, now=now, prefer_host="ix-local")
+    assert b["slack m5x2"]["host"] == "straylight" and b["slack m5x2"]["ok"]
+
+
+def _write(d, host, ts, habits):
+    ic.write_snapshot({"ts": ts, "host": host, "habits": habits}, d)

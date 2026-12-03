@@ -2176,7 +2176,7 @@ def headless_counts(timeout=60, if_older=0):
     console = quiet
     items, returned = _fetch_cycle(skip_triage=True, timeout=timeout)
     items = _drop_day_skipped(_drop_outside_block(items))
-    snap = _ic.build_snapshot(items, _cycle_channel_ok(returned))
+    snap = _ic.carry_forward(_ic.build_snapshot(items, _cycle_channel_ok(returned)), prev)
     signal.alarm(0)
     if (prev is not None and prev_age is not None
             and prev.get("habits") == snap["habits"]

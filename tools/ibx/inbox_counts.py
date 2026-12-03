@@ -167,24 +167,66 @@ def read_badges(z_ibx: Path | None = None, now: float | None = None,
             continue
         if not isinstance(snap, dict):
             continue
-        ts = snap.get("ts")
-        if not isinstance(ts, (int, float)) or now - ts > max_age or ts > now + 300:
+        file_ts = snap.get("ts")
+        if not isinstance(file_ts, (int, float)) or now - file_ts > max_age or file_ts > now + 300:
             continue
         for habit, rec in (snap.get("habits") or {}).items():
             if not isinstance(rec, dict) or "count" not in rec:
                 continue
+            # A carried record keeps the ts of the fetch that produced it, so
+            # it expires on its own clock, not the file's (2026-12-03).
+            ts = rec.get("ts", file_ts)
+            if not isinstance(ts, (int, float)) or now - ts > max_age:
+                continue
+            if "badge_ok" in rec and "badge_count" in rec:
+                count, ok = rec["badge_count"], rec["badge_ok"]
+            else:
+                count, ok = rec["count"], rec.get("ok")
+            new = {"count": int(count), "ok": bool(ok), "ts": ts,
+                   "host": snap.get("host", "")}
             key = norm(habit)
-            host = snap.get("host", "")
             cur = out.get(key)
-            mine, cur_mine = host == prefer_host, bool(cur) and cur["host"] == prefer_host
-            if cur is None or (mine and not cur_mine) or (mine == cur_mine and ts > cur["ts"]):
-                if "badge_ok" in rec and "badge_count" in rec:
-                    count, ok = rec["badge_count"], rec["badge_ok"]
-                else:
-                    count, ok = rec["count"], rec.get("ok")
-                out[key] = {"count": int(count), "ok": bool(ok),
-                            "ts": ts, "host": host}
+            if cur is None or _rank(new, prefer_host) > _rank(cur, prefer_host):
+                out[key] = new
     return out
+
+
+def _rank(rec: dict, prefer_host: str | None) -> tuple:
+    """Which of two hosts' records a badge shows: an ok record beats a failed
+    one, then this host's beats another's, then the newest. Was host-first
+    until 2026-12-03, when a failed local Slack ping hid the other host's
+    fresh ok count and blanked the badge."""
+    return (rec["ok"], rec["host"] == prefer_host, rec["ts"])
+
+
+def carry_forward(snap: dict, prev: dict | None, now: float | None = None,
+                  max_age: float = MAX_AGE_S) -> dict:
+    """Keep a habit's last good record when this cycle failed or missed it.
+
+    A single Slack timeout used to blank the badge until the next good cycle
+    (2026-12-03, ~3% of runs on ix). The carried record keeps its original
+    ``ts`` (read_badges expires it 15 min after the fetch that produced it)
+    and is marked ``carried`` so daily_watch still sees the failure. Headless
+    runs only: auto-close never reads a carried count."""
+    if not prev or not isinstance(prev.get("habits"), dict):
+        return snap
+    now = time.time() if now is None else now
+    prev_ts = prev.get("ts")
+    habits = snap.setdefault("habits", {})
+    for habit, old in prev["habits"].items():
+        if not isinstance(old, dict) or not _rec_ok(old):
+            continue
+        ts = old.get("ts", prev_ts)
+        if not isinstance(ts, (int, float)) or now - ts > max_age:
+            continue
+        cur = habits.get(habit)
+        if cur is None or not _rec_ok(cur):
+            habits[habit] = {**old, "ts": ts, "carried": True}
+    return snap
+
+
+def _rec_ok(rec: dict) -> bool:
+    return bool(rec.get("badge_ok")) if "badge_ok" in rec else bool(rec.get("ok"))
 
 
 def badge_text(rec: dict | None) -> str:

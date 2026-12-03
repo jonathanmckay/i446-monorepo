@@ -66,6 +66,10 @@ def _fit(head: str, items: list[str]) -> str:
 
 
 def _display_ok(rec: dict) -> bool:
+    # A carried record (inbox_counts.carry_forward) means this cycle's fetch
+    # failed and the badge is coasting on the last success: not ok here.
+    if rec.get("carried"):
+        return False
     return bool(rec.get("badge_ok")) if "badge_ok" in rec else bool(rec.get("ok"))
 
 

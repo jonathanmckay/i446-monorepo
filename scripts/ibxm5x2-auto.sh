@@ -23,7 +23,9 @@ echo "== $(date '+%Y-%m-%d %H:%M:%S')"
 fail=""
 python3 m5x2_weekly_links.py --days 21 --archive || fail="m5x2_weekly_links"
 python3 agent_triage.py m5x2 --all || fail="${fail:+$fail, }agent_triage"
-python3 ibx0.py --counts >/dev/null || fail="${fail:+$fail, }ibx0 --counts"
+# No --if-older: this recount must reflect what triage just archived.
+# Output goes to the shared counts log so a dropped channel shows up there.
+{ echo "== ibxm5x2-auto $(date '+%Y-%m-%d %H:%M:%S')"; python3 ibx0.py --counts; } >>"$HOME/Library/Logs/ibx-counts.log" 2>&1 || fail="${fail:+$fail, }ibx0 --counts"
 
 if [ -n "$fail" ]; then
   if [ ! -f "$STAMP" ] || [ -n "$(find "$STAMP" -mmin +120)" ]; then
