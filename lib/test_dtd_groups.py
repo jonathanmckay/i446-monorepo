@@ -422,3 +422,44 @@ def test_no_cache_beside_the_journal_is_a_quiet_no_op(tmp_path):
                              get_task=td.get, update_task=td.update)
     assert rec["status"] == "ok" and not (tmp_path / g.CACHE_NAME).exists()
     assert not (tmp_path / "task-queue.lock").exists()
+
+
+# ── apply_pending_pays (2026-12-03: parent [N] lagged ~10s after a tick) ──
+
+def _pp_cache(parent="do thing (30) [100] @i9 @grp", kids=(("c1", "step a (5) [20]"), ("c2", "step b (5) [10]"))):
+    rows = [{"id": "p", "content": parent}] + [{"id": i, "content": c, "parent_id": "p"} for i, c in kids]
+    return {"tasks": rows}
+
+
+def _pp_parent(cache):
+    return next(t for t in cache["tasks"] if t["id"] == "p")["content"]
+
+
+def test_pending_pay_lowers_parent_before_did_fast_lands(tmp_path):
+    c = _pp_cache()
+    assert g.apply_pending_pays(c, {"c1"}, tmp_path / "j.jsonl", tmp_path / "m.json", now=100.0) == 1
+    assert "[80]" in _pp_parent(c)
+
+
+def test_pending_pay_survives_child_leaving_cache_and_expires(tmp_path):
+    memo = tmp_path / "m.json"
+    g.apply_pending_pays(_pp_cache(), {"c1"}, tmp_path / "j.jsonl", memo, now=100.0)
+    c = _pp_cache(kids=())             # refresh dropped the closed child
+    g.apply_pending_pays(c, {"c1"}, tmp_path / "j.jsonl", memo, now=150.0)
+    assert "[80]" in _pp_parent(c)
+    c = _pp_cache(kids=())
+    g.apply_pending_pays(c, {"c1"}, tmp_path / "j.jsonl", memo, now=100.0 + g.PENDING_MAX_AGE + 1)
+    assert "[100]" in _pp_parent(c)
+
+
+def test_pending_pay_never_double_counts_once_journal_lands(tmp_path):
+    j = tmp_path / "j.jsonl"
+    before, after = "do thing (30) [100] @i9 @grp", "do thing (30) [80] @i9 @grp"
+    j.write_text(json.dumps({"status": "ok", "child": "c1", "parent": "p", "ts": 120.0,
+                             "before": before, "after": after}) + "\n")
+    c = _pp_cache(parent=after)        # cache already patched
+    g.apply_pending_pays(c, {"c1"}, j, tmp_path / "m.json", now=130.0)
+    assert _pp_parent(c) == after
+    c = _pp_cache(parent=before)       # journal written, cache not yet patched
+    g.apply_pending_pays(c, {"c1", "c2"}, j, tmp_path / "m2.json", now=130.0)
+    assert "[70]" in _pp_parent(c)     # c1 from the journal, c2 guessed on top

@@ -459,6 +459,99 @@ def _patch_quiet(journal: Path) -> None:
         print(f"WARN group cache patch: {e}", file=sys.stderr)
 
 
+# ---------------------------------------------------------------------------
+# Instant display: the parent drops the moment its input is ticked
+# ---------------------------------------------------------------------------
+# JM 2026-12-03: "when I mark a subtask complete, it takes like 10s for the
+# points to come off the main task." The real decrement waits on did-fast
+# (credit, close, then decrement_parent). dtd's done.sh notes each ticked id
+# in $REMOVED.paid; the list generator takes the child's [N] off its parent
+# on screen until the journal's own rewrite reaches the cache.
+
+PENDING_MAX_AGE = 180   # seconds a guess may stand without a journal record
+
+
+def apply_pending_pays(cache: dict, paid_ids: Iterable, journal: Optional[Path],
+                       memo_path: Optional[Path] = None,
+                       now: Optional[float] = None,
+                       max_age: float = PENDING_MAX_AGE) -> int:
+    """Lower each group parent's displayed [N] by its ticked children.
+
+    ``paid_ids`` are children ticked done in this dtd that are still hidden
+    (an undo takes them out). The child's parent and [N] are remembered in
+    ``memo_path`` the first time they are seen, because a cache refresh drops
+    the closed child before the parent's rewrite may have landed. Per child:
+    a journal record whose ``before`` is still the parent's cached text means
+    the cache has not caught up, so its ``after`` is shown; a record already
+    reflected in the cache needs nothing; no record yet subtracts the child's
+    [N] (expires after ``max_age``). Returns the rows changed."""
+    now = time.time() if now is None else now
+    ids = [str(i) for i in paid_ids if str(i)]
+    if not ids:
+        return 0
+    memo: dict = {}
+    if memo_path is not None:
+        try:
+            memo = json.loads(Path(memo_path).read_text()) or {}
+        except (OSError, ValueError):
+            memo = {}
+    rows = list(_list_rows(cache))
+    by_id: dict[str, list] = {}
+    for t in rows:
+        by_id.setdefault(str(t.get("id")), []).append(t)
+    dirty = False
+    for cid in ids:
+        if cid in memo:
+            continue
+        child = (by_id.get(cid) or [None])[0]
+        pid = str((child or {}).get("parent_id") or "")
+        pts = fen_split.total_points((child or {}).get("content") or "") if child else None
+        if pid and pts:
+            memo[cid] = {"parent": pid, "pts": int(pts), "ts": now}
+            dirty = True
+    if dirty and memo_path is not None:
+        try:
+            Path(memo_path).write_text(json.dumps(memo))
+        except OSError:
+            pass
+    recs: dict[str, dict] = {}
+    if journal is not None:
+        for r in _journal_rows(journal):
+            if r.get("status") == "ok" and not r.get("reversed"):
+                recs[str(r.get("child") or "")] = r
+    # Journal-backed children first, in payment order: their `before` texts
+    # chain from the cached parent, and a guess applied first would break it.
+    ids.sort(key=lambda c: (0, float(recs[c].get("ts") or 0)) if c in recs
+             else (1, float((memo.get(c) or {}).get("ts") or 0)))
+    changed = 0
+    for cid in ids:
+        m = memo.get(cid)
+        if not m or m["parent"] not in by_id:
+            continue
+        for p in by_id[m["parent"]]:
+            old = p.get("content") or ""
+            rec = recs.get(cid)
+            if rec is not None and str(rec.get("parent")) == m["parent"]:
+                if old != rec.get("before"):
+                    continue          # the rewrite already reached the cache
+                new = rec.get("after") or old
+            elif now - float(m.get("ts") or 0) > max_age:
+                continue              # never paid: stop guessing
+            else:
+                new, _ = fen_split.take_points(old, m["pts"])
+            if new == old:
+                continue
+            p["content"] = new
+            if p.get("short"):
+                s = _carry_points(p["short"], old, new)
+                if s:
+                    p["short"] = s
+                else:
+                    p.pop("short", None)
+            changed += 1
+    return changed
+
+
 def decrement_parent(child_id: str, parent_id: str, paid: int, day: str, *,
                      journal: Path, get_task: Callable[[str], Optional[dict]],
                      update_task: Callable[[str, dict], object]) -> dict:

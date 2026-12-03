@@ -1069,6 +1069,9 @@ echo "\$clean_for_filter" >> "\$SESSION"
 # an id-less fallback.
 if [[ -n "\$1" ]]; then
   echo "\$1" >> "\$REMOVED.ids"
+  # Ticked done (not deferred): the list shows its group parent's [N]
+  # lowered at once (dtd_groups.apply_pending_pays, 2026-12-03).
+  echo "\$1" >> "\$REMOVED.paid"
 else
   echo "\$clean_for_filter" >> "\$REMOVED"
 fi
@@ -2071,6 +2074,20 @@ try:
     with open(removed_file + '.ids') as f:
         removed_ids = {l.strip() for l in f if l.strip()}
 except: removed_ids = set()
+# Group parents drop the moment an input is ticked (2026-12-03, JM: it
+# takes like 10s for the points to come off the main task). Only ids still
+# hidden count, so an undo or a failed close (both un-hide) un-drops too.
+try:
+    with open(removed_file + '.paid') as f:
+        _paid_ids = {l.strip() for l in f if l.strip()} & removed_ids
+    if _paid_ids:
+        import sys as _sysp, os as _osp
+        _sysp.path.insert(0, _osp.path.expanduser('~/i446-monorepo/lib'))
+        import dtd_groups as _dgp, state_paths as _spp
+        _dgp.apply_pending_pays(d, _paid_ids, _spp.STATE_DIR / 'group-decrements.jsonl',
+                                memo_path=removed_file + '.paid.json')
+except Exception:
+    pass
 
 # Load skipped items (display at bottom, not hidden)
 try:
@@ -4729,5 +4746,5 @@ kill "$TALLY_PID" 2>/dev/null
 # precedent) -- it's the only postmortem record of what a session pushed,
 # and is what made the 2026-08-01 false-positive diagnosis possible.
 stty susp '^Z' < /dev/tty 2>/dev/null   # give ^Z back to the shell (see DTD_ID)
-rm -f "$DTD_FIFO" "$DTD_HDR" "$DTD_LOG" "$DTD_LOG.err" "$DTD_START" "$DTD_ENTER" "$DTD_DONE" "$DTD_DONE_HIDE" "$DTD_DONE_ROUTER" "$DTD_DEFER" "$DTD_DELETE" "$DTD_SPLIT" "$DTD_AGENT" "$DTD_SKIP" "$DTD_UNSTART" "$DTD_BUMP" "$DTD_UNDO" "$DTD_REFRESH" "$DTD_BGREFRESH" "$DTD_CACHE_FILE" "$DTD_REMOVED" "$DTD_REMOVED.ids" "$DTD_LIST" "$DTD_DONE_FILE" "$DTD_JOURNAL" "$DTD_PUSHED" "$DTD_PROCESSED" "$DTD_PROCESSED_IDS" "$DTD_STOP" "$DTD_SESSION" "$DTD_TIMER" "$DTD_FAILED" "$DTD_FAILED.tmp" "$DTD_PORT" "$DTD_HDRGEN" "$DTD_TALLY" "$DTD_VIEW" "$DTD_VIEWTOGGLE" "$DTD_BLOCKPICK" "$DTD_BLOCKPICK.mode" "$DTD_BLOCKPICK.custom" "$DTD_BLOCKPICK.days" "$DTD_BLOCKPICK.hint" "$DTD_BLOCKPICK.snoozed" "$DTD_BLOCKARM" "$DTD_BLOCKAPPLY" "$DTD_PICKENTER" "$DTD_BACK" "$DTD_EDIT" "$DTD_FORM" "$DTD_WARM_DONE"
+rm -f "$DTD_FIFO" "$DTD_HDR" "$DTD_LOG" "$DTD_LOG.err" "$DTD_START" "$DTD_ENTER" "$DTD_DONE" "$DTD_DONE_HIDE" "$DTD_DONE_ROUTER" "$DTD_DEFER" "$DTD_DELETE" "$DTD_SPLIT" "$DTD_AGENT" "$DTD_SKIP" "$DTD_UNSTART" "$DTD_BUMP" "$DTD_UNDO" "$DTD_REFRESH" "$DTD_BGREFRESH" "$DTD_CACHE_FILE" "$DTD_REMOVED" "$DTD_REMOVED.ids" "$DTD_REMOVED.paid" "$DTD_REMOVED.paid.json" "$DTD_LIST" "$DTD_DONE_FILE" "$DTD_JOURNAL" "$DTD_PUSHED" "$DTD_PROCESSED" "$DTD_PROCESSED_IDS" "$DTD_STOP" "$DTD_SESSION" "$DTD_TIMER" "$DTD_FAILED" "$DTD_FAILED.tmp" "$DTD_PORT" "$DTD_HDRGEN" "$DTD_TALLY" "$DTD_VIEW" "$DTD_VIEWTOGGLE" "$DTD_BLOCKPICK" "$DTD_BLOCKPICK.mode" "$DTD_BLOCKPICK.custom" "$DTD_BLOCKPICK.days" "$DTD_BLOCKPICK.hint" "$DTD_BLOCKPICK.snoozed" "$DTD_BLOCKARM" "$DTD_BLOCKAPPLY" "$DTD_PICKENTER" "$DTD_BACK" "$DTD_EDIT" "$DTD_FORM" "$DTD_WARM_DONE"
 rm -rf "$DTD_RESOLVED_DIR" 2>/dev/null

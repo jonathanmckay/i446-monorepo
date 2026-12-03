@@ -164,3 +164,28 @@ def test_inputs_follow_an_outcome_that_leaves_the_list_for_the_running_tier():
         out = rh._run_listgen(Path(d), cache, f"outcome\t{9999999999}\tP")
     assert _ids_in_order(out) == ["P", "B", "A", "X", "Y"]   # the block moved as one
     assert CORNER in _row(out, "A") and CORNER in _row(out, "B")
+
+
+def test_ticked_input_lowers_parent_at_once():
+    """2026-12-03: the parent kept its old [N] ~10s after an input was ticked,
+    until did-fast's rewrite reached the cache. done.sh notes the id in
+    removed.paid; the generator shows the parent lowered on the next reload."""
+    import json, sys
+    tasks = [_task("P", "purchase l912 (240) [1360]"), _child("A", "send Ticor reply (5) [40]")]
+    with tempfile.TemporaryDirectory() as d:
+        tmp = Path(d)
+        _w = lambda n, t: ((tmp / n).write_text(t), str(tmp / n))[1]
+        cache = _w("cache.json", json.dumps({"updated": "t", "关键路径": [], "today": tasks}))
+        done = _w("done.json", json.dumps({"date": TODAY, "names": [], "ids": {}}))
+        removed = _w("removed", "")
+        (tmp / "removed.ids").write_text("A\n")
+        (tmp / "removed.paid").write_text("A\n")
+        args = [_w(n, "") for n in ("skipped", "timer", "view", "blockpick")]
+        payload = tmp / "lg.py"
+        payload.write_text(_listgen_payload())
+        r = subprocess.run([sys.executable, str(payload), cache, done, removed, TODAY, "120",
+                            *args], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        row = _row(r.stdout, "P")
+        assert "[1320]" in row and "[1360]" not in row
+        assert "A" not in _ids_in_order(r.stdout)
