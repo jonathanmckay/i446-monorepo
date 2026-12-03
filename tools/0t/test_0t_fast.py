@@ -672,3 +672,41 @@ def test_mark_night_hcmc_queued_write_and_refused_read_do_not_go_raw():
     assert out["write"].startswith("SKIPPED: Neon writes are queued")
     bw.assert_not_called()
     raw.assert_not_called()
+
+
+# --- 2026-12-02: 0t double-closed across hosts (Straylight close, Ix re-close
+# 6s later from a not-yet-synced completed-today), so the daily recurrence
+# drifted to 12/04 and 12/03's 0t card vanished.
+
+def test_mark_done_skips_when_spawning_did_fast_already_closed_0t(monkeypatch):
+    monkeypatch.setenv("ZEROT_ALREADY_CLOSED", "1")
+    with patch.object(zerot_fast.subprocess, "run") as run:
+        out = zerot_fast.mark_done()
+    run.assert_not_called()
+    assert "skipped" in out
+
+
+def test_mark_done_skips_when_todoist_says_0t_closed_on_another_host(monkeypatch):
+    monkeypatch.delenv("ZEROT_ALREADY_CLOSED", raising=False)
+    with patch.object(zerot_fast.mc, "is_duplicate_today", return_value=None), \
+         patch.object(zerot_fast, "_todoist_says_done", return_value=True), \
+         patch.object(zerot_fast.subprocess, "run") as run:
+        out = zerot_fast.mark_done()
+    run.assert_not_called()
+    assert "skipped" in out
+
+
+def test_mark_done_still_closes_when_todoist_cannot_tell(monkeypatch):
+    monkeypatch.delenv("ZEROT_ALREADY_CLOSED", raising=False)
+    fake = type("P", (), {"returncode": 0, "stdout": "{}", "stderr": ""})()
+    with patch.object(zerot_fast.mc, "is_duplicate_today", return_value=None), \
+         patch.object(zerot_fast, "_todoist_says_done", return_value=None), \
+         patch.object(zerot_fast.subprocess, "run", return_value=fake) as run:
+        zerot_fast.mark_done()
+    run.assert_called_once()
+
+
+def test_did_fast_run_0t_spawn_flags_0t_already_closed():
+    src = (Path(__file__).parents[1] / "did" / "did-fast.py").read_text()
+    line = next(l for l in src.splitlines() if l.strip().startswith("_run0t = "))
+    assert "ZEROT_ALREADY_CLOSED=1" in line and "run_0t.sh" in line

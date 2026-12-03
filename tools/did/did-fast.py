@@ -5726,7 +5726,9 @@ def main():
             and _daytime.local_now().hour >= 5
             and on_result is not None and on_result.returncode == 0
             and any(r.step == "0n" and r.item.name.lower() == "0t" for r in fast)):
-        _run0t = "nohup $HOME/bin/run_0t.sh >/dev/null 2>&1 &"
+        # ZEROT_ALREADY_CLOSED: this run just closed 0t; 0t-fast must not close
+        # it again from Ix's not-yet-synced completed-today (bug 2026-12-02).
+        _run0t = "ZEROT_ALREADY_CLOSED=1 nohup $HOME/bin/run_0t.sh >/dev/null 2>&1 &"
         try:
             subprocess.Popen(
                 ["bash", "-c", _run0t] if neon_excel.IS_IX else

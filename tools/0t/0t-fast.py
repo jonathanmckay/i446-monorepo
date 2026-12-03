@@ -486,8 +486,18 @@ def mark_done() -> dict:
     set). Checking here, before calling did-fast at all, is the only safe
     idempotency point.
     """
+    # did-fast spawns run_0t.sh on Ix right after closing 0t itself, possibly
+    # from Straylight, whose completed-today record hasn't reached Ix yet
+    # (2026-12-02: closed 06:50:03 on Straylight, re-closed 06:50:09 on Ix, so
+    # the recurrence drifted and 12/03's card vanished). The spawner says so.
+    if os.environ.get("ZEROT_ALREADY_CLOSED") == "1":
+        return {"skipped": "0t closed by the did-fast that spawned this run"}
     if mc.is_duplicate_today("0t"):
         return {"skipped": "0t already completed today (avoided double 0分 append)"}
+    # Cross-host signal: closing the recurring task moves its due date past
+    # today, which Todoist knows the moment it happens; no Syncthing lag.
+    if _todoist_says_done(daytime.today_iso()) is True:
+        return {"skipped": "0t already closed in Todoist today (closed on another host)"}
     proc = subprocess.run(
         ["python3", str(DID_FAST), "0t"],
         capture_output=True, text=True, timeout=90,
@@ -497,6 +507,20 @@ def mark_done() -> dict:
     if proc.returncode == 0:
         return json.loads(proc.stdout)
     return {"error": proc.stderr.strip()}
+
+
+def _todoist_says_done(today: str) -> bool | None:
+    """0t_done_today.todoist_says_done; None (can't tell) if it won't load."""
+    try:
+        spec = importlib.util.spec_from_file_location(
+            "zerot_done_today", Path(__file__).with_name("0t_done_today.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)  # type: ignore[union-attr]
+        import contextlib  # its log lines must not corrupt our JSON stdout
+        with contextlib.redirect_stdout(sys.stderr):
+            return mod.todoist_says_done(today)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 STREAK_PATH = Path.home() / "vault/g245/neon-ledger/strict-streak.json"
