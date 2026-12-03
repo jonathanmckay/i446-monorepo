@@ -761,10 +761,12 @@ HCBI_HCBP = "Y"
 # in the snapshot and is not counted). Off when the sheet has no AA.
 # Shown against the day's target (JM 2026-12-01: "we count 86 as the daily
 # target ... each day - 86. Then if it's above zero it should be filled in
-# with the fill color for hcb"); 86 is the sheet ledger's food target
-# (tools/1hcb FOOD_TARGET).
+# with the fill color for hcb"). 131, not the sheet ledger's 86 food target
+# (tools/1hcb FOOD_TARGET): the net includes hcbp, so the hurdle carries the
+# physical-activity share too (JM 2026-12-03: "the hurdle for every day ...
+# should be +131 not just 86 (that includes physical activity)").
 HCBI_NET = ("AA", HCBI_HCBP)
-HCBI_NET_TARGET = 86
+HCBI_NET_TARGET = 131
 HCBI_NET_FILL = "bg:#f81d78 #ffffff bold"     # janus PROJECT_COLORS["hcb"]
 HCBI_TOTAL = (388, "X")         # the sheet's combined hcbc+hcbp cell (janus.HCBI_HCB_TOTAL_CELL)
 # Column C's weekday of the first day of an hcb week, /1hcb's Th-W frame. A
