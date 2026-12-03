@@ -53,6 +53,17 @@ def on_ix() -> bool:
 BUILD_TIMEOUT_S = 120
 WRITE_MARGIN_S = 30         # ledger writes this long before the save still overlay (a save in flight)
 TODAY_FROM_BOTTOM = 3       # a sheet opens with today's row this far above the last line
+# The daily sheets open with two weeks of room under today (JM 2026-12-03:
+# "show the current day about 14 rows from the bottom (and that's how it should
+# look for hcbi, and 0分").
+TODAY_FROM_BOTTOM_BY = {"0n": 14, "hcbi": 14, "0分": 14}
+
+
+def from_bottom(name: str, body_h: int | None = None) -> int:
+    """Rows kept under today when sheet `name` opens; in a pane too short for
+    that, at most two thirds of it, so the days just before today still show."""
+    n = TODAY_FROM_BOTTOM_BY.get(name, TODAY_FROM_BOTTOM)
+    return n if body_h is None else min(n, max(0, body_h * 2 // 3))
 WRAP_LINES = 3              # lines one row may wrap onto; columns past that are the next page (←/→)
 TODAY_STYLE = "bg:#c3fc0d #000000 bold"     # today's date cell (janus's NEON_ACCENT)
 DATE_STYLE = "#bcbcbc"      # every frozen (week / date) body cell: one colour down the gutter, no fills, no
@@ -185,6 +196,11 @@ class Tabs:
         # does not list it as missing, the same as janus's habit strip (JM
         # 2026-12-03). Past days are never asked about.
         self.hide_today = None
+        # callable() -> {"M/D": [(label, style), ...]}: extra chips for a day's
+        # queue; janus wires the open weekly (1n) cards by due date (JM
+        # 2026-12-03: "add the 1n tasks that were due that day if they are not
+        # complete"). Days after today never show them.
+        self.day_chips = None
         self._restore()
 
     # --- state ---------------------------------------------------------------
@@ -426,9 +442,18 @@ class Tabs:
         if pos is None or pos[0] is None:
             top = 0
             if sh.get("today_row") is not None:
-                top = sh["today_row"] - sh["header_rows"] - max(0, body_h - 1 - TODAY_FROM_BOTTOM)
+                top = sh["today_row"] - sh["header_rows"] - max(0, body_h - 1 - from_bottom(sh["name"], body_h))
                 if sh["name"] in MISSING:
-                    top = sh["today_row"] - sh["header_rows"]               # today on the first line
+                    # a day takes as many lines as its chips need, so count
+                    # lines back from today until the room above it is used
+                    first, used = sh["today_row"], _day_lines(sh, sh["today_row"], self.cols)
+                    budget = body_h - from_bottom(sh["name"], body_h)
+                    while first > sh["header_rows"]:
+                        need = _day_lines(sh, first - 1, self.cols)
+                        if used + need > budget:
+                            break
+                        first, used = first - 1, used + need
+                    top = first - sh["header_rows"]
             pos = self.scroll[sh["name"]] = [top, pos[1] if pos else 0]
         hi = max(0, self._body(sh) - body_h)
         if sh["name"] in MISSING and sh.get("today_row") is not None:
@@ -508,13 +533,27 @@ class Tabs:
         sh["_hidden_today"] = hidden
         return hidden
 
+    def _day_chips(self, sh: dict | None) -> tuple:
+        """The extra chips by day, stored on the sheet for the 0n queue;
+        returned hashable for the render memo key."""
+        if sh is None or sh["name"] not in MISSING:
+            return ()
+        chips = {}
+        if self.day_chips is not None:
+            try:
+                chips = {k: [(str(a), str(b)) for a, b in v] for k, v in (self.day_chips() or {}).items() if v}
+            except Exception:
+                chips = {}                  # a broken lookup must not blank the tab
+        sh["_day_chips"] = chips
+        return tuple(sorted((k, tuple(v)) for k, v in chips.items()))
+
     def render(self, cols: int, lines: int, handler=None) -> list:
         """Fragments for a `cols` x `lines` pane. `handler` (optional) is
         attached to every fragment so the mouse wheel can scroll the grid."""
         cols, lines = max(20, cols), max(4, lines)
         self.cols = cols
         sh = self.sheet()
-        hidden = self._hidden_today(sh)
+        hidden = (self._hidden_today(sh), self._day_chips(sh))
         key = (self.tab, cols, lines, (self.snap or {}).get("hash"), self.building, self.error,
                tuple(self.scroll.get(sh["name"], ())) if sh else (), handler, hidden)
         if self._memo and self._memo[0] == key:
@@ -1137,6 +1176,14 @@ def missing(sh: dict, r: int, delayed: bool = False) -> list:
     return names
 
 
+def day_extras(sh: dict, r: int) -> list:
+    """[(label, style)] of the extra chips (open 1n cards) due on day r."""
+    today = sh.get("today_row")
+    if not sh.get("_day_chips") or not sh["frozen_cols"] or (today is not None and r > today):
+        return []
+    return sh["_day_chips"].get(sh["rows"][r][sh["frozen_cols"] - 1][0].strip(), [])
+
+
 def habit_fill(sh: dict, j: int) -> str:
     """The fill Neon gives habit column j when done: the commonest coloured
     background among its done cells, else its row-2 header fill, else white."""
@@ -1236,7 +1283,7 @@ def _missing_lines(sh: dict, r: int, cols: int) -> list:
     lead = _lead_w(sh)
     starts = [lead + _amounts_w(sh), lead + sum(neon_grid.cwidth(x[1]) + 1 for x in _second_cells(sh, r))]
     lines, cur, used = [], [], starts[0]
-    for name in missing(sh, r):
+    for name in missing(sh, r) + [label for label, _ in day_extras(sh, r)]:
         w = neon_grid.cwidth(SHORT.get(name, name)) + 1   # chip + a gap
         if used + w > cols and (cur or used > lead):
             lines.append(cur)
@@ -1288,6 +1335,7 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
             out.append(("", " " * w))
     lines = _missing_lines(sh, r, cols)
     names = {_name(sh, j): j for j in binary + amounts}
+    extra = dict(day_extras(sh, r))
     shown = lines[:per]
     rest = sum(len(l) for l in lines[per:])
     for i, chips in enumerate(shown):
@@ -1297,7 +1345,10 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
             for style, text in _second_cells(sh, r):
                 out += [(style, text), ("", " ")]
         for name in chips:
-            out += [("", " "), (habit_fill(sh, names[name]), SHORT.get(name, name))]
+            if name in names:
+                out += [("", " "), (habit_fill(sh, names[name]), SHORT.get(name, name))]
+            else:
+                out += [("", " "), (extra.get(name, MISSING_STYLE), name)]     # a 1n card due that day
         if i == 0 and not any(lines) and not missing(sh, r, delayed=True):
             out.append((ALL_DONE_STYLE, " all done"))       # not when the rest is only delayed
         if i == len(shown) - 1 and rest:

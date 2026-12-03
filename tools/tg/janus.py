@@ -2430,6 +2430,9 @@ HABIT_DUES: dict[str, list[str]] = {}
 # Same 0neon cards keyed the same way, but carrying (todoist id, due) — the
 # id is what dtd-block-snooze.json is keyed by (same-day block delays).
 HABIT_CARDS: dict[str, list[tuple[str, str]]] = {}
+# Open 1neon (weekly) cards from the same cache: (todoist id, cleaned name,
+# due ISO, labels). The 0n tab lists each on the day it was due.
+WEEKLY_CARDS: list[tuple[str, str, str, tuple]] = []
 
 
 def _clean_annotations(s: str) -> str:
@@ -2487,6 +2490,9 @@ def fetch_short_names():
     HABIT_DUES.update(dues)
     HABIT_CARDS.clear()
     HABIT_CARDS.update(cards)
+    WEEKLY_CARDS[:] = [(str(t.get("id") or ""), _clean_annotations(t["content"]).strip(),
+                        t.get("due") or "", tuple(t.get("labels") or ()))
+                       for t in data.get("1neon", []) or [] if t.get("content")]
 
 
 def display_desc(desc: str) -> str:
@@ -3258,6 +3264,32 @@ def _habit_delayed_today(name: str) -> bool:
 
 
 NEON.hide_today = _habit_delayed_today
+
+
+def _neon_weekly_chips() -> dict:
+    """{"M/D": [(name, style)]} for the 0n tab: every open 1n card on the day
+    it was due, today or earlier (JM 2026-12-03: "add the 1n tasks that were
+    due that day if they are not complete"). Open cards only, so a completed
+    one is gone; an overdue one stays on its own day. A card due today and
+    delayed in dtd to later today is left out, as the daily habits are. The
+    chip takes its domain's colour from the card's labels."""
+    now = dt.datetime.now(_tz())
+    today = now.date()
+    snoozed = _snoozed_card_ids(now)
+    out: dict = {}
+    for cid, name, due, labels in WEEKLY_CARDS:
+        try:
+            d = dt.date.fromisoformat(due[:10])
+        except ValueError:
+            continue
+        if d > today or (today - d).days > 300 or (d == today and cid in snoozed):
+            continue
+        hexv = next((PROJECT_COLORS[l] for l in labels if l in PROJECT_COLORS), "#444444")
+        out.setdefault(f"{d.month}/{d.day}", []).append((name, f"bg:{hexv} {neon_tabs._ink(hexv)}"))
+    return out
+
+
+NEON.day_chips = _neon_weekly_chips
 
 
 def _habit_row(chips: list[tuple[str, str]], budget: int = WIDTH_HINT) -> list[tuple[str, str]]:

@@ -53,18 +53,22 @@ def test_tabs_cycle_and_persist(tmp_path):
 
 
 def test_sheet_opens_on_today_and_clamps(tmp_path):
-    t = _tabs(tmp_path)
+    """JM 2026-12-03: "show the current day about 14 rows from the bottom (and
+    that's how it should look for hcbi, and 0分"."""
+    assert [nt.from_bottom(n) for n in ("0n", "hcbi", "0分", "1n")] == [14, 14, 14, nt.TODAY_FROM_BOTTOM]
+    assert nt.from_bottom("0分", 6) == 4                     # a short pane keeps the days before today in view
+    t = _tabs(tmp_path, [_sheet(nrows=80)])
     t.select(1)
     lines = _text(t.render(80, 24)).split("\n")             # wide enough for one line per row
     assert len(lines) == 24                                 # exactly fills the pane
     body = lines[2:-1]
-    assert body[-1 - nt.TODAY_FROM_BOTTOM].lstrip().startswith("w50")   # today sits a few rows above the bottom
+    assert body[-1 - nt.from_bottom("0分")].lstrip().startswith("w50")   # today sits a few rows above the bottom
     t.move(drow=999, body_h=t.body_height(24))
-    assert "w59" in _text(t.render(80, 24))
+    assert "w79" in _text(t.render(80, 24))
     t.move(drow=-9999, body_h=t.body_height(24))
     assert _text(t.render(80, 24)).split("\n")[2].lstrip().startswith("w1")
     t.home(t.body_height(24))
-    assert _text(t.render(80, 24)).split("\n")[2:-1][-1 - nt.TODAY_FROM_BOTTOM].lstrip().startswith("w50")
+    assert _text(t.render(80, 24)).split("\n")[2:-1][-1 - nt.from_bottom("0分")].lstrip().startswith("w50")
 
 
 def test_a_wide_sheet_wraps_instead_of_scrolling_sideways(tmp_path):
@@ -476,7 +480,7 @@ def test_entering_a_tab_lands_on_today_again(tmp_path):
     t.select(1)                                             # back in: today's row, same page of columns
     t.render(58, 12)
     assert t.scroll["0分"] == [home[0], 1]
-    again = _tabs(tmp_path)                                 # and the pending re-anchor survives a reload
+    again = _tabs(tmp_path, [_sheet(ncols=60)])             # and the pending re-anchor survives a reload
     again.select(1)
     again.load()
     again.render(58, 12)
@@ -769,12 +773,10 @@ def test_0n_lists_the_habits_not_done(tmp_path):
     text = _text(frags)
     lines = text.split("\n")
     assert lines[1].split() == ["xk20"] and lines[2].split() == ["其他人"] and not lines[3].strip()   # staggered header
-    assert lines[4].startswith("T 11/24") and "all done" in lines[4]   # today first
+    assert lines[4].startswith("M 11/23")                       # the days before today lead up to it
+    assert lines[5].startswith("T 11/24") and "all done" in lines[5]
     assert ("bg:#ff9100 #000000", " 5") in frags                # xk20 in its own orange, 2 wide
     assert "W 11/25" in text                                    # open days after today
-    assert "M 11/23" not in text                                # yesterday is above, a scroll away
-    t.move(drow=-1, body_h=t.body_height(12, 60))
-    frags = t.render(60, 12)
     assert ("bg:#ff9100 #000000", "40") in frags and (nt.MISSING_STYLE, "b") in frags
     assert all(ng.cwidth(ln) <= 60 for ln in _text(frags).split("\n"))
 
@@ -839,6 +841,54 @@ def test_0n_number_columns_have_no_whitespace_and_xk87_its_own_oranges():
     edge = nt._lead_w(sh) + sum(nt._amount_w(sh, j) for j in nums[:nums.index(names["xk22"]) + 1])
     line = next(ln for ln in header if "xk22" in ln)
     assert ng.cwidth(line[:line.index("xk22") + 4]) == edge             # a name still ends at its column's right edge
+
+
+def _long_0n(days=60, today=44):
+    heads = ["mee", "日", "2026", "cpap", "charge", "notes", "xk20"]
+    rows = [[[h, 0] for h in heads]] + [[["", 0] for _ in heads] for _ in range(3)]
+    for d in range(days):
+        rows.append([[v, 0] for v in ["", "T", "d%d" % d, "1", "1", "", ""]])      # notes open: one line a day
+    return {"name": "0n", "tab": None, "header_rows": 4, "frozen_cols": 3, "today_row": today,
+            "cols": [chr(65 + c) for c in range(len(heads))], "row_nums": list(range(1, len(rows) + 1)),
+            "widths": [3] * len(heads), "styles": [[None, None, 0, "l"]], "rows": rows, "skipped_rules": 0}
+
+
+def test_0n_opens_with_today_14_lines_from_the_bottom(tmp_path):
+    """JM 2026-12-03: "Let's have it show the current day about 14 rows from the bottom"."""
+    t = _tabs(tmp_path, [_long_0n()])
+    t.select(1)
+    body = _text(t.render(80, 40)).split("\n")[1 + nt.HEADER_LINES:-1]
+    assert len(body) == 35
+    assert body[-1 - 14].startswith("T d40")                # row 44 is day 40: today, 14 open days under it
+    assert body[0].startswith("T d20") and body[-1].startswith("T d54")
+    sh = t.sheet()
+    for r in range(30, 45):
+        sh["rows"][r][5][0] = "1"                           # days with nothing open still take a line
+    t.home(t.body_height(40, 80))
+    assert _text(t.render(80, 40)).split("\n")[1 + nt.HEADER_LINES:-1][-1 - 14].startswith("T d40")
+
+
+def test_0n_lists_open_weekly_cards_on_the_day_they_were_due(tmp_path):
+    """JM 2026-12-03: "can we add the 1n tasks that were due that day if they
+    are not complete?" Chips after the daily ones, in the colour handed in;
+    a day with one is not "all done"; days after today show none."""
+    sh = _long_0n()
+    for r in (43, 44):
+        sh["rows"][r][5][0] = "1"                           # d39 and today: every daily habit done
+    t = _tabs(tmp_path, [sh])
+    t.select(1)
+    t.day_chips = lambda: {"d39": [("1 hpm", "bg:#00aaff #000000")], "d40": [("1 hcmc", "bg:#aa00ff #ffffff")],
+                           "d38": [("1s", "bg:#111111 #ffffff")], "d41": [("1 cal", "bg:#222222 #ffffff")]}
+    frags = t.render(80, 40)
+    line = lambda d: next(ln for ln in _text(frags).split("\n") if ln.startswith("T " + d))
+    assert ("bg:#00aaff #000000", "1 hpm") in frags and ("bg:#aa00ff #ffffff", "1 hcmc") in frags
+    assert line("d39").rstrip().endswith("1 hpm") and "all done" not in line("d39")
+    assert line("d38").rstrip().endswith("nts 1s")           # after the day's own open habits
+    assert "1 cal" not in _text(frags)                      # tomorrow: only its date
+    t.day_chips = lambda: {}
+    assert "all done" in next(ln for ln in _text(t.render(80, 40)).split("\n") if ln.startswith("T d39"))
+    t.day_chips = lambda: 1 / 0                             # a broken lookup adds nothing
+    assert "1 hpm" not in _text(t.render(80, 40))
 
 
 def test_0n_today_leaves_out_delayed_habits():

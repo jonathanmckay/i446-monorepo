@@ -257,3 +257,32 @@ def test_0n_tab_today_row_asks_the_same_delay_question(tmp_path):
         assert not mod._habit_block_snoozed("hiit")     # the strip's own past-day rule is unchanged
     finally:
         mod.STATE.day_offset = 0
+
+
+def test_0n_tab_gets_open_weekly_cards_by_due_day(tmp_path):
+    """JM 2026-12-03: "can we add the 1n tasks that were due that day if they
+    are not complete?" Open 1neon cards keyed by the day they were due, today
+    or earlier, in their domain's colour; one due today and delayed in dtd to
+    later today is left out like a daily habit."""
+    mod = _load_tui()
+    _setup(mod, tmp_path)
+    assert mod.NEON.day_chips is mod._neon_weekly_chips
+    now = dtm.datetime.now(TZ)
+    day = lambda n: (now.date() + dtm.timedelta(days=n)).isoformat()
+    key = lambda n: "%d/%d" % ((now.date() + dtm.timedelta(days=n)).month, (now.date() + dtm.timedelta(days=n)).day)
+    mod.WEEKLY_CARDS[:] = [
+        ("w1", "1 hcmc", day(0), ("1neon", "hcmc")),
+        ("w2", "1 hcb", day(0), ("1neon", "hcb")),             # snoozed below
+        ("w3", "1 hpm", day(-25), ("1neon", "i9")),            # overdue: stays on its own day
+        ("w4", "1 cal", day(6), ("1neon", "g245")),            # not due yet
+        ("w5", "undated", "", ("1neon",)),
+    ]
+    _write_snooze(mod, {"w2": (now + dtm.timedelta(hours=2)).timestamp()})
+    try:
+        chips = mod._neon_weekly_chips()
+    finally:
+        mod.WEEKLY_CARDS[:] = []
+    assert set(chips) == {key(0), key(-25)}
+    assert [c[0] for c in chips[key(0)]] == ["1 hcmc"]
+    assert chips[key(0)][0][1].startswith("bg:" + mod.PROJECT_COLORS["hcmc"])
+    assert chips[key(-25)][0][0] == "1 hpm"
