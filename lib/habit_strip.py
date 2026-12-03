@@ -25,7 +25,7 @@ HABIT_COLOR_DOMAIN = {
     "stats i9": "i9", "notes": "i9", "ibx i9": "i9", "push": "g245", "teams": "i9",
     "slack github": "i9", "slack m5x2": "m5x2", "ibx m5x2": "m5x2", "m5x2 stats": "m5x2",
     "早餐": "hcb", "hiit": "hcb", "问学": "家", "xk20": "xk88", "xk22": "xk88",
-    "xk26": "xk88", "qft": "hcm", "xk88": "xk88", "nvc + e": "hcm", "ص": "hcm",
+    "xk26": "xk88", "qft": "hcm", "xk88": "xk88", "nvc": "xk87", "nvc + e": "xk87", "ص": "hcm",
     "o314": "hcm", "冥想": "hcm", "其他人": "hcm",
 }
 HABIT_STRIP_SKIP = {

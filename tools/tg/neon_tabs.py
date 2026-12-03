@@ -91,8 +91,13 @@ LAST_HABIT = "其他人"
 AMOUNT_FROM = "xk20"
 RATINGS = ("cpap",)
 NUMBERS = ("cpap", "i444", "hiit", "新闻")  # did-or-didn't columns that show their number instead (minutes)
-# Kid / couple time: a blank day reads 0, always in this orange (JM 2026-11-30).
-ZERO_FILLED = {"xk20": "#ff6d00", "xk22": "#ff6d00", "xk26": "#ff6d00", "xk88": "#ff6d00"}
+# The xk87 amounts (kid / couple time, NVC): a blank day reads 0, always in the
+# column's own orange (JM 2026-11-30), a different shade each and no gap between
+# them (JM 2026-12-03: "don't need the blank space between", "for each of the
+# xk87 fields, let's make it a different shade of orange"). xk20/22/26/88 are
+# janus's KID_TAG_COLORS and PROJECT_COLORS["xk88"]. A column listed here sits
+# flush against the one on its left, so neighbours must not share a shade.
+ZERO_FILLED = {"xk20": "#ff9100", "xk22": "#ffab40", "xk26": "#ffcc80", "xk88": "#e65100", "NVC": "#bf360c"}
 HEADER_LINES = 3            # number-column names stagger over this many lines
 SECOND_ROW = ()            # i444 moved into the numbers (JM 2026-11-30: "i444 should be a header")
 NOT_HABITS = {"N color", "⎣∀clr", "#", "", "问学", "词汇", "qft"}   # 问学, 词汇, qft: not shown (JM 2026-11-30)
@@ -1126,16 +1131,22 @@ def habit_fill(sh: dict, j: int) -> str:
 
 def _amount_w(sh: dict, j: int) -> int:
     """A number column: its widest value of the last FILL_DAYS days (1-3
-    chars) plus a gap. The header is staggered over two lines, so the name
-    does not set the width (JM 2026-11-30: "each column really only needs
-    like 2-3 chars")."""
+    chars) plus its gap (none for a ZERO_FILLED column). The header is
+    staggered over two lines, so the name does not set the width (JM
+    2026-11-30: "each column really only needs like 2-3 chars")."""
     cache = sh.setdefault("_numw", {})
     if j not in cache:
         end = sh.get("today_row")
         end = len(sh["rows"]) - 1 if end is None else end
         vals = [sh["rows"][r][j][0].strip() for r in range(max(sh["header_rows"], end - FILL_DAYS), end + 1)]
-        cache[j] = max(1, min(3, max((len(v) for v in vals if v), default=1))) + 1
+        cache[j] = max(1, min(3, max((len(v) for v in vals if v), default=1))) + _gap(sh, j)
     return cache[j]
+
+
+def _gap(sh: dict, j: int) -> int:
+    """Blank cells in front of number column j: none when its fill is a fixed
+    shade of its own (ZERO_FILLED), which already sets it off from its neighbour."""
+    return 0 if _name(sh, j) in ZERO_FILLED else 1
 
 
 def _lead_w(sh: dict) -> int:
@@ -1238,7 +1249,10 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
         if _shown(sh, j, cell[0]):
             bg = ZERO_FILLED.get(_name(sh, j)) or sh["styles"][cell[1]][0]
             style = ("bg:%s %s" % (bg, _ink(bg))) if bg else ""
-            out += [("", " "), (style, _clip(cell[0].strip() or "0", w - 1).rjust(w - 1))]
+            gap = _gap(sh, j)
+            if gap:
+                out.append(("", " " * gap))
+            out.append((style, _clip(cell[0].strip() or "0", w - gap).rjust(w - gap)))
         else:
             out.append(("", " " * w))
     lines = _missing_lines(sh, r, cols)
