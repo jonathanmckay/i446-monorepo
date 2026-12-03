@@ -1276,7 +1276,7 @@
     "property_name": "kn47 K1",
     "unit": "D204",
     "tenant_name": "Huizar, Sierra",
-    "status": "Eligible",
+    "status": "Pending",
     "lease_sign_date": null,
     "move_in": "2018-01-03",
     "renewal_start_date": null,
@@ -1471,18 +1471,6 @@
     "status": "Pending",
     "lease_sign_date": "2026-02-12",
     "move_in": "2026-03-01",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1195.00"
-  },
-  {
-    "unit_id": 567,
-    "property_name": "rl16",
-    "unit": "C06",
-    "tenant_name": "Jorgensen, Jacqueline D.",
-    "status": "Pending",
-    "lease_sign_date": "2026-03-18",
-    "move_in": "2026-03-27",
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1195.00"
@@ -2434,18 +2422,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1309.00"
-  },
-  {
-    "unit_id": 1441,
-    "property_name": "c702",
-    "unit": "K203",
-    "tenant_name": "Zigashane, Richard",
-    "status": "Eligible",
-    "lease_sign_date": null,
-    "move_in": "2026-01-02",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1399.00"
   },
   {
     "unit_id": 1301,
@@ -3423,7 +3399,7 @@
     "unit_id": 1397,
     "property_name": "c702",
     "unit": "G304",
-    "tenant_name": "Patterson, Uriah",
+    "tenant_name": "Harris, Natieralee",
     "status": "Eligible",
     "lease_sign_date": "2026-11-27",
     "move_in": "2026-05-15",
