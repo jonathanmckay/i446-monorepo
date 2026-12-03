@@ -5716,7 +5716,8 @@ def _is_points_log_cmd(part: str) -> bool:
 # trailing-N rule made a 3-minute Toggl entry and left the 0n cell untouched;
 # it now goes to did-fast, which writes the value into today's 0n cell. The
 # bare name with no number still starts a timer.
-DIRECT_0N_HABITS = {"其他人"}
+# NVC (2026-12-03): its cell holds 分, so "nvc 5" is 5 points, not a 5-minute timer.
+DIRECT_0N_HABITS = {"其他人", "nvc", "NVC"}
 _DIRECT_0N_RE = re.compile(r"^(\S+)\s+\d+(?:\.\d+)?$")
 
 

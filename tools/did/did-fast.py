@@ -137,6 +137,14 @@ ALIASES = {"stats m5x2": "stats m5x2",
 # running total, not overwrite it (bug 2026-08-16: a second same-day xk22
 # completion was clobbering the first instead of accumulating).
 CUMULATIVE_0N = {"问学", "xk20", "xk22", "xk26"}
+# 0₦ habits whose cell holds 分, not minutes or a done mark (JM 2026-12-03,
+# the daily NVC card: "marking it done gives 3 points, or if I say more points
+# in the prompt then more are given"). 0n!AO (NVC) sums into 0分!X at 1分 a
+# unit, so the cell IS the credit: a typed [N] or bare N sets it, the default
+# otherwise. Never Toggl minutes or a timer's range (a 12-minute reflection is
+# not 12分), never the past-day 1. Keyed by the normalized 0n header. Keep
+# these names out of HABIT_PROJECT, or a typed [N] would also land in 0分.
+POINT_0N_DEFAULT = {"nvc": 3}
 # Habits whose typed minutes are split in half across two 0n columns (odd
 # minute to the first). "bigs" = generic time with both big kids.
 # 琪琪中文 / 轩轩中文 = the per-kid daily Chinese cards (2026-11-08, replaced
@@ -1950,7 +1958,10 @@ def route_items(items: list[ParsedItem], headers: dict, tq: dict,
                     continue
 
             col = h0n_norm[name_norm]
-            if item.time_range:
+            if name_norm in POINT_0N_DEFAULT:
+                val = (item.points_override or item.time_value
+                       or POINT_0N_DEFAULT[name_norm])
+            elif item.time_range:
                 val = time_range_minutes(item.time_range[0], item.time_range[1])
             elif item.time_value is not None:
                 val = item.time_value

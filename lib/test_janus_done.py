@@ -126,3 +126,9 @@ def test_kid_nickname_entry_routes_to_that_kid():
     assert jd.kid_route("xk87", ["xk20"], "熙熙") == ("xk20", [])   # explicit tag wins
     assert jd.kid_route("i9", [], "熙熙") == ("i9", [])             # other project: untouched
     assert jd.kid_route("xk87", [], "lego") == ("xk87", [])
+
+
+def test_did_points_prices_the_nvc_cell():
+    """NVC's 0n cell holds 分 (JM 2026-12-03: done = 3, or what he types)."""
+    assert jd.did_points({"step": "0n", "name": "NVC", "value": 3}) == 3
+    assert jd.did_points({"step": "0n", "name": "nvc", "value": 5}) == 5

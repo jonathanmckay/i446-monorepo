@@ -40,3 +40,10 @@ def test_resolve_part_routes_direct_writes_to_did_fast():
     src = next(ast.get_source_segment((HERE / "janus.py").read_text(), n)
                for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "_resolve_part")
     assert "use_did = use_did or _is_direct_0n_write(part)" in src
+
+
+def test_nvc_with_a_number_is_points_not_a_timer():
+    """JM 2026-12-03: NVC's cell holds 分; "nvc 5" is 5 points."""
+    j = _load()
+    assert j._is_direct_0n_write("nvc 5") and j._is_direct_0n_write("NVC 3")
+    assert not j._is_direct_0n_write("nvc")

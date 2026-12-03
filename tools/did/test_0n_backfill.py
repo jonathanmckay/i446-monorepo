@@ -410,7 +410,8 @@ def test_main_dry_run_reads_through_the_daemon_and_writes_nothing(zb, fake, monk
     assert _main(zb, monkeypatch, ["nvc", "10/29", "--dry-run"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["rows"] == [302, 299] and out["weight"] == 25.0 and out["pre_0n"] == ""
-    assert out["moves"] == [{"col": "X", "name": "xk", "pts": 25.0}] and out["dry_run"] is True
+    # nvc done = 3 (its cell holds 分, 2026-12-03), times the fake's weight of 25
+    assert out["moves"] == [{"col": "X", "name": "xk", "pts": 75.0}] and out["dry_run"] is True
     assert {c[0] for c in fx.calls} == {"lookup", "read", "read_range"}
 
 
@@ -436,3 +437,10 @@ def test_no_raw_read_or_write_script_is_left(zb):
     assert src.count('tell application "Microsoft Excel"') == 2
     assert "set value of cell" not in src and "clear contents" not in src
     assert "set value" not in zb.build_remeasure_script(6, 3)
+
+
+def test_nvc_done_defaults_to_its_three_points(zb):
+    """NVC's cell holds 分 (did-fast POINT_0N_DEFAULT): done on a past day is 3."""
+    assert zb.split_args("nvc", "12.01", None) == ("nvc", "12.01", "3")
+    assert zb.split_args("12.01", "NVC", None) == ("NVC", "12.01", "3")
+    assert zb.split_args("nvc", "12.01", "=7") == ("nvc", "12.01", "=7")

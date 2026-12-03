@@ -25,6 +25,8 @@ TASK, TIME, CREDITED, ASK = "task", "time", "credited", "ask"
 
 # 0n kid-time columns (Theo / Ren / Rori), 1分 a minute via 0n!AZ.
 KID_TIME_0N = {"xk20", "xk22", "xk26"}
+# 0n habits whose cell holds 分 (did-fast's POINT_0N_DEFAULT): NVC, 3 by default.
+POINT_0N = {"nvc"}
 
 # Independent study (JM 2026-11-24): a kid tag on an entry that is not an xk87
 # entry ("hiit @hcbp #xk26") means the kid worked alone while JM did something
@@ -303,6 +305,9 @@ def did_points(result: dict) -> int:
         # cards (bug 2026-11-07: a 26m "math #xk20" showed [0]).
         if (result.get("name") or "").strip().lower() in KID_TIME_0N:
             pts += minutes
+        # A point-valued 0n habit (NVC): the cell is the credit, same route.
+        if (result.get("name") or "").strip().lower() in POINT_0N:
+            pts += result.get("value") or 0
     if not pts and result.get("variable_1n"):
         pts = result.get("variable_value") or 0
     return int(math.floor(pts + 0.5))   # half points (0.5/m bonuses) round up
