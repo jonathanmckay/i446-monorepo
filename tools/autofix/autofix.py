@@ -13,11 +13,17 @@ and for each one whose `tool` has an enabled lane in config/autofix.json:
      lane's health command,
   4. marks the card ✅ on a verified fix, or rewrites it to `needs you: ...`.
 
+A lane with "notify": "email" (janus-intent) skips steps 1 and 4: no card, no
+dtd row, no points; the outcome arrives as an email to JM's own Gmail. A card
+is the fallback only when the email cannot be sent.
+
 The agent never touches the live tree, commits or pushes: git-autopush sweeps
 the live tree every 10 minutes and other sessions edit it, so only a patch
 this dispatcher has vetted lands there, as a path-limited commit.
 
 One attempt per problem: a key (tool + reason) with an open card is skipped.
+Email lanes have no card to wait on; their key also carries the alert's detail
+(what JM typed), so each distinct input gets one run, bounded by max_per_day.
 A lane's shell is not sandboxed; the lane bounds what is APPLIED, the budget
 and timeout bound the run.
 
@@ -58,7 +64,9 @@ DEFAULTS = {"enabled": False, "paths": [], "runbook": "", "evidence": "", "healt
             # brief: lane-specific instructions appended to the generic brief.
             # max_per_day: the lane's own daily cap; its runs then do NOT count
             # toward MAX_RUNS_PER_DAY, so a noisy lane cannot starve the others.
-            "any_host": False, "brief": "", "max_per_day": 0}
+            "any_host": False, "brief": "", "max_per_day": 0,
+            # notify: "card" (Todoist/dtd) or "email" (Gmail to JM, no card).
+            "notify": "card"}
 
 sys.path.insert(0, str(MONO / "lib"))
 
@@ -92,6 +100,25 @@ def alert_key(a):
     (rc=143)` and `(rc=1)` are one problem."""
     reason = re.sub(r"\(.*?\)|\d+", "", str(a.get("reason") or "")).strip().lower()
     return f"{a['tool']}|{' '.join(reason.split())}"
+
+
+def run_key(a, lane):
+    """alert_key, plus a hash of the detail for email lanes: with no card to
+    hold the gate, two different typed commands sharing did-fast's generic
+    reason must not collapse into one run."""
+    key = alert_key(a)
+    if lane["notify"] == "email":
+        key += "|" + hashlib.sha1(str(a.get("detail") or "").encode()).hexdigest()[:8]
+    return key
+
+
+def blocked_by_card(lane, prior_card, is_open):
+    """Card lanes wait for JM to close the previous card for the same key."""
+    return lane["notify"] != "email" and bool(prior_card) and is_open(prior_card)
+
+
+def email_subject(tool, outcome, a):
+    return f"autofix {tool}: {outcome} · {' '.join(str(a.get('reason') or '').split())}"[:150]
 
 
 def lane_for(a, cfg):
@@ -274,6 +301,38 @@ def finish_card(card_id, run_id, ok, title, comment):
         log(f"card finish failed: {e}")
 
 
+# ── email ───────────────────────────────────────────────────────────────────
+
+GWS_CREDS = HOME / ".google_workspace_mcp" / "credentials"
+
+
+def send_email(subject, body):
+    """Mail JM's own Gmail from itself, with workspace-mcp's stored OAuth
+    (gmail.send). The address is read from the account, never written here.
+    Refreshes in memory only: workspace-mcp owns the credential file.
+    Returns "" when sent, else why not."""
+    try:
+        import base64
+        import warnings
+        from email.mime.text import MIMEText
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")            # py3.9 EOL noise every tick
+            from google.oauth2.credentials import Credentials
+            from googleapiclient.discovery import build
+        files = [f for f in sorted(GWS_CREDS.glob("*.json")) if f.name not in ("oauth.json", "oauth_states.json")]
+        if not files:
+            return f"no workspace-mcp credentials in {GWS_CREDS}"
+        creds = Credentials.from_authorized_user_file(str(files[0]))
+        gm = build("gmail", "v1", credentials=creds, cache_discovery=False)
+        me = gm.users().getProfile(userId="me").execute()["emailAddress"]
+        msg = MIMEText(body, "plain", "utf-8")
+        msg["Subject"], msg["From"], msg["To"] = subject, me, me
+        gm.users().messages().send(userId="me", body={"raw": base64.urlsafe_b64encode(msg.as_bytes()).decode()}).execute()
+        return ""
+    except Exception as e:  # noqa: BLE001 -- the caller falls back to a card
+        return f"{type(e).__name__}: {str(e)[:200]}"
+
+
 # ── the run ─────────────────────────────────────────────────────────────────
 
 def sh(cmd, cwd=None, timeout=120, **kw):
@@ -384,10 +443,12 @@ def run_fix(a, lane, key):
     run_id = dt.datetime.now().strftime("%m%d-%H%M%S")
     tool, t0 = a["tool"], time.time()
     log(f"run {run_id}: {key}")
-    card = open_card(a, lane, run_id)
-    opened = _read_json(OPEN, {})
-    opened[key] = card
-    _write_json(OPEN, opened)
+    card, notified = "", "card"
+    if lane["notify"] != "email":
+        card = open_card(a, lane, run_id)
+        opened = _read_json(OPEN, {})
+        opened[key] = card
+        _write_json(OPEN, opened)
     wt, text, cost, err, files, patch = None, "", 0.0, "", [], None
     try:
         wt = make_worktree(run_id)
@@ -417,10 +478,26 @@ def run_fix(a, lane, key):
                + (f"Patch: {patch}\n" if patch and outcome != "fixed" else "")
                + (f"Needs you: {ask}\n" if ask else "")
                + f"Cost ${cost:.2f}, {int(time.time() - t0)}s.")
-    finish_card(card, run_id, ok, f"{tool}: {ask}", comment)
+    if lane["notify"] == "email":
+        body = (f"{comment}\n\nAlert {a.get('ts')} on {a.get('host')}:\n{str(a.get('detail') or '')[:1500]}\n\n"
+                f"Run log: ~/Library/Logs/autofix.log · record: {RUNS}")
+        why = send_email(email_subject(tool, outcome, a), body)
+        if why:
+            log(f"run {run_id}: email failed ({why}); falling back to a card")
+            try:
+                card = open_card(a, lane, run_id)
+                finish_card(card, run_id, ok, f"{tool}: {ask}", comment + f"\n(email failed: {why})")
+                notified = "card (email failed)"
+            except Exception as e:  # noqa: BLE001 -- runs.jsonl must still get the record
+                log(f"run {run_id}: card fallback failed too: {e}")
+                notified = "none"
+        else:
+            notified = "email"
+    else:
+        finish_card(card, run_id, ok, f"{tool}: {ask}", comment)
     run = {"run": run_id, "ts": dt.datetime.now().isoformat(timespec="seconds"), "key": key, "tool": tool,
            "alert_ts": a.get("ts"), "outcome": outcome, "summary": summary, "ask": ask, "files": files,
-           "patch": str(patch) if patch else "", "card": card, "cost_usd": round(cost, 4),
+           "patch": str(patch) if patch else "", "card": card, "notified": notified, "cost_usd": round(cost, 4),
            "seconds": int(time.time() - t0), "error": err}
     record(run)
     log(f"run {run_id}: {outcome} ({summary or err or ask})")
@@ -454,11 +531,11 @@ def tick(dry_run=False):
     for _, a in fresh:
         lane = lane_for(a, cfg)
         if lane:
-            latest[alert_key(a)] = (a, lane)
+            latest[run_key(a, lane)] = (a, lane)
     today = dt.date.today().isoformat()
     for key, (a, lane) in latest.items():
         prior = _read_json(OPEN, {}).get(key)
-        if prior and card_open(prior):
+        if blocked_by_card(lane, prior, card_open):
             log(f"skip {key}: card {prior} is still open")
             continue
         cap, over = over_cap(a["tool"], lane, load_runs(), today, cfg)

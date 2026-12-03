@@ -1,5 +1,5 @@
 {
-  "_doc": "Lanes for tools/autofix/autofix.py, keyed by the alert's `tool`. paths = globs (repo-relative) a repair agent's patch may touch. resume: auto = the dispatcher applies the patch and runs `health`; hold = the patch waits for JM (autofix.py apply <run>). Only critical alerts from Ix are dispatched. run_0t / run_0r_archive have no lane on purpose: their alerts mean headless claude itself is failing.",
+  "_doc": "Lanes for tools/autofix/autofix.py, keyed by the alert's `tool`. paths = globs (repo-relative) a repair agent's patch may touch. resume: auto = the dispatcher applies the patch and runs `health`; hold = the patch waits for JM (autofix.py apply <run>). Only critical alerts from Ix are dispatched. run_0t / run_0r_archive have no lane on purpose: their alerts mean headless claude itself is failing. notify: card (default; a 😈 Todoist card in dtd) or email (outcome mailed to JM's own Gmail, no card, no points; card only if the email fails).",
   "lanes": {
     "lease-signer": {
       "enabled": true,
@@ -60,7 +60,8 @@
       ],
       "runbook": "tools/did/did-fast.py parse_input + route_items (the 分 log / habit / Todoist routing), tools/tg/janus.py _resolve_part (which runner a typed part goes to)",
       "evidence": "~/vault/z_meta/events/janus-events.*.tsv (action cmd lines are what JM typed)",
-      "brief": "THIS LANE: no job failed. JM typed a command into janus (his time/points TUI) and did-fast could not act on it alone. The alert detail quotes what he typed and did-fast's reason. 1) Work out what he meant, from the command, his past janus commands in the evidence file and config/tasks.json. 2) Make the smallest parser/routing change so that input does the right thing next time, with a regression test in the test file beside the code; run that test file. Never change what an already-working input does. 3) In `ask`, put the exact command he can type into janus now to log what he meant (e.g. `+4 @hcm o314`), then one line on what the patch changes. If his intent is genuinely ambiguous, make no change and say in `ask` what to decide."
+      "brief": "THIS LANE: no job failed. JM typed a command into janus (his time/points TUI) and did-fast could not act on it alone. The alert detail quotes what he typed and did-fast's reason. 1) Work out what he meant, from the command, his past janus commands in the evidence file and config/tasks.json. 2) Make the smallest parser/routing change so that input does the right thing next time, with a regression test in the test file beside the code; run that test file. Never change what an already-working input does. 3) In `ask`, put the exact command he can type into janus now to log what he meant (e.g. `+4 @hcm o314`), then one line on what the patch changes. If his intent is genuinely ambiguous, make no change and say in `ask` what to decide.",
+      "notify": "email"
     }
   }
 }

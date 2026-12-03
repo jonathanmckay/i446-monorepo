@@ -102,3 +102,34 @@ def test_no_patch_result_with_an_ask_keeps_the_ask_when_nothing_can_be_verified(
 def test_lane_brief_reaches_the_agent():
     lane = {**LANE, "brief": "THIS LANE: infer what JM meant"}
     assert "THIS LANE: infer what JM meant" in af.build_brief(alert(), lane, "/tmp/wt")
+
+
+# ── email lanes (2026-12-03) ────────────────────────────────────────────────
+
+EMAIL_LANE = {**af.DEFAULTS, "enabled": True, "notify": "email"}
+
+
+def test_email_lane_key_keeps_distinct_typed_commands_apart():
+    a = alert(tool="janus-intent", reason="no match, needs domain", detail="JM typed '+4 o314'")
+    b = alert(tool="janus-intent", reason="no match, needs domain", detail="JM typed 'WM + JM 1500-1530'")
+    assert af.run_key(a, EMAIL_LANE) != af.run_key(b, EMAIL_LANE)
+    assert af.run_key(a, EMAIL_LANE) == af.run_key(dict(a), EMAIL_LANE)
+    assert af.run_key(a, LANE) == af.run_key(b, LANE) == af.alert_key(a)   # card lanes unchanged
+
+
+def test_email_lane_never_waits_on_a_card():
+    assert not af.blocked_by_card(EMAIL_LANE, "6j6j", lambda _: True)
+    assert af.blocked_by_card(LANE, "6j6j", lambda _: True)
+    assert not af.blocked_by_card(LANE, "6j6j", lambda _: False)
+    assert not af.blocked_by_card(LANE, None, lambda _: True)
+
+
+def test_janus_intent_lane_is_email():
+    cfg = json.load(open(af.CONFIG))
+    assert {**af.DEFAULTS, **cfg["lanes"]["janus-intent"]}["notify"] == "email"
+    assert af.DEFAULTS["notify"] == "card"
+
+
+def test_email_subject_names_outcome_and_reason():
+    s = af.email_subject("janus-intent", "needs_jm", alert(reason="no  match,\nneeds domain"))
+    assert s == "autofix janus-intent: needs_jm · no match, needs domain"
