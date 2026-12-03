@@ -1,14 +1,5 @@
 {
   "version": 1,
-  "tasks": {
-    "progress with org and strategy": {
-      "todoist_id": "6j6fV48CxWJ86MxR",
-      "minutes": 40
-    },
-    "honorable bball": {
-      "todoist_id": "6j6fV49vpxPrj9HP",
-      "minutes": 30
-    }
-  },
-  "last_sync": "2026-12-03T03:55:02.270820-08:00"
+  "tasks": {},
+  "last_sync": "2026-12-03T04:00:09.722671-08:00"
 }
