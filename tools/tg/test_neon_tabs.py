@@ -841,6 +841,36 @@ def test_0n_number_columns_have_no_whitespace_and_xk87_its_own_oranges():
     assert ng.cwidth(line[:line.index("xk22") + 4]) == edge             # a name still ends at its column's right edge
 
 
+def test_0n_today_leaves_out_delayed_habits():
+    """JM 2026-12-03: "can we have the current day for janus ->0n mirror the
+    way it shows on the main page, if a habit is delayed, then it doesn't show
+    up on current day?" Yesterday still lists it; so does today once the delay ends."""
+    heads = ["mee", "日", "2026", "cpap", "charge", "notes", "xk20"]
+    rows = [[[h, 0] for h in heads]] + [[["", 0] for _ in heads] for _ in range(3)]
+    rows.append([[v, 0] for v in ["", "W", "12/2", "", "", "", ""]])
+    rows.append([[v, 0] for v in ["", "T", "12/3", "", "", "", ""]])
+    sh = {"name": "0n", "tab": None, "header_rows": 4, "frozen_cols": 3, "today_row": 5,
+          "cols": [chr(65 + c) for c in range(len(heads))], "row_nums": list(range(1, 7)),
+          "widths": [3] * len(heads), "styles": [[None, None, 0, "l"]], "rows": rows, "skipped_rules": 0}
+    t = nt.Tabs(state_file=Path("/nonexistent/tab.json"), grid_file=Path("/nonexistent/grid.json"))
+    t.snap, t.tab = {"hash": "h", "sheets": [sh]}, 1
+    assert nt.missing(sh, 5) == ["cpap", "charge", "notes"]
+    delayed = {"charge", "cpap"}
+    t.hide_today = lambda name: name in delayed
+    text = lambda: "".join(f[1] for f in t.render(80, 12))
+    first = text()
+    assert nt.missing(sh, 5) == ["notes"]                   # a delayed rating is not asked for either
+    assert nt.missing(sh, 4) == ["cpap", "charge", "notes"]         # yesterday is untouched
+    today = next(ln for ln in first.split("\n") if "12/3" in ln)
+    assert "nts" in today and "chg" not in today and "cp" not in today
+    delayed.clear()                                         # the delay ends: same snapshot, new paint
+    assert "chg" in next(ln for ln in text().split("\n") if "12/3" in ln)
+    delayed.update({"charge", "cpap", "notes"})             # everything open is delayed: an empty
+    assert "all done" not in next(ln for ln in text().split("\n") if "12/3" in ln)    # line, not "all done"
+    t.hide_today = lambda name: 1 / 0                       # a broken lookup hides nothing
+    assert "chg" in next(ln for ln in text().split("\n") if "12/3" in ln)
+
+
 def test_0n_missing_habits_use_short_codes():
     """JM 2026-11-30: "like 2h rather than 2nd hci"."""
     heads = ["mee", "日", "2026", "2nd hci", "slack i9", "zz"]

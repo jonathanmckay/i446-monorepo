@@ -230,3 +230,30 @@ def test_fetch_loop_diverts_prayer_from_habit_rows():
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_0n_tab_today_row_asks_the_same_delay_question(tmp_path):
+    """JM 2026-12-03: "can we have the current day for janus ->0n mirror the
+    way it shows on the main page, if a habit is delayed, then it doesn't show
+    up on current day?" The tab's hook is the strip's two tests (pushed past
+    today, or snoozed in dtd to later today); the tab's today is always today,
+    so a timeline scrolled to another day does not switch it off."""
+    mod = _load_tui()
+    _setup(mod, tmp_path)
+    assert mod.NEON.hide_today is mod._habit_delayed_today
+    now = dtm.datetime.now(TZ)
+    today = now.date().isoformat()
+    tomorrow = (now.date() + dtm.timedelta(days=1)).isoformat()
+    mod.HABIT_CARDS.update({"hiit": [("id-hiit", today)], "notes": [("id-notes", today)]})
+    mod.HABIT_DUES.update({"hiit": [today], "notes": [today], "charge": [tomorrow]})
+    _write_snooze(mod, {"id-hiit": (now + dtm.timedelta(hours=2)).timestamp()})
+    assert mod._habit_delayed_today("hiit")             # snoozed to later today
+    assert mod._habit_delayed_today("charge")           # pushed to tomorrow
+    assert not mod._habit_delayed_today("notes")        # due today, not delayed
+    assert not mod._habit_delayed_today("0g")           # no card on record
+    mod.STATE.day_offset = -1
+    try:
+        assert mod._habit_delayed_today("hiit") and mod._habit_delayed_today("charge")
+        assert not mod._habit_block_snoozed("hiit")     # the strip's own past-day rule is unchanged
+    finally:
+        mod.STATE.day_offset = 0

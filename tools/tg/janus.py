@@ -3141,6 +3141,11 @@ def _habit_deferred(name: str) -> bool:
     skip the check: the cache only describes today."""
     if STATE.day_offset != 0:
         return False
+    return _card_deferred(name)
+
+
+def _card_deferred(name: str) -> bool:
+    """_habit_deferred's test, whatever day the timeline is showing."""
     dues = [d for k in _habit_card_keys(name) for d in HABIT_DUES.get(k, [])]
     if not dues:
         return False
@@ -3226,6 +3231,11 @@ def _habit_block_snoozed(name: str) -> bool:
     Reappears on its own once the time arrives."""
     if STATE.day_offset != 0:
         return False
+    return _card_snoozed(name)
+
+
+def _card_snoozed(name: str) -> bool:
+    """_habit_block_snoozed's test, whatever day the timeline is showing."""
     now = dt.datetime.now(_tz())
     today = now.date().isoformat()
     todays = [cid for k in _habit_card_keys(name)
@@ -3235,6 +3245,19 @@ def _habit_block_snoozed(name: str) -> bool:
         return False
     snoozed = _snoozed_card_ids(now)
     return all(cid in snoozed for cid in todays)
+
+
+def _habit_delayed_today(name: str) -> bool:
+    """The habit's card is pushed past today or delayed in dtd to a later
+    time today: what keeps a chip off the strip's pending line. The 0n tab's
+    today row asks the same question (JM 2026-12-03: "mirror the way it shows
+    on the main page, if a habit is delayed, then it doesn't show up on
+    current day"); its today is always today, so the timeline's day offset
+    does not apply."""
+    return _card_deferred(name) or _card_snoozed(name)
+
+
+NEON.hide_today = _habit_delayed_today
 
 
 def _habit_row(chips: list[tuple[str, str]], budget: int = WIDTH_HINT) -> list[tuple[str, str]]:

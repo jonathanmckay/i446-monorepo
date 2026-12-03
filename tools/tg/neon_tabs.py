@@ -180,6 +180,11 @@ class Tabs:
         # that sheet; (None, None) falls back to them.
         self.row_source = None
         self.book_through: dict = {}
+        # callable(habit name) -> bool: the habit is delayed (its card pushed
+        # past today, or snoozed in dtd to later today), so 0n's today row
+        # does not list it as missing, the same as janus's habit strip (JM
+        # 2026-12-03). Past days are never asked about.
+        self.hide_today = None
         self._restore()
 
     # --- state ---------------------------------------------------------------
@@ -488,14 +493,30 @@ class Tabs:
         sh = self.sheet()
         return self._layout(sh, self.cols, max(4, lines))[3] if sh else max(1, lines - 2)
 
+    def _hidden_today(self, sh: dict | None) -> frozenset:
+        """Names of the habits delayed right now, stored on the sheet for
+        missing() to leave off today's row. Asked on every paint (a delay ends
+        at a clock time); part of the render memo key."""
+        if sh is None or sh["name"] not in MISSING:
+            return frozenset()
+        hidden = frozenset()
+        if self.hide_today is not None:
+            try:
+                hidden = frozenset(n for n in (_name(sh, j) for j in habit_cols(sh)) if self.hide_today(n))
+            except Exception:
+                hidden = frozenset()        # a broken delay lookup must not blank the tab
+        sh["_hidden_today"] = hidden
+        return hidden
+
     def render(self, cols: int, lines: int, handler=None) -> list:
         """Fragments for a `cols` x `lines` pane. `handler` (optional) is
         attached to every fragment so the mouse wheel can scroll the grid."""
         cols, lines = max(20, cols), max(4, lines)
         self.cols = cols
         sh = self.sheet()
+        hidden = self._hidden_today(sh)
         key = (self.tab, cols, lines, (self.snap or {}).get("hash"), self.building, self.error,
-               tuple(self.scroll.get(sh["name"], ())) if sh else (), handler)
+               tuple(self.scroll.get(sh["name"], ())) if sh else (), handler, hidden)
         if self._memo and self._memo[0] == key:
             return self._memo[1]
         out = self._strip(cols)
@@ -507,7 +528,7 @@ class Tabs:
             top, page = self._pos(sh, body_h)
             st = None if sh["name"] in MISSING else _staggered(sh, cols)
             if st:
-                key = key[:6] + (tuple(self.scroll[sh["name"]]), handler)
+                key = key[:6] + (tuple(self.scroll[sh["name"]]), handler, hidden)
                 narrow, header = st
                 out += header
                 hdr = sh["header_rows"]
@@ -524,7 +545,7 @@ class Tabs:
                 self._memo = (key, out)
                 return out
             if sh["name"] in MISSING:
-                key = key[:6] + (tuple(self.scroll[sh["name"]]), handler)
+                key = key[:6] + (tuple(self.scroll[sh["name"]]), handler, hidden)
                 hdr = sh["header_rows"]
                 out += _amount_header(sh, cols)
                 room, r = lines - 2 - HEADER_LINES, hdr + top
@@ -540,7 +561,7 @@ class Tabs:
                 self._memo = (key, out)
                 return out
             # recompute the key now that _pos may have initialised the scroll
-            key = key[:6] + (tuple(self.scroll[sh["name"]]), handler)
+            key = key[:6] + (tuple(self.scroll[sh["name"]]), handler, hidden)
             segs = pages[page] + [[]] * (per - len(pages[page]))
             hdr = sh["header_rows"]
             today = sh.get("today_row")
@@ -1103,13 +1124,17 @@ def _shown(sh: dict, j: int, text: str) -> bool:
     return bool(text.strip()) if _name(sh, j) in RATINGS else _done(text)
 
 
-def missing(sh: dict, r: int) -> list:
+def missing(sh: dict, r: int, delayed: bool = False) -> list:
     """Header names of the did-or-didn't habits row `r` has blank or 0, and
-    of the ratings it has blank."""
+    of the ratings it has blank. Today's row leaves out the delayed ones
+    unless `delayed`."""
     binary, amounts, _ = _split(sh)
     unrated = [_name(sh, j) for j in amounts               # first: a long day's tail is cut to "+N"
                if _name(sh, j) in RATINGS and not sh["rows"][r][j][0].strip()]
-    return unrated + [_name(sh, j) for j in binary if not _done(sh["rows"][r][j][0])]
+    names = unrated + [_name(sh, j) for j in binary if not _done(sh["rows"][r][j][0])]
+    if not delayed and r == sh.get("today_row") and sh.get("_hidden_today"):
+        names = [n for n in names if n not in sh["_hidden_today"]]      # delayed: not asked for today
+    return names
 
 
 def habit_fill(sh: dict, j: int) -> str:
@@ -1273,8 +1298,8 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
                 out += [(style, text), ("", " ")]
         for name in chips:
             out += [("", " "), (habit_fill(sh, names[name]), SHORT.get(name, name))]
-        if i == 0 and not any(lines):
-            out.append((ALL_DONE_STYLE, " all done"))
+        if i == 0 and not any(lines) and not missing(sh, r, delayed=True):
+            out.append((ALL_DONE_STYLE, " all done"))       # not when the rest is only delayed
         if i == len(shown) - 1 and rest:
             out.append((STATUS_STYLE, " +%d" % rest))
         out.append(("", "\n"))
