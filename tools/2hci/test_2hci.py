@@ -80,3 +80,18 @@ def test_credit_monthly_cell_targets_2hci_row_and_month(monkeypatch):
     rows[26][14] = "15.0"
     r2 = m.credit_monthly_cell(11)
     assert r2.get("skipped") and len(writes) == 1
+
+
+def test_stub_reflection_adds_newest_line_under_each_category_once(tmp_path):
+    import importlib.util, datetime as _d
+    from pathlib import Path as _P
+    spec = importlib.util.spec_from_file_location("h2", _P(__file__).with_name("2hci.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    doc = tmp_path / "2hci.md"
+    doc.write_text("---\ntitle: x\n---\n\nintro\n\n## Style\n\n- **2026-10**: old\n\n## Budget\n- **2026-10**: b\n")
+    assert m.stub_reflection(_d.date(2026, 11, 25), doc)
+    t = doc.read_text()
+    assert "## Style\n\n- **2026-11**: \n- **2026-10**: old" in t
+    assert "## Budget\n\n- **2026-11**: \n- **2026-10**: b" in t
+    assert not m.stub_reflection(_d.date(2026, 11, 25), doc)
+    assert doc.read_text() == t

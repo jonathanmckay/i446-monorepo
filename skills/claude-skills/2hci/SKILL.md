@@ -34,6 +34,15 @@ last month's). `[month]` is the month the window ENDS in: `10`, `oct`,
   `deferred:` records. Points = each task's `[N]`. Bare 分 logs
   (`+N @hci`) have no Todoist task and are not counted.
 
+## Reflection (2026-12-03)
+
+After the numbers, the script adds a blank `- **YYYY-MM**: ` line (the month
+the window ends in) under every `## <category>` in
+`~/vault/hcbi/hci/2hci.md` and opens the doc in Obsidian. JM writes there, not
+in Neon. If he dictates the answer instead, file each sentence under the
+category it belongs to (Writing, Style, Home and things, Budget; add a
+`## <category>` when none fits), newest first, in his words.
+
 ## Self-clearing
 
 After the report it marks the `2 hci` card done: did-fast with `--task-id`

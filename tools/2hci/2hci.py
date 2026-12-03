@@ -294,6 +294,49 @@ def mark_done(month: int) -> None:
                    check=False)
 
 
+REFLECTION = Path.home() / "vault/hcbi/hci/2hci.md"
+
+
+def stub_reflection(end: date, path: Path = REFLECTION) -> bool:
+    """Reflection (2026-12-03, JM: a doc that categorizes rather than Neon):
+    under every '## <category>' in the doc, put a blank '- **YYYY-MM**: '
+    line for this window (labelled by the month it ends in) above the older
+    ones. Idempotent. Returns True when the doc changed."""
+    if not path.exists():
+        return False
+    key = f"- **{end:%Y-%m}**:"
+    lines = path.read_text().splitlines()
+    out, changed, i = [], False, 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        if not line.startswith("## "):
+            continue
+        j = i
+        while j < len(lines) and not lines[j].startswith("## "):
+            j += 1
+        if any(l.startswith(key) for l in lines[i:j]):
+            continue
+        # newest first: right under the heading's blank line
+        if i < len(lines) and not lines[i].strip():
+            out.append(lines[i]); i += 1
+        else:
+            out.append("")
+        out.append(key + " ")
+        changed = True
+    if changed:
+        path.write_text("\n".join(out).rstrip("\n") + "\n")
+    return changed
+
+
+def open_reflection(path: Path = REFLECTION) -> None:
+    import urllib.parse
+    rel = str(path.relative_to(Path.home() / "vault"))[:-3]
+    subprocess.run(["open", "obsidian://open?vault=vault&file=" + urllib.parse.quote(rel)],
+                   check=False)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("month", nargs="?")
@@ -326,6 +369,9 @@ def main() -> None:
         print(f"  other hci: {other_pts}分 from {len(other)} task(s)")
         for t in other:
             print(f"    {t['date'][5:]}  [{t['points']}]  {t['content']}")
+        if stub_reflection(end) or REFLECTION.exists():
+            open_reflection()
+            print(f"reflection: {REFLECTION.relative_to(Path.home())} ({end:%Y-%m} line under each category)")
     if not a.no_mark:
         mark_done(end.month)
 
