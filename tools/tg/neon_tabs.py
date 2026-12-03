@@ -91,13 +91,19 @@ LAST_HABIT = "其他人"
 AMOUNT_FROM = "xk20"
 RATINGS = ("cpap",)
 NUMBERS = ("cpap", "i444", "hiit", "新闻")  # did-or-didn't columns that show their number instead (minutes)
-# The xk87 amounts (kid / couple time, NVC): a blank day reads 0, always in the
-# column's own orange (JM 2026-11-30), a different shade each and no gap between
-# them (JM 2026-12-03: "don't need the blank space between", "for each of the
-# xk87 fields, let's make it a different shade of orange"). xk20/22/26/88 are
-# janus's KID_TAG_COLORS and PROJECT_COLORS["xk88"]. A column listed here sits
-# flush against the one on its left, so neighbours must not share a shade.
-ZERO_FILLED = {"xk20": "#ff9100", "xk22": "#ffab40", "xk26": "#ffcc80", "xk88": "#e65100", "NVC": "#bf360c"}
+# The xk87 amounts (kid / couple time, NVC) always take the column's own orange,
+# a different shade each (JM 2026-11-30, then 2026-12-03: "for each of the xk87
+# fields, let's make it a different shade of orange"); a 0 or blank day stays
+# black ("if the val is 0 we can leave it as black"). xk20/22/26/88 are janus's
+# KID_TAG_COLORS and PROJECT_COLORS["xk88"].
+XK_FILL = {"xk20": "#ff9100", "xk22": "#ffab40", "xk26": "#ffcc80", "xk88": "#e65100", "NVC": "#bf360c"}
+# No whitespace between the number columns (JM 2026-12-03: "tighten it further.
+# no whitespace, CPAP should be 1 char. no whitespace in the hcmp cats"): a
+# column is as wide as its widest recent value and no wider. What keeps two
+# full-width neighbours apart is their fill, so a cell Neon leaves unfilled or
+# grey takes the first of these pairs in an even number column and the second
+# in an odd one.
+NEUTRAL_FILL = {None: (None, "#3a3a3a"), "#d9d9d9": ("#d9d9d9", "#a6a6a6"), "#bfbfbf": ("#d9d9d9", "#a6a6a6")}
 HEADER_LINES = 3            # number-column names stagger over this many lines
 SECOND_ROW = ()            # i444 moved into the numbers (JM 2026-11-30: "i444 should be a header")
 NOT_HABITS = {"N color", "⎣∀clr", "#", "", "问学", "词汇", "qft"}   # 问学, 词汇, qft: not shown (JM 2026-11-30)
@@ -1092,10 +1098,8 @@ def _done(text: str) -> bool:
 
 
 def _shown(sh: dict, j: int, text: str) -> bool:
-    """A number cell has something to show: a rating shows its 0 too, and a
-    ZERO_FILLED column always shows (blank reads 0)."""
-    if _name(sh, j) in ZERO_FILLED:
-        return True
+    """A number cell has something to show: a rating shows its 0 too; every
+    other column, the xk87 ones included, is blank at 0."""
     return bool(text.strip()) if _name(sh, j) in RATINGS else _done(text)
 
 
@@ -1131,22 +1135,27 @@ def habit_fill(sh: dict, j: int) -> str:
 
 def _amount_w(sh: dict, j: int) -> int:
     """A number column: its widest value of the last FILL_DAYS days (1-3
-    chars) plus its gap (none for a ZERO_FILLED column). The header is
-    staggered over two lines, so the name does not set the width (JM
-    2026-11-30: "each column really only needs like 2-3 chars")."""
+    chars), with no gap. The header is staggered over HEADER_LINES lines, so
+    the name does not set the width (JM 2026-11-30: "each column really only
+    needs like 2-3 chars")."""
     cache = sh.setdefault("_numw", {})
     if j not in cache:
         end = sh.get("today_row")
         end = len(sh["rows"]) - 1 if end is None else end
         vals = [sh["rows"][r][j][0].strip() for r in range(max(sh["header_rows"], end - FILL_DAYS), end + 1)]
-        cache[j] = max(1, min(3, max((len(v) for v in vals if v), default=1))) + _gap(sh, j)
+        cache[j] = max(1, min(3, max((len(v) for v in vals if v), default=1)))
     return cache[j]
 
 
-def _gap(sh: dict, j: int) -> int:
-    """Blank cells in front of number column j: none when its fill is a fixed
-    shade of its own (ZERO_FILLED), which already sets it off from its neighbour."""
-    return 0 if _name(sh, j) in ZERO_FILLED else 1
+def _amount_bg(sh: dict, k: int, j: int, r: int):
+    """Fill of number column j (the k-th) on row r: an xk87 column's own
+    orange, else Neon's, with the neutral ones told apart by column parity."""
+    fixed = XK_FILL.get(_name(sh, j))
+    if fixed:
+        return fixed
+    bg = sh["styles"][sh["rows"][r][j][1]][0]
+    key = bg.lower() if bg else None
+    return NEUTRAL_FILL[key][k % 2] if key in NEUTRAL_FILL else bg
 
 
 def _lead_w(sh: dict) -> int:
@@ -1243,16 +1252,13 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
     if today is not None and r > today:
         return out + [("", "\n")] * per
     binary, amounts, _ = _split(sh)
-    for j in amounts:
+    for k, j in enumerate(amounts):
         cell = sh["rows"][r][j]
         w = _amount_w(sh, j)
         if _shown(sh, j, cell[0]):
-            bg = ZERO_FILLED.get(_name(sh, j)) or sh["styles"][cell[1]][0]
+            bg = _amount_bg(sh, k, j, r)
             style = ("bg:%s %s" % (bg, _ink(bg))) if bg else ""
-            gap = _gap(sh, j)
-            if gap:
-                out.append(("", " " * gap))
-            out.append((style, _clip(cell[0].strip() or "0", w - gap).rjust(w - gap)))
+            out.append((style, _clip(cell[0].strip(), w).rjust(w)))
         else:
             out.append(("", " " * w))
     lines = _missing_lines(sh, r, cols)

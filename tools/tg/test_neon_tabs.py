@@ -770,7 +770,7 @@ def test_0n_lists_the_habits_not_done(tmp_path):
     lines = text.split("\n")
     assert lines[1].split() == ["xk20"] and lines[2].split() == ["其他人"] and not lines[3].strip()   # staggered header
     assert lines[4].startswith("T 11/24") and "all done" in lines[4]   # today first
-    assert ("bg:#ff9100 #000000", " 5") in frags                # xk columns always orange, 2 wide
+    assert ("bg:#ff9100 #000000", " 5") in frags                # xk20 in its own orange, 2 wide
     assert "W 11/25" in text                                    # open days after today
     assert "M 11/23" not in text                                # yesterday is above, a scroll away
     t.move(drow=-1, body_h=t.body_height(12, 60))
@@ -800,38 +800,45 @@ def test_0n_ratings_numbers_and_second_line(tmp_path):
     out = nt._missing_row(sh, 4, 80, 2)
     text = "".join(f[1] for f in out)
     first = text.split("\n")[0]
-    assert first.split()[:4] == ["M", "11/23", "0", "2"]            # cpap 0, i444 2
-    i = out.index(("bg:#fb15ff #ffffff", "15"))                     # hiit 15, then xk20's 0 flush in its orange
-    assert out[i + 1] == ("bg:%s #000000" % nt.ZERO_FILLED["xk20"], "0")
+    assert first.split()[:2] == ["M", "11/23"]
+    assert [f[1] for f in out[1:4]] == ["0", "2", "15"]            # cpap 0, i444 2, hiit 15: no whitespace between
+    i = out.index(("bg:#fb15ff #ffffff", "15"))                     # hiit 15, flush after i444
+    assert out[i - 1][1] == "2" and out[i + 1] == ("", " ")         # a blank xk20 stays black
 
 
-def test_0n_xk87_columns_sit_flush_each_in_its_own_orange():
-    """JM 2026-12-03: "tighten it? Don't need the blank space between" and "for
-    each of the xk87 fields, let's make it a different shade of orange"."""
-    heads = ["mee", "日", "2026", "hiit", "xk20", "xk22", "xk26", "xk88", "NVC", "其他人"]
+def test_0n_number_columns_have_no_whitespace_and_xk87_its_own_oranges():
+    """JM 2026-12-03: "tighten it? Don't need the blank space between", "for
+    each of the xk87 fields, let's make it a different shade of orange", then
+    "tighten it further. no whitespace, CPAP should be 1 char. no whitespace in
+    the hcmp cats" and "for xk87 cats - if the val is 0 we can leave it as black"."""
+    heads = ["mee", "日", "2026", "cpap", "hiit", "xk20", "xk22", "xk26", "xk88", "NVC", "o314", "冥想", "其他人"]
+    styles = [[None, None, 0, "l"], ["#d9d9d9", "#000000", 0, "r"]]
     rows = [[[h, 0] for h in heads]] + [[["", 0] for _ in heads] for _ in range(3)]
-    rows.append([[v, 0] for v in ["", "M", "11/23", "15", "5", "25", "", "67", "3", "2"]])
+    vals = ["", "M", "11/23", "0", "15", "5", "25", "", "67", "3", "20", "10", "5"]
+    rows.append([[v, 1 if c >= 10 else 0] for c, v in enumerate(vals)])      # the hcmp cells: Neon's low-amount grey
     sh = {"name": "0n", "tab": None, "header_rows": 4, "frozen_cols": 3, "today_row": 4,
           "cols": [chr(65 + c) for c in range(len(heads))], "row_nums": list(range(1, 6)),
-          "widths": [3] * len(heads), "styles": [[None, None, 0, "l"]], "rows": rows, "skipped_rules": 0}
+          "widths": [3] * len(heads), "styles": styles, "rows": rows, "skipped_rules": 0}
+    nums = nt._split(sh)[1]
+    names = {nt._name(sh, j): j for j in nums}
+    assert [nt._amount_w(sh, j) for j in nums] == [1, 2, 1, 2, 1, 2, 1, 2, 2, 1]     # cpap 1 char; the widest value, no gap
     xk = ["xk20", "xk22", "xk26", "xk88", "NVC"]
-    shades = [nt.ZERO_FILLED[n] for n in xk]
-    assert len(set(shades)) == len(xk)                  # no two alike, so flush neighbours stay apart
+    assert len({nt.XK_FILL[n] for n in xk}) == len(xk)                  # no two alike
     out = nt._missing_row(sh, 4, 80, 1)
-    cells = [f for f in out if f[0].startswith("bg:") and f[0] != nt.TODAY_STYLE]
-    assert [f[0].split()[0][3:] for f in cells] == shades
-    assert [f[1] for f in cells] == ["5", "25", "0", "67", "3"]      # blank xk26 reads 0
-    i = out.index(cells[0])
-    assert out[i:i + 5] == cells                        # nothing between them
-    assert out[i - 2:i] == [("", " "), ("", "15")]      # hiit keeps its own gap, xk20 sits flush against it
-    assert out[i + 5] == ("", " ")                      # and so does the column after the block
-    names = {nt._name(sh, j): j for j in nt._split(sh)[1]}
-    assert nt._amount_w(sh, names["xk22"]) == 2 and nt._amount_w(sh, names["hiit"]) == 3
+    cells = out[1:1 + len(nums)]                                        # the number cells follow the date directly
+    assert "".join(f[1] for f in cells) == "015525 67320105"           # nothing between the columns
+    bg = lambda f: f[0].split()[0][3:] if f[0].startswith("bg:") else None
+    assert [bg(f) for f in cells[2:7]] == [nt.XK_FILL["xk20"], nt.XK_FILL["xk22"], None,
+                                           nt.XK_FILL["xk88"], nt.XK_FILL["NVC"]]
+    assert cells[4] == ("", " ")                                        # xk26 blank: black, no 0
+    # neutral neighbours differ by column parity: cpap (0) unfilled, hiit (1) tinted; the three greys alternate
+    assert bg(cells[0]) is None and bg(cells[1]) == "#3a3a3a"
+    assert [bg(f) for f in cells[7:]] == ["#a6a6a6", "#d9d9d9", "#a6a6a6"]
+    assert all(bg(a) != bg(b) for a, b in zip(cells, cells[1:]))
     header = "".join(f[1] for f in nt._amount_header(sh, 80)).split("\n")
-    for n in ("xk20", "xk22"):                          # a name still ends at its column's right edge
-        edge = nt._lead_w(sh) + sum(nt._amount_w(sh, j) for j in nt._split(sh)[1][:nt._split(sh)[1].index(names[n]) + 1])
-        line = next(ln for ln in header if n in ln)
-        assert ng.cwidth(line[:line.index(n) + len(n)]) == edge
+    edge = nt._lead_w(sh) + sum(nt._amount_w(sh, j) for j in nums[:nums.index(names["xk22"]) + 1])
+    line = next(ln for ln in header if "xk22" in ln)
+    assert ng.cwidth(line[:line.index("xk22") + 4]) == edge             # a name still ends at its column's right edge
 
 
 def test_0n_missing_habits_use_short_codes():
