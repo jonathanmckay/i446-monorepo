@@ -48,7 +48,7 @@
   },
   "2nd-hci": {
    "match": "2nd hci",
-   "content": "2nd hci (15) [7]",
+   "content": "2nd hci (5) [7]",
    "due_string": "every day",
    "labels": [
     "0neon",
