@@ -26,6 +26,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -101,7 +102,17 @@ LINE_GROUPS = {"0分": {"span": ("D",), "lines": (("G", "O"), ("P", "Y"))}}
 # 2026-11-30 later: 问学 is out (unused); cpap is a 0-3 rating recorded every
 # day (its number shows, 0 included, and a blank day lists it as missing); i444
 # is a number too and sits at the start of a day's second line.
-MISSING = {"0n"}
+MISSING = {"0n", "1n"}
+# 1n the same way, one row per week (JM 2026-12-04: "make the 1n more like the
+# 0n - for habits that record an amount leave it in, otherwise just show me
+# habits that are not done for a week"; the location column A goes, which the
+# missing layout already leaves out). Its amount columns are the minute-priced
+# ones -- "/m" in the sheet's rate row (B = "[]") -- plus kids nature, which has
+# held minutes since 2026-10. The Target and rate rows are header rows
+# (neon_grid's 1n split, header_rows 5). No delayed-habit hiding and no 1n card
+# chips: those are 0n's (a card due Saturday is not "delayed" this week).
+WEEKLY_SPEC = {"last": "1 kids nature", "amount_rate": "/m", "amounts": ("1 kids nature",),
+               "not_habits": {"", "∑", "avg"}, "future": 2, "width": 4, "queue": False}
 LAST_HABIT = "其他人"
 AMOUNT_FROM = "xk20"
 RATINGS = ("cpap",)
@@ -133,6 +144,14 @@ SHORT = {"睡觉": "睡", "wake up": "wak", "i447": "447", "charge": "chg", "i44
          "slack m5x2": "slm", "ibx m5x2": "ibm", "m5x2 stats": "stm", "早餐": "早", "cpap": "cp"}
 MISSING_LINES = 3           # lines one day may wrap onto; the rest is "+N"
 FUTURE_DAYS = 14
+
+
+def _spec(sh: dict) -> dict:
+    """The missing-view settings of sheet sh: 0n's constants, or WEEKLY_SPEC."""
+    if sh.get("name") == "1n":
+        return WEEKLY_SPEC
+    return {"last": LAST_HABIT, "amount_from": AMOUNT_FROM, "numbers": NUMBERS, "ratings": RATINGS,
+            "second": SECOND_ROW, "not_habits": NOT_HABITS, "future": FUTURE_DAYS, "width": 3, "queue": True}
 FILL_DAYS = 60             # habit fills are read from this many recent days
 _GREYS = {"#d9d9d9", "#bfbfbf", "#7f7f7f", "#808080", "#000000", "#ffffff", "#222222"}
 # One line a day when the pane is wide enough (JM 2026-11-30, 0分: "if you
@@ -437,7 +456,7 @@ class Tabs:
     # --- scrolling -----------------------------------------------------------
     def _body(self, sh: dict) -> int:
         if sh["name"] in MISSING and sh.get("today_row") is not None:
-            end = min(len(sh["rows"]), sh["today_row"] + 1 + FUTURE_DAYS)
+            end = min(len(sh["rows"]), sh["today_row"] + 1 + _spec(sh)["future"])
             return max(0, end - sh["header_rows"])                       # two weeks of open space after today
         return max(0, len(sh["rows"]) - sh["header_rows"])
 
@@ -526,7 +545,7 @@ class Tabs:
         """Names of the habits delayed right now, stored on the sheet for
         missing() to leave off today's row. Asked on every paint (a delay ends
         at a clock time); part of the render memo key."""
-        if sh is None or sh["name"] not in MISSING:
+        if sh is None or sh["name"] not in MISSING or not _spec(sh)["queue"]:
             return frozenset()
         hidden = frozenset()
         if self.hide_today is not None:
@@ -540,7 +559,7 @@ class Tabs:
     def _day_chips(self, sh: dict | None) -> tuple:
         """The extra chips by day, stored on the sheet for the 0n queue;
         returned hashable for the render memo key."""
-        if sh is None or sh["name"] not in MISSING:
+        if sh is None or sh["name"] not in MISSING or not _spec(sh)["queue"]:
             return ()
         chips = {}
         if self.day_chips is not None:
@@ -1143,23 +1162,31 @@ def _staggered(sh: dict, cols: int):
 def habit_cols(sh: dict) -> list:
     """Indices into sh["cols"] of the habit columns: from the first column
     after the frozen ones up to LAST_HABIT's, minus NOT_HABITS headers."""
+    spec = _spec(sh)
     out = []
     for j in range(sh["frozen_cols"], len(sh["cols"])):
         name = sh["rows"][0][j][0].strip()
-        if name not in NOT_HABITS:
+        if name not in spec["not_habits"]:
             out.append(j)
-        if name == LAST_HABIT:
+        if name == spec["last"]:
             break
     return out
 
 
 def _split(sh: dict) -> tuple:
     """(did-or-didn't columns, first-line number columns, second-line number columns)."""
+    spec = _spec(sh)
     hab = habit_cols(sh)
     names = [sh["rows"][0][j][0].strip() for j in hab]
-    k = names.index(AMOUNT_FROM) if AMOUNT_FROM in names else len(hab)
-    rating = [j for j, n in zip(hab, names) if n in NUMBERS]
-    second = [j for j, n in zip(hab, names) if n in SECOND_ROW]
+    if "amount_rate" in spec:           # 1n: the rate row marks the amount columns
+        rate = next((row for row in sh["rows"][:sh["header_rows"]]
+                     if sh["frozen_cols"] and row[sh["frozen_cols"] - 1][0].strip() == "[]"), None)
+        amounts = [j for j, n in zip(hab, names)
+                   if n in spec["amounts"] or (rate and spec["amount_rate"] in rate[j][0])]
+        return [j for j in hab if j not in amounts], amounts, []
+    k = names.index(spec["amount_from"]) if spec["amount_from"] in names else len(hab)
+    rating = [j for j, n in zip(hab, names) if n in spec["numbers"]]
+    second = [j for j, n in zip(hab, names) if n in spec["second"]]
     binary = [j for j in hab[:k] if j not in rating and j not in second]
     return binary, rating + hab[k:], second
 
@@ -1175,7 +1202,7 @@ def _done(text: str) -> bool:
 def _shown(sh: dict, j: int, text: str) -> bool:
     """A number cell has something to show: a rating shows its 0 too; every
     other column, the xk87 ones included, is blank at 0."""
-    return bool(text.strip()) if _name(sh, j) in RATINGS else _done(text)
+    return bool(text.strip()) if _name(sh, j) in _spec(sh).get("ratings", ()) else _done(text)
 
 
 def missing(sh: dict, r: int, delayed: bool = False) -> list:
@@ -1184,7 +1211,7 @@ def missing(sh: dict, r: int, delayed: bool = False) -> list:
     unless `delayed`."""
     binary, amounts, _ = _split(sh)
     unrated = [_name(sh, j) for j in amounts               # first: a long day's tail is cut to "+N"
-               if _name(sh, j) in RATINGS and not sh["rows"][r][j][0].strip()]
+               if _name(sh, j) in _spec(sh).get("ratings", ()) and not sh["rows"][r][j][0].strip()]
     names = unrated + [_name(sh, j) for j in binary if not _done(sh["rows"][r][j][0])]
     if not delayed and r == sh.get("today_row") and sh.get("_hidden_today"):
         names = [n for n in names if n not in sh["_hidden_today"]]      # delayed: not asked for today
@@ -1230,7 +1257,7 @@ def _amount_w(sh: dict, j: int) -> int:
         end = sh.get("today_row")
         end = len(sh["rows"]) - 1 if end is None else end
         vals = [sh["rows"][r][j][0].strip() for r in range(max(sh["header_rows"], end - FILL_DAYS), end + 1)]
-        cache[j] = max(1, min(3, max((len(v) for v in vals if v), default=1)))
+        cache[j] = max(1, min(_spec(sh)["width"], max((len(v) for v in vals if v), default=1)))
     return cache[j]
 
 
@@ -1270,7 +1297,7 @@ def _amount_header(sh: dict, cols: int) -> list:
             edge += _amount_w(sh, j)
             if k % HEADER_LINES != line:
                 continue
-            name = _name(sh, j)
+            name = re.sub(r"\s*\{[^}]*\}", "", _name(sh, j))
             start = max(cursor + (1 if cursor else 0), edge - neon_grid.cwidth(name))
             text += " " * (start - cursor) + name
             cursor = start + neon_grid.cwidth(name)

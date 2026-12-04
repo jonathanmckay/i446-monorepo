@@ -298,16 +298,16 @@ def test_hcbi_targets_match_the_weekly_review():
 
 
 def test_a_split_part_reads_its_source_sheet(tmp_path):
-    sh = _sheet("1n")
+    sh = _sheet("2n")                   # 1n itself renders as the weekly missing view
     sh["source"] = "1n+"
     sh["live"] = {"row": 50, "excel_row": 51, "cells": {"D": {"fmt": "0", "base": [None, None, False, None], "rules": []}}}
     t = _tabs(tmp_path, [sh])
     asked = []
     t.row_source = lambda name, row, cols: asked.append((name, row)) or ({"D": 77}, "10:00:00")
     assert t.refresh_live() is True
-    assert asked == [("1n+", 51)] and "1n" in t.book_through
+    assert asked == [("1n+", 51)] and "2n" in t.book_through
     t.select(1)
-    assert t.names() == ["janus", "1n"] and "   77" in _text(t.render(80, 24))
+    assert t.names() == ["janus", "2n"] and "   77" in _text(t.render(80, 24))
 
 
 def test_strip_marks_current_tab_and_scrolls(tmp_path):
@@ -1030,3 +1030,38 @@ def test_hcbi_net_for_the_week_sits_under_week():
 def test_hcbi_tab_reads_hcb():
     """JM 2026-12-04: the hcbi tab is labelled hcb in the strip; the sheet keeps its name."""
     assert nt.TAB_LABEL["hcbi"] == "hcb"
+
+
+def _weekly():
+    """A 1n-shaped sheet: location, week label, two binary habits, two /m amounts."""
+    names = ["", "5", "1s", "1 f693", "family", "1 kids nature", "∑"]
+    rows = [[[n, 0] for n in names],
+            [["", 0]] * 7, [["", 0]] * 7,
+            [[v, 0] for v in ["", "[] Target", "45", "30", "120", "120", "1012"]],
+            [[v, 0] for v in ["", "[]", "45", "30", "1/m", "120", ""]],
+            [[v, 0] for v in ["sf21", "11.4", "1", "1", "42", "120", "388"]],
+            [[v, 0] for v in ["sf21", "12.1", "1", "", "", "80", "290"]],
+            [[v, 0] for v in ["sf21", "12.2", "", "", "", "", ""]]]
+    return {"name": "1n", "source": "1n+", "tab": None, "header_rows": 5, "frozen_cols": 2,
+            "today_row": 6, "cols": ["A", "B", "C", "D", "E", "F", "G"], "widths": [5] * 7,
+            "styles": [[None, None, False, None]], "rows": rows, "skipped_rules": 0, "live": None}
+
+
+def test_1n_weekly_view_numbers_for_amounts_chips_for_undone():
+    """JM 2026-12-04: 1n like 0n, one row per week; amounts stay, done/not
+    habits show only when not done; no location column."""
+    sh = _weekly()
+    binary, amounts, second = nt._split(sh)
+    assert [nt._name(sh, j) for j in amounts] == ["family", "1 kids nature"]   # /m, and kids nature
+    assert [nt._name(sh, j) for j in binary] == ["1s", "1 f693"] and second == []
+    assert nt.missing(sh, 6) == ["1 f693"] and nt.missing(sh, 5) == []
+    text = _text(nt._missing_row(sh, 6, 80, 1))
+    assert text.startswith("12.1") and "sf21" not in text and "1 f693" in text and "80" in text
+
+
+def test_1n_never_hides_or_adds_0n_queue_chips(tmp_path):
+    t = _tabs(tmp_path, [_weekly()])
+    t.hide_today = lambda name: True
+    t.day_chips = lambda: {"12.1": [("x", "")]}
+    t.select(1)
+    assert "1 f693" in _text(t.render(80, 24))

@@ -45,7 +45,7 @@ from pathlib import Path
 
 SRC = Path.home() / "Library" / "CloudStorage" / "OneDrive-Personal" / "vault-excel" / "Neon分v12.2.xlsx"
 OUT = Path.home() / ".cache" / "janus" / "neon-grid.json"
-VERSION = 17
+VERSION = 18
 
 # Per-sheet view settings. Neon has no usable freeze panes (only 0s897 has
 # one, and openpyxl reports its scroll position, not the split), so the pinned
@@ -114,7 +114,7 @@ SHEETS = {
     # right, and the annual table at the bottom, which goes last as 4n.
     # "frozen" names the last frozen column of a part.
     "1n+":     {"header_rows": 3, "date_col": "B", "frozen_cols": 2,
-                "split": [{"name": "1n", "rows": [1, 57]},
+                "split": [{"name": "1n", "rows": [1, 57], "header_rows": 5},   # + the Target and /m rate rows
                           {"name": "2n", "rows": [61, 90], "cols": ["A", "P"], "header_rows": 1,
                            "frozen": "B", "widths": {"A": 3, "B": 20}},
                           {"name": "3n", "rows": [61, 102], "cols": ["Y", "AI"], "header_rows": 1,
