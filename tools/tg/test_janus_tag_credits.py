@@ -195,3 +195,21 @@ def test_event_rows_right_justified_entry_rows_left():
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_edit_prefill_carries_the_entry_tags():
+    """JM 2026-12-04: "when I select a task to edit in janus it loses tags"."""
+    mod = _load_tui()
+    start = dtm.datetime(2026, 12, 4, 10, 21, tzinfo=mod._tz())
+    item = {"raw_desc": "GTA presentation", "project_id": None, "entry_ids": [1],
+            "start_dt": start, "dur_min": 38, "tags": ["业写", "😈"]}
+    assert mod._entry_edit_prefill(item) == "GTA presentation 1021-1059 #业写"
+
+
+def test_edit_tags_are_the_full_set_and_keep_hidden_ones():
+    mod = _load_tui()
+    f = mod._edit_final_tags
+    assert f(["业写", "😈"], ["业写"], ["业写"]) is None            # untouched
+    assert f(["业写", "😈"], ["业写"], []) == ["😈"]                # deleted in the line
+    assert f(["业写"], ["业写"], ["业写", "-1"]) == ["-1", "业写"]  # one added
+    assert f([], [], []) is None

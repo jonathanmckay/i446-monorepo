@@ -1650,7 +1650,25 @@ def _entry_edit_prefill(item: dict) -> str:
     # empty new command line, so fall back to the full form.
     if rng and _is_placeholder(item.get("raw_desc") or ""):
         return rng.strip() + " "
-    return f"{item['raw_desc']}{suffix}{rng}"
+    # The entry's tags ride along as "#tag" tokens (JM 2026-12-04: "when I
+    # select a task to edit in janus it loses tags"), as the phone's edit
+    # dialog already does. The apply side reads them back as the full set, so
+    # deleting one here removes it. The agent marker is not his to edit.
+    tags = "".join(f" #{t}" for t in (item.get("tags") or []) if t != AGENT_TAG)
+    return f"{item['raw_desc']}{suffix}{rng}{tags}"
+
+
+AGENT_TAG = "😈"
+_EDIT_TAG_RE = re.compile(r"(?:^|\s)#(\S+)")
+
+
+def _edit_final_tags(existing: list, prefilled: list, typed: list) -> list | None:
+    """The tag set an edit leaves on an entry, or None for "leave them alone".
+    `prefilled` are the tags Enter put in the line: one still there stays, one
+    deleted is removed, anything new is added. Tags the line never showed
+    (the agent marker) are kept."""
+    final = sorted((set(existing) - set(prefilled)) | set(typed))
+    return None if final == sorted(set(existing)) else final
 
 
 def _empty_gap_prefill(item: dict) -> str:
@@ -5739,6 +5757,7 @@ def render_all() -> list[tuple[str, str]]:
             "entry_ids": [cur_id] if cur_id is not None else [],
             "start_dt": cur_start,
             "project_id": STATE.current.get("project_id"),
+            "tags": list(STATE.current.get("tags") or []),
             "running": True,
         })
     # Hold the viewport where it is once the selection marker expires —
@@ -7801,12 +7820,20 @@ def _on_enter(event):
             fields["project_id"] = pid
         new_value_tags: list[str] = []
         if tags:
-            # Merge with the entry's existing tags (update_entry REPLACES).
             ent = _find_entry(ids)
             existing = list((ent or {}).get("tags") or [])
-            fields["tags"] = sorted(set(existing) | set(tags))
             new_value_tags = [t for t in tags
                               if t in VALUE_TAGS and t not in existing]
+        if tags or target.get("prefill_tags"):
+            ent = _find_entry(ids)
+            existing = list((ent or {}).get("tags") or [])
+            if ent is None:
+                # Entry not in memory (a day further back): never drop what
+                # can't be seen, only add.
+                existing = list(target.get("prefill_tags") or [])
+            final = _edit_final_tags(existing, target.get("prefill_tags") or [], tags)
+            if final is not None:
+                fields["tags"] = final
         if time_range:
             start_dt = _hhmm_to_dt(edit_date, time_range[0])
             if time_range[1] is None:
@@ -7841,7 +7868,7 @@ def _on_enter(event):
                 if done_code:
                     done_cmd += f" @{done_code}"
                 done_cmd += f" {split}" if split else f" [{points}]"
-                done_cmd += "".join(f" #{t}" for t in (fields.get("tags") or ent.get("tags") or []))
+                done_cmd += "".join(f" #{t}" for t in (fields["tags"] if "tags" in fields else ent.get("tags") or []))
                 if edit_date != dt.datetime.now(_tz()).date():
                     done_cmd += f" {edit_date.month}/{edit_date.day}"
             else:
@@ -8000,7 +8027,10 @@ def _on_enter(event):
                                  "contiguous": item.get("contiguous", True)}
             if shown is not None:
                 STATE.edit_target.update(shown_pts=shown, row=item)
-            input_buffer.text = _prefill_with_points(_entry_edit_prefill(item), shown)
+            prefill = _entry_edit_prefill(item)
+            if _EDIT_TAG_RE.search(prefill):
+                STATE.edit_target["prefill_tags"] = _EDIT_TAG_RE.findall(prefill)
+            input_buffer.text = _prefill_with_points(prefill, shown)
             input_buffer.cursor_position = len(input_buffer.text)
             return
         if kind == "empty":
