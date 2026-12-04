@@ -26,11 +26,17 @@ row (**today**, by default; col D).
 | 霓虹 (num) | K | ⌈ ceiling (others) | V |
 | 帮助 (num) | L | ⌊ floor (others) | W |
 | 身体 (num) | M | Motivation → **following day** (today) row | D |
-| Body Notes | N | | |
+| Body Notes | N | NVC · do better | AC |
 
 `霓虹 / 帮助 / 身体` and the `⌈ / ⌊ / x̄` fields are numbers, entered manually
 (no auto-computation). Empty fields are skipped on write, so blanks never
 overwrite existing cells.
+
+**NVC 分** is not a 0s897 column either: a positive number runs
+`did-fast "nvc N M/D" --past-ok` for the **reviewed** day, writing 0n!AO on
+that day's row (0分!X sums it, so the credit lands on the day the NVC
+happened). Blank or 0 writes nothing. It replaced the daily "NVC (3) [3]"
+Todoist card on 2026-12-04; `/did nvc` still works by hand.
 
 The **last** field, **Points checked? (1 = mark 0l done)**, is *not* a neon
 column — it's an action toggle: enter `1` and on save the form runs `did-fast 0l`

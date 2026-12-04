@@ -399,3 +399,45 @@ def test_late_mark_gets_the_long_timeout_and_the_form_asks_the_card():
     assert "str(DID_FAST), *late]" in m and "timeout=LATE_0L_TIMEOUT" in m
     assert z.LATE_0L_TIMEOUT >= 400          # 0n-backfill budgets ~330s
     assert "dated_card_review_date() or target" in m
+
+
+# --- NVC (JM 2026-12-04: the daily NVC card moved into 0s, credit to the reviewed day)
+
+def test_nvc_points_never_written_to_0s897():
+    today, tomorrow = z.daemon_writes({"nvc": "5"})
+    assert today == [] and tomorrow == []
+
+
+def test_nvc_better_goes_to_col_AC_of_reviewed_day():
+    today, _ = z.daemon_writes({"nvc_better": "listen first"})
+    assert today == [{"col": "AC", "value": "listen first", "mode": "text"}]
+
+
+def test_nvc_args_target_the_reviewed_day_past_ok():
+    assert z.nvc_args({"nvc": "5"}, dt.date(2026, 12, 3)) == ["nvc 5 12/3", "--past-ok"]
+    assert z.nvc_args({"nvc": "2.5"}, dt.date(2026, 12, 3)) == ["nvc 2.5 12/3", "--past-ok"]
+
+
+def test_nvc_blank_zero_or_junk_writes_nothing():
+    for v in ("", "0", "abc", "-3"):
+        assert z.nvc_args({"nvc": v}, dt.date(2026, 12, 3)) == []
+
+
+def test_points_checked_still_last():
+    assert z.FIELDS[-1][0] == "points_checked"
+
+
+def test_nvc_only_form_is_not_treated_as_empty(monkeypatch, tmp_path):
+    monkeypatch.setattr(z, "RECOVERY_DIR", tmp_path)
+    monkeypatch.setattr(z, "run_form", lambda target: {"nvc": "4"})
+    calls = []
+
+    class P:
+        stdout = '{"0n_write": {"ok": true}}'
+        stderr = ""
+
+    monkeypatch.setattr(z, "run_bounded", lambda cmd, **kw: calls.append(cmd) or P())
+    monkeypatch.setattr(z, "write_answers", lambda a, t: "OK")
+    monkeypatch.setattr(z.sys, "argv", ["0s.py", "2026-12-03"])
+    assert z.main() == 0
+    assert calls and calls[0][-2:] == ["nvc 4 12/3", "--past-ok"]

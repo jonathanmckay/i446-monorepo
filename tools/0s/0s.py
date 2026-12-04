@@ -71,6 +71,11 @@ FIELDS = [
     ("learn_others", "Learnings (others)",          "T", "today",    "textml"),
     ("ceil2",        "⌈  ceiling (others)",         "V", "today",    "num"),
     ("floor2",       "⌊  floor (others)",           "W", "today",    "num"),
+    # NVC (JM 2026-12-04, replaces the daily "NVC (3) [3]" card): points, not a
+    # 0s897 column -- did-fast writes them to the REVIEWED day's 0n!AO, which
+    # 0分!X sums, so the credit lands on the day the NVC happened. Blank/0 = skip.
+    ("nvc",          "NVC 分",                       None, None,      "num"),
+    ("nvc_better",   "NVC · do better",             "AC", "today",    "textml"),
     ("motivation",   "Motivation (for today)",      "D", "tomorrow", "text"),
     # Not a neon column (col=None → never written to Excel). 1 marks 0l done via
     # did-fast; 0 or blank leaves it. Kept last so Enter/Tab on it saves.
@@ -159,6 +164,19 @@ def late_0l_args(target: _dt.date, today: _dt.date | None = None) -> list[str]:
     if os.environ.get("DTD_TASK_ID"):
         args += ["--task-id", os.environ["DTD_TASK_ID"]]
     return args
+
+
+def nvc_args(answers: dict, target: _dt.date) -> list[str]:
+    """did-fast arguments that put the NVC 分 on the reviewed day's 0n row.
+    --past-ok writes that date's cell with none of today's side effects; a
+    target that is did-fast's today just runs the plain `/did nvc N` path,
+    which is what the old card did. [] = nothing to write (blank, 0, junk)."""
+    val = (answers.get("nvc") or "").strip()
+    if not _is_num(val) or float(val) <= 0:
+        return []
+    n = float(val)
+    n = int(n) if n == int(n) else n
+    return ["nvc %s %d/%d" % (n, target.month, target.day), "--past-ok"]
 
 
 def _is_num(s: str) -> bool:
@@ -413,7 +431,7 @@ def main() -> int:
         return 0
 
     filled = sum(1 for k, _l, col, *_ in FIELDS if col and (answers.get(k) or "").strip())
-    if not filled and not answers.get("points_checked", "").strip():
+    if not filled and not answers.get("points_checked", "").strip() and not nvc_args(answers, target):
         # Esc on an untouched form (opened by accident from dtd): no ssh
         # round trip, no "writing 0 fields" (2026-10-16).
         print("0s → nothing filled, nothing written.")
@@ -488,6 +506,21 @@ def main() -> int:
             raise RuntimeError(fail_reason)
 
         _writer.queue(_mark_0l, tag="0l")
+
+    nvc = nvc_args(answers, target)
+    if nvc:
+        def _mark_nvc():
+            proc = run_bounded(["/usr/bin/python3", str(DID_FAST), *nvc], timeout=120,
+                               env=dict(os.environ, DIDFAST_WATCHDOG_SECS="110"))
+            try:
+                on_write = json.loads(proc.stdout).get("0n_write") or {}
+            except (json.JSONDecodeError, AttributeError):
+                raise RuntimeError((proc.stderr or proc.stdout or "unknown").strip()[:200])
+            if not on_write.get("ok"):
+                raise RuntimeError(on_write.get("error") or "nvc 0n write failed")
+            return "NVC %s → 0n %s" % (nvc[0].split()[1], _mdy(target))
+
+        _writer.queue(_mark_nvc, tag="nvc")
 
     def _write_neon():
         return write_answers(answers, target)
