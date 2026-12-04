@@ -444,18 +444,6 @@
     "rent": "1627.00"
   },
   {
-    "unit_id": 581,
-    "property_name": "rl16",
-    "unit": "C20",
-    "tenant_name": "Valero, Love H.",
-    "status": "Eligible",
-    "lease_sign_date": "2026-10-23",
-    "move_in": "2026-12-01",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-12-01",
-    "rent": "1195.00"
-  },
-  {
     "unit_id": 595,
     "property_name": "rl16",
     "unit": "D10",
@@ -796,7 +784,7 @@
     "property_name": "c313",
     "unit": "20",
     "tenant_name": "Vasyliev, Oleksandr",
-    "status": "Eligible",
+    "status": "Pending",
     "lease_sign_date": null,
     "move_in": "2024-08-01",
     "renewal_start_date": null,
@@ -2223,7 +2211,7 @@
     "unit_id": 653,
     "property_name": "s129",
     "unit": "2",
-    "tenant_name": "Jones, Emma F.",
+    "tenant_name": "Garvey, Shawn C.",
     "status": "Eligible",
     "lease_sign_date": "2025-03-17",
     "move_in": "2025-04-20",
