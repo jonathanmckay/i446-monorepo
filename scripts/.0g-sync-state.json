@@ -1,5 +1,18 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-04T08:00:07.177506-08:00"
+  "tasks": {
+    "1n done for the week including f693": {
+      "todoist_id": "6j76wwq9GmfW3jpF",
+      "minutes": 40
+    },
+    "presentation on gta vi to asha": {
+      "todoist_id": "6j76wwmvmjV7Xq32",
+      "minutes": 40
+    },
+    "1500分": {
+      "todoist_id": "6j76wwpVM8p8f3Q6",
+      "minutes": 60
+    }
+  },
+  "last_sync": "2026-12-04T10:00:06.856701-08:00"
 }
