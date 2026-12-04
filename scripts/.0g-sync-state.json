@@ -1,10 +1,6 @@
 {
   "version": 1,
   "tasks": {
-    "1500 分 「50」": {
-      "todoist_id": "6j6w9mq25Fmc3Cpc",
-      "minutes": 15
-    },
     "write brian roles and expectations {20} [60]": {
       "todoist_id": "6j6w9mmmqFj2w8rR",
       "minutes": null
@@ -14,5 +10,5 @@
       "minutes": 40
     }
   },
-  "last_sync": "2026-12-03T16:00:06.773568-08:00"
+  "last_sync": "2026-12-03T18:00:05.601711-08:00"
 }
