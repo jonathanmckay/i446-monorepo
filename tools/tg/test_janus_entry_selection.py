@@ -387,7 +387,8 @@ def test_enter_on_selected_entry_arms_edit_and_prefills_input():
     mod.input_buffer.text = ""
     _binding(mod, "enter").handler(_FakeEvent())
     assert mod.STATE.event_sel is None
-    assert mod.STATE.edit_target == {"ids": [7], "date": today.date(), "contiguous": True}
+    assert mod.STATE.edit_target == {"ids": [7], "date": today.date(), "start_dt": today.replace(hour=9),
+                                     "contiguous": True}
     assert mod.input_buffer.text == "carolina 1|1 @i9"
 
 
@@ -470,7 +471,8 @@ def test_enter_on_selected_running_entry_prefills_open_ended_range():
     mod.STATE.event_sel = mod._sel_key(item)
     mod.input_buffer.text = ""
     _binding(mod, "enter").handler(_FakeEvent())
-    assert mod.STATE.edit_target == {"ids": [9], "date": today.date(), "contiguous": True}
+    assert mod.STATE.edit_target == {"ids": [9], "date": today.date(), "start_dt": today.replace(hour=7, minute=0),
+                                     "contiguous": True}
     assert mod.input_buffer.text == "eat 0700-"
 
 
@@ -736,7 +738,8 @@ def _armed_completed_entry(mod, hour=9):
                           "start_dt": today.replace(hour=hour),
                           "end_dt": today.replace(hour=hour, minute=30)}]
     mod.STATE.entries_yday = []
-    mod.STATE.edit_target = {"ids": [7], "date": today.date(), "contiguous": True}
+    mod.STATE.edit_target = {"ids": [7], "date": today.date(), "start_dt": today.replace(hour=9),
+                                     "contiguous": True}
     return today
 
 

@@ -166,6 +166,28 @@ def test_stop_wants_points_only_for_long_unrecorded_i9(monkeypatch):
     assert not MOD._stop_wants_points({"start": "garbage", "project_id": 1, "description": "x"}, NOW)
 
 
+
+def test_second_ctrl_s_on_the_points_question_just_stops(monkeypatch):
+    """2026-12-04: ^S on a long i9 timer asked for 分, and every further ^S
+    asked again -- no way to stop without answering. The second ^S stops."""
+    monkeypatch.setattr(MOD, "toggl_project_code", lambda pid, desc=None: "i9")
+    monkeypatch.setattr(MOD, "_points_recorded_today", lambda desc: (False, 0))
+    cur = {"start": (NOW - dtm.timedelta(minutes=150)).isoformat(), "project_id": 1,
+           "description": "Insights Weekly Deep Dive"}
+    assert MOD._stop_route(cur, NOW, None) == "done"
+    asked = {"desc": "Insights Weekly Deep Dive", "start_dt": NOW, "code": "i9"}
+    assert MOD._stop_route(cur, NOW, asked) == "stop"
+    # A finished row's question belongs to that row, not the running timer.
+    row = dict(asked, row_key="x 1000-1100 @i9")
+    assert MOD._stop_route(cur, NOW, row) == "done"
+    assert MOD._stop_route(None, NOW, None) == "stop"
+
+
+def test_ctrl_s_handler_routes_through_stop_route():
+    src = (HERE / "janus.py").read_text()
+    body = src.split('@kb.add("c-s")', 1)[1].split("@kb.add(", 1)[0]
+    assert "_stop_route(" in body and "STATE.done_target = None" in body
+
 # ── untracked since ───────────────────────────────────────────────────────
 def test_untracked_since_reads_the_gap_after_the_last_completed_entry():
     MOD.STATE.day_offset = 0; MOD.STATE.current = None; MOD.STATE.entries_known = True
@@ -194,3 +216,24 @@ def test_ride_bonus_note_only_for_bare_signed_grants_with_a_code():
     assert MOD._ride_bonus_note("0915-1000 XTECH @i9 [45]") == "0915-1000 XTECH @i9 [45]"
     MOD.STATE.current = None; MOD.STATE.entries = []
     assert MOD._ride_bonus_note("+15 @i9") == "+15 @i9"             # nothing to ride on
+
+
+# ── edit armed on an entry /done has since recreated (2026-12-04) ─────────
+def test_edit_follows_an_entry_done_recreated_under_a_new_id():
+    """⏎ on the points question ran /done (delete + recreate, new id); the
+    row was selected for editing before janus re-read Toggl, so the edit
+    trimmed the recreated copy and 404'd on the dead id."""
+    t13 = dtm.datetime(2026, 12, 4, 13, 0, tzinfo=TZ)
+    fresh = [{"id": 4644093578, "start_dt": t13}, {"id": 7, "start_dt": t13 + dtm.timedelta(hours=3)}]
+    assert MOD._live_edit_ids([4644093428], t13, fresh) == [4644093578]
+    assert MOD._live_edit_ids([7], t13, fresh) == [7]                 # still live: untouched
+    assert MOD._live_edit_ids([1], t13 - dtm.timedelta(hours=1), fresh) is None  # gone, no heir
+    assert MOD._live_edit_ids([1, 2], t13, fresh) is None             # merged rows: refuse
+    assert MOD._live_edit_ids([9], t13, fresh + [{"id": 9}]) == [9]   # running timer, not yet listed
+
+
+def test_edit_target_carries_its_start_and_is_remapped_before_trim():
+    src = (HERE / "janus.py").read_text()
+    assert '"start_dt": item["start_dt"],' in src
+    head = src.split("target = STATE.edit_target", 1)[1]
+    assert head.index("_live_edit_ids(") < head.index("trim_range")

@@ -1827,6 +1827,24 @@ def _apply_tag_credit(tag: str, mins: int, day: dt.date) -> int | None:
     return mins
 
 
+def _live_edit_ids(ids: list, start: dt.datetime | None, entries: list) -> list | None:
+    """The ids an armed edit should write to NOW.
+
+    did-fast's /done deletes an entry and recreates it under a new id; an
+    edit armed on the row before janus re-read Toggl kept the dead id, so
+    its trim cut the recreated copy as an "overlap" and the PUT 404'd
+    (2026-12-04, twice). A single missing id maps to the one entry that now
+    starts at the same minute; no such entry → None (refuse, touch nothing)."""
+    live = {e.get("id") for e in entries}
+    if all(i in live for i in ids):
+        return ids
+    if len(ids) != 1 or start is None:
+        return None
+    same = [e for e in entries if e.get("start_dt") is not None
+            and abs((e["start_dt"] - start).total_seconds()) < 60]
+    return [same[0]["id"]] if len(same) == 1 else None
+
+
 def _find_entry(entry_ids: list) -> dict | None:
     for e in STATE.entries + STATE.entries_yday:
         if e.get("id") in entry_ids:
@@ -5933,6 +5951,20 @@ def _stop_wants_points(cur: dict, now: dt.datetime) -> bool:
     return not recorded
 
 
+def _stop_route(cur: dict | None, now: dt.datetime, pending: dict | None) -> str:
+    """What ^S does: "done" (resolve or ask for the 分 first) or "stop".
+
+    A second ^S while the 分 question for the RUNNING timer is up means
+    "just stop it" (JM 2026-12-04: "janus won't let me stop a timer without
+    putting in points" -- each ^S re-asked, and ⏎ = 0 still logged a credit).
+    A finished row's question (it carries a row_key) is not the timer's."""
+    if pending is not None and not pending.get("row_key"):
+        return "stop"
+    if cur and _stop_wants_points(cur, now):
+        return "done"
+    return "stop"
+
+
 # ── Untracked-since (2026-10-17) ───────────────────────────────────────────
 UNTRACKED_WARN_MIN = 30
 
@@ -7449,7 +7481,7 @@ def _run_current_timer_done(app) -> None:
         STATE.event_sel = None
         STATE.done_target = {"desc": raw_desc, "start_dt": start, "code": code}
         input_buffer.text = ""
-        ask(f'points for "{raw_desc}"? total (40) or rate (.5/m), ⏎ = 0')
+        ask(f'points for "{raw_desc}"? total (40) or rate (.5/m), ⏎ = 0, ^S = stop, no 分')
         return
     if path == "credited":
         # Crossed off in dtd first: its task points are already in, so the
@@ -7714,6 +7746,16 @@ def _on_enter(event):
         target = STATE.edit_target
         STATE.edit_target = None
         ids, edit_date = target["ids"], target["date"]
+        if STATE.entries_known and "start_dt" in target:
+            # The running timer counts as live even before fetch_today lists it.
+            cur = [{"id": STATE.current.get("id")}] if STATE.current else []
+            live_ids = _live_edit_ids(ids, target["start_dt"],
+                                      STATE.entries + STATE.entries_yday + cur)
+            if live_ids is None:
+                input_buffer.reset()
+                flash("that entry was replaced since you selected it — select it again", 6.0)
+                return
+            ids = live_ids
         contiguous = target.get("contiguous", len(ids) == 1)
         text = input_buffer.text.strip()
         input_buffer.reset()
@@ -8024,6 +8066,7 @@ def _on_enter(event):
             STATE.event_sel = None
             shown = _edit_shown_points(item)
             STATE.edit_target = {"ids": item["entry_ids"], "date": item["start_dt"].date(),
+                                 "start_dt": item["start_dt"],
                                  "contiguous": item.get("contiguous", True)}
             if shown is not None:
                 STATE.edit_target.update(shown_pts=shown, row=item)
@@ -8751,14 +8794,23 @@ def _(event):
 
 @kb.add("c-s")
 def _(event):
-    if STATE.current and _stop_wants_points(STATE.current, dt.datetime.now(_tz())):
+    pend = STATE.done_target
+    route = _stop_route(STATE.current, dt.datetime.now(_tz()), pend)
+    if route == "stop" and pend is not None and not pend.get("row_key"):
+        # ^S again on the timer's 分 question: drop the question, plain stop.
+        STATE.done_target = None
+        STATE.pending_ask = ""
+        input_buffer.reset()
+        JE.emit("action", "stop", (), "no 分 (^S on the points question)")
+    elif route == "done":
         # A ≥20m i9 timer stopped plainly is exactly where 分 leaked all
         # week (2026-10-17): route the stop through /done so the points
         # get resolved or asked for. Same stop, one extra question at most.
         JE.emit("action", "stop", (), "→ done (long i9 timer)")
         _run_current_timer_done(event.app)
         return
-    JE.emit("action", "stop", (), "")
+    else:
+        JE.emit("action", "stop", (), "")
     flash("stopping…")
 
     async def _stop():
