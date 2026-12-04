@@ -112,6 +112,7 @@ def __getattr__(name):
 
 TG_FAST = str(Path("~/i446-monorepo/tools/tg/tg-fast.py").expanduser())
 DID_FAST = str(Path("~/i446-monorepo/tools/did/did-fast.py").expanduser())
+SALAT_FAST = str(Path("~/i446-monorepo/tools/did/salat-fast.py").expanduser())
 # Layout widths track the actual pane. janus is the narrow companion to dtd:
 # on a tty we measure the real column count so a wider 1/8-XDR pane shows fuller
 # descriptions (and a narrower one never overflows the pane — the old fixed 50
@@ -6170,6 +6171,35 @@ def _auto_sleep_tick(entries: list, yday_entries: list) -> None:
         JE.emit("action", "auto_sleep", (), f"settle ({p.get('reason', '')})")
 
 
+# /s (JM 2026-12-04: "make it so that janus can accept /s commands"): the
+# prayer counter, same as the /s skill. "/s" = +1, "/s N" = set today's ص
+# cell to N. "/ص" is accepted too (the retired skill name, same script).
+_S_CMD_RE = re.compile(r"^/(?:s|ص)(?:\s+(\S+))?$")
+
+
+def parse_s_command(text: str) -> str | None:
+    """"" for /s (+1), the count text for /s N, None when not a /s command.
+    The count is passed through as typed: salat-fast.py normalizes ٣/三."""
+    m = _S_CMD_RE.match(text.strip())
+    if not m:
+        return None
+    return m.group(1) or ""
+
+
+def run_salat_fast(count: str) -> str:
+    """salat-fast.py's one line ("ص: N"), or an err: line."""
+    try:
+        proc = subprocess.run(["python3", SALAT_FAST, *([count] if count else [])],
+                              capture_output=True, text=True, timeout=30,
+                              stdin=subprocess.DEVNULL)
+        out = (proc.stdout or proc.stderr or "").strip().splitlines()
+        return out[-1] if out else "(no output)"
+    except subprocess.TimeoutExpired:
+        return "err: salat-fast timed out"
+    except Exception as e:  # noqa: BLE001
+        return f"err: {e}"
+
+
 def parse_d_command(text: str) -> tuple[str, str] | None:
     """`/d <task>` (2026-10-06): add <task> to the todo list AND start working
     on it now. Returns (todoist_content, timer_command): the content keeps
@@ -8011,6 +8041,23 @@ def _on_enter(event):
             event.app.invalidate()
 
         event.app.create_background_task(_guarded(event.app, _ate_run(), quiet=True))
+        return
+
+    # /s: the prayer counter (salat-fast.py). Today's row only -- the script
+    # has no date argument -- so a past-day view refuses rather than miscredit.
+    s_count = parse_s_command(text)
+    if s_count is not None:
+        if STATE.day_offset:
+            flash("/s counts today's prayers — go back to today first", 5.0)
+            return
+
+        async def _s_run():
+            flash(await asyncio.to_thread(run_salat_fast, s_count), 6.0)
+            event.app.invalidate()
+            await _refresh_parallel(fetch_habits_today)
+            event.app.invalidate()
+
+        _enqueue_work(event.app, "/s" + (f" {s_count}" if s_count else ""), _s_run)
         return
 
     # Project-code typo guard (2026-10-17: "@9" cost a Toggl 400 and a
