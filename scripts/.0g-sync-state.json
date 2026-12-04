@@ -1,14 +1,5 @@
 {
   "version": 1,
-  "tasks": {
-    "write brian roles and expectations {20} [60]": {
-      "todoist_id": "6j6w9mmmqFj2w8rR",
-      "minutes": null
-    },
-    "weekly update sent": {
-      "todoist_id": "6j6w9vx979hF5M54",
-      "minutes": 40
-    }
-  },
-  "last_sync": "2026-12-04T03:55:02.170859-08:00"
+  "tasks": {},
+  "last_sync": "2026-12-04T04:00:10.921316-08:00"
 }
