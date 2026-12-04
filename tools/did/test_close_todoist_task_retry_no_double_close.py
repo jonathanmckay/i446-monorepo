@@ -86,7 +86,8 @@ class CloseRetryTests(unittest.TestCase):
         tid, ok, err = _df.close_todoist_task("1", expected_due="2026-10-15")
         self.assertTrue(ok, err)
         self.assertEqual(fake.posts, 1)
-        self.assertEqual(fake.gets, 1)   # only the post-close verify, no pre-read
+        # duplicate-close activity check + post-close verify (bug 2026-11-25)
+        self.assertEqual(fake.gets, 2)
 
     def test_batch_passes_cached_due_through(self):
         """close_todoist_tasks hands each task's cached due to the retry check."""

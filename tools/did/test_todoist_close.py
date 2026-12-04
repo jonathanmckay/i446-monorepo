@@ -44,6 +44,14 @@ def _mk_http_error(code: int, body: bytes = b"err"):
 
 
 class CloseTodoistTask(unittest.TestCase):
+    def setUp(self):
+        # These tests count raw urlopen calls for POST/verify mechanics; the
+        # duplicate-close activity check has its own test
+        # (test_close_dedup_recent_completion.py).
+        saved = df._recent_recurring_close
+        df._recent_recurring_close = lambda *a, **k: None
+        self.addCleanup(setattr, df, "_recent_recurring_close", saved)
+
     def test_success_then_verify_archived_404(self):
         """Close returns 204; verify GET 404 → ok (archived)."""
         calls = []

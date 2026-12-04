@@ -23,7 +23,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo
@@ -3375,6 +3375,42 @@ def _close_landed(task_id: str, expected_due: str | None) -> bool:
     return bool(expected_due) and due is not None and due != expected_due
 
 
+DUP_CLOSE_WINDOW_S = 120
+
+
+def _recent_recurring_close(task_id: str, window_s: int = DUP_CLOSE_WINDOW_S,
+                            now: datetime | None = None) -> str | None:
+    """Server-side duplicate check: the event_date of a 'completed' event on
+    this RECURRING task within the last `window_s` seconds, else None.
+
+    Bug 2026-11-25: weekly "1 s897" was closed twice 14s apart (06:57:10,
+    06:57:24) by a Python-urllib client; the second close ate the 12/2
+    occurrence and the card never showed that week. Every local guard here
+    (completed-today, cached due) is per-host and per-cache, so the check has
+    to ask Todoist. The activity log, not the live due date: a due date that
+    moved forward can also be a legit reschedule in the app with dtd's cache
+    a few minutes stale, and skipping that close would be silent. A
+    reschedule logs 'updated', never 'completed'. Fails open (None)."""
+    try:
+        _s, body = _todoist_request(
+            f"{TODOIST_BASE}/activities?object_type=item&object_id={task_id}"
+            f"&event_type=completed&limit=1", "GET", timeout=5.0)
+        events = (json.loads(body) or {}).get("results") or []
+    except Exception:
+        return None
+    if not events:
+        return None
+    ev = events[0]
+    if not (ev.get("extra_data") or {}).get("is_recurring"):
+        return None
+    try:
+        when = datetime.fromisoformat(ev["event_date"].replace("Z", "+00:00"))
+    except Exception:
+        return None
+    now = now or datetime.now(timezone.utc)
+    return ev["event_date"] if 0 <= (now - when).total_seconds() <= window_s else None
+
+
 def close_todoist_task(task_id: str, _retry: bool = True,
                        expected_due: str | None = None) -> tuple[str, bool, str | None]:
     """POST /tasks/{id}/close, then verify. Returns (id, ok, error).
@@ -3387,8 +3423,20 @@ def close_todoist_task(task_id: str, _retry: bool = True,
     the task back (_close_landed) and skip the retry when the first close
     evidently went through. `expected_due` is the due date the caller saw
     before closing (the cache's), which is what makes that check exact for a
-    recurring task."""
+    recurring task.
+
+    Before the first POST, _recent_recurring_close asks Todoist whether this
+    recurring task was completed in the last DUP_CLOSE_WINDOW_S seconds by
+    anyone (another did-fast run, another host, the app); if so the POST is
+    skipped and the close reported ok, so dtd does not retry it."""
     url = f"{TODOIST_BASE}/tasks/{task_id}/close"
+    if _retry:
+        prior = _recent_recurring_close(task_id)
+        if prior:
+            print(f"did-fast: skipped duplicate close of {task_id}: recurring task "
+                  f"already completed at {prior} (within {DUP_CLOSE_WINDOW_S}s)",
+                  file=sys.stderr)
+            return task_id, True, None
     try:
         _todoist_request(url, method="POST")
     except Exception as e:
