@@ -78,6 +78,10 @@ FLUSH = {"2n", "3n", "4n"}
 # One line a day, the rest of the columns on further pages (JM 2026-11-26, hcbi:
 # "each day can have a row and I'm willing to scroll for it").
 ONE_LINE = {"hcbi"}
+# Tab strip labels that differ from the sheet name (JM 2026-12-04: "for hcbi in
+# janus ... rename to hcb"). Display only: the sheet, snapshot and saved tab
+# state keep the workbook's name.
+TAB_LABEL = {"hcbi": "hcb"}
 # Fixed lines instead of greedy wrapping (JM 2026-11-29, 0分: "1: 分 / block
 # 2: 分 / category, and then they are both indented past the 分 sum for the
 # day, which will fill both lines with its color"). `span` columns open every
@@ -633,7 +637,7 @@ class Tabs:
         tabs = self.sheets()
         cells = []
         for i, name in enumerate(names):
-            label = " %s " % name
+            label = " %s " % TAB_LABEL.get(name, name)
             if i == self.tab:
                 color = tabs[i - 1].get("tab") if i else None
                 style = "bold bg:%s %s" % (color or "#d0d0d0", _ink(color or "#d0d0d0"))
@@ -948,7 +952,17 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
                 bits.append("hcbp %s %+d" % (quarter, round(v)))
             break
     bits.append("week %+d" % round(sum(_num(rows[r][y][0]) or 0 for r in week)))
-    out = [[("bold", _clip(" " + MEAL_SEP.join(bits), cols)), ("", "\n")]]
+    head = " " + MEAL_SEP.join(bits)
+    out = [[("bold", _clip(head, cols)), ("", "\n")]]
+    # Under "week": the week's net hcb 分, ∑(AA + Y) over the hcb week so far
+    # less HCBI_NET_TARGET for every day of it, today included (JM 2026-12-04:
+    # "total points - 131 daily average expected pace").
+    if all(c in sh["cols"] for c in HCBI_NET):
+        got = sum(_num(rows[r][ci(c)][0]) or 0 for r in week for c in HCBI_NET)
+        v = round(got - HCBI_NET_TARGET * len(week))
+        pad = neon_grid.cwidth(head) - neon_grid.cwidth(bits[-1])
+        out.append([("", _clip(" " * pad, cols)),
+                    (HCBI_NET_FILL if v > 0 else "bold", _clip("net %+d" % v, max(0, cols - pad))), ("", "\n")])
 
     # 2. the dozen, then protein / kcal / caf / hcbp as the sheet fills them, every
     # column as wide as its total; 3. the hcb week's sums, coloured (like the
@@ -1021,7 +1035,8 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         mid = [(n[1], _rpad(n[0], nw))] if nw else []
         return [lead] + mid + [(st, _rpad(t, widths[k])) for k, (t, st) in enumerate(items[:fit])] + [("", "\n")]
 
-    out.append([("", "\n")])
+    if len(out) == 1:
+        out.append([("", "\n")])                          # the weekly net line, when there is one, is the gap
     for i, r in enumerate(days):
         out.append(cells_line(date(i, r), [(texts[k][i], _cell_style(sh, rows[r][ci(plan[k][0])]) if r <= today else "")
                                            for k in range(len(plan))],

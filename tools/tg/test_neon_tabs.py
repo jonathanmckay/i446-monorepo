@@ -1005,3 +1005,28 @@ def test_hcbi_week_shows_the_days_net_between_weekday_and_beans():
     assert ("bold", " -151") in frags and ("bold", " -187") in frags
     assert lines[6].startswith("target        ")
     assert nt.hcbi_panel(_hcbi(), 80)[2][1][1].startswith("   3") # no AA on the sheet: no column
+
+
+def test_hcbi_net_for_the_week_sits_under_week():
+    """JM 2026-12-04: "under the week let's put the net score for the week
+    (i.e. total points - 131 daily average expected pace)": ∑(AA + Y) over
+    the hcb week less 131 a day, on line 2, starting under "week"."""
+    sh = _hcbi()
+    sh["cols"].append("AA")
+    sh["widths"].append(4)
+    for i, row in enumerate(sh["rows"]):
+        row.append(["∑c" if i == 0 else "", 0])
+    aa = sh["cols"].index("AA")
+    sh["rows"][4][aa] = ["116.7", 0]
+    sh["rows"][5][aa] = ["-20", 0]
+    lines = "".join(f[1] for ln in nt.hcbi_panel(sh, 80) for f in ln).split("\n")
+    assert lines[1].lstrip() == "net -187"
+    assert lines[1].index("net") == lines[0].index("week")
+    assert lines[2].startswith("11/22 Th")                  # replaces the gap, no extra height
+    plain = "".join(f[1] for ln in nt.hcbi_panel(_hcbi(), 80) for f in ln).split("\n")
+    assert "net" not in plain[1]                             # no AA on the sheet: no line
+
+
+def test_hcbi_tab_reads_hcb():
+    """JM 2026-12-04: the hcbi tab is labelled hcb in the strip; the sheet keeps its name."""
+    assert nt.TAB_LABEL["hcbi"] == "hcb"
