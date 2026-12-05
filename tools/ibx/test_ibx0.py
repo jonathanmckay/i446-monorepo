@@ -1,5 +1,6 @@
 """Regression tests for ibx0.py."""
 import ast
+import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -633,6 +634,22 @@ def test_old_batch_close_is_gone_and_counts_mode_never_closes():
     body = src[i:src.index('if __name__ == "__main__":', i)]
     assert "_autoclose_habits" not in body and "_publish_snapshot" not in body
     assert "write_snapshot" in body and 'os.environ["IBX_HEADLESS"] = "1"' in body
+
+
+def test_unchanged_snapshot_is_rewritten_well_before_badge_expiry():
+    """JM 2026-12-04: ibx s897 at zero showed nothing in CLI dtd. An unchanged
+    snapshot was rewritten only at 9 min old, so with the 5 min launchd tick
+    it could reach 14 min, and Syncthing lag pushed it past the 15 min badge
+    expiry on Straylight. Worst case now: threshold + one tick + 2 min sync."""
+    import plistlib
+    import inbox_counts as ic
+    src = IBX_ALL_PY.read_text()
+    i = src.index("def headless_counts(")
+    assert "prev_age < UNCHANGED_REWRITE_S" in src[i:src.index("\ndef ", i + 1)]
+    m = re.search(r"^UNCHANGED_REWRITE_S = (\d+)", src, re.M)
+    plist = Path(__file__).resolve().parents[2] / "scripts" / "launchd" / "com.jm.ibx-counts.plist"
+    tick = plistlib.loads(plist.read_bytes())["StartInterval"] if plist.exists() else 300
+    assert int(m.group(1)) + tick + 120 < ic.MAX_AGE_S
 
 
 def test_fetchers_report_per_channel_success():

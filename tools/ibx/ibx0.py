@@ -2140,6 +2140,11 @@ def _own_snapshot():
         return None, None
 
 
+# Rewrite an unchanged snapshot once it is this old. With the 5 min launchd
+# tick the file is never older than ~10 min, well inside the 15 min expiry.
+UNCHANGED_REWRITE_S = 270
+
+
 def headless_counts(timeout=60, if_older=0):
     """--counts: one quiet fetch cycle, write the per-habit snapshot for dtd,
     never close anything (see the auto-close rules above). Run by launchd on
@@ -2149,9 +2154,13 @@ def headless_counts(timeout=60, if_older=0):
 
     ``--if-older N`` (2026-11-15): do nothing when this host's snapshot is
     younger than N seconds, so a tick never overwrites what a live ibx tab
-    just wrote from its own queue. An unchanged result is rewritten only once
-    the file nears dtd's 15 min badge expiry: every write makes terminal dtd
-    reload and Syncthing ship the file."""
+    just wrote from its own queue. An unchanged result is skipped only while
+    the file is under UNCHANGED_REWRITE_S old: every write makes terminal dtd
+    reload and Syncthing ship the file, but waiting until 9 min let a tick
+    land at up to 14 min, and with Syncthing lag the badge on Straylight
+    expired (15 min) and blanked. An inbox sitting at zero is the longest
+    unchanged stretch, so ibx s897 showed nothing instead of 0 (JM
+    2026-12-04)."""
     import io
     import signal
     prev, prev_age = _own_snapshot()
@@ -2180,7 +2189,7 @@ def headless_counts(timeout=60, if_older=0):
     signal.alarm(0)
     if (prev is not None and prev_age is not None
             and prev.get("habits") == snap["habits"]
-            and 0 <= prev_age < _ic.MAX_AGE_S - 360):
+            and 0 <= prev_age < UNCHANGED_REWRITE_S):
         print(json.dumps({"skipped": "unchanged", "habits": snap["habits"],
                           "-1ibx": _ritual_badge()}, ensure_ascii=False))
         return
