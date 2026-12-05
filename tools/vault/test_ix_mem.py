@@ -142,7 +142,7 @@ def test_swap_scored_on_gb_used_and_peak_names_its_tabs():
 
 def test_tabs_are_trimmed_to_host_and_path_and_calm_run_is_found():
     m = _load("ix_mem_sample", "ix_mem_sample.py")
-    out = "https://app.diagrams.net/#G13lL3%23x\nhttps://mail.google.com/mail/u/0/?tab=rm#inbox\n\nhttp://localhost:5558/\n"
-    assert m.parse_tabs(out) == ["app.diagrams.net", "mail.google.com/mail/u/0", "localhost:5558"]
+    out = "https://app.diagrams.net/#G13lL3%23x, https://mail.google.com/mail/u/0/?tab=rm#inbox, http://localhost:5558/a,b\n"
+    assert m.parse_tabs(out) == ["app.diagrams.net", "mail.google.com/mail/u/0", "localhost:5558/a,b"]
     s = [{"ts": "a", "chrome_mb": 500}, {"ts": "b", "chrome_mb": 8000}, {"ts": "c", "chrome_mb": 600}, {"ts": "d", "chrome_mb": 500}]
     assert m._calm_since(s) == "c" and m._calm_since(s[:2]) is None

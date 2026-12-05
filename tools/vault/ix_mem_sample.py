@@ -86,10 +86,11 @@ TAB_MAX, TAB_CHARS = 40, 90
 
 
 def parse_tabs(out: str) -> list[str]:
-    """One URL per line → host + path, no query string or fragment, capped."""
+    """osascript's `URL of tabs of windows` (URLs joined by ", ") → host +
+    path, no query string or fragment, capped."""
     tabs = []
-    for line in out.splitlines():
-        u = line.strip()
+    for u in re.split(r",\s+(?=[a-z][a-z0-9+.-]*:)|\n", out.strip()):
+        u = u.strip()
         if not u:
             continue
         u = re.sub(r"^https?://", "", u)
@@ -98,23 +99,30 @@ def parse_tabs(out: str) -> list[str]:
     return tabs[:TAB_MAX]
 
 
+TABS_REMOTE = ("/usr/bin/perl -e 'alarm 8; exec @ARGV' /usr/bin/osascript -e "
+               "'tell application \"Google Chrome\" to get URL of tabs of windows'")
+
+
 def chrome_tabs() -> dict:
     """The tabs open in the default Chrome, so a memory peak names its pages
     (2026-12-05: three weekly reviews flagged Chrome at 8 to 13 GB and none
     could say which tab; the sample only had process totals). Never launches
-    Chrome, and a refused or hung Apple Event is recorded, not raised."""
+    Chrome, and a refused or hung Apple Event is recorded, not raised.
+    The query runs through `ssh localhost`, whose sessions hold the macOS
+    automation permission for Chrome that cron may lack, and under a perl
+    alarm: a hung osascript left behind blocks every later query to Chrome
+    (seen while building this, with a multi-line script fed on stdin)."""
     if not _run(["/usr/bin/pgrep", "-x", "Google Chrome"]).strip():
         return {}
-    script = ('tell application "Google Chrome"\n set o to ""\n repeat with w in windows\n repeat with t in tabs of w\n'
-              ' set o to o & (URL of t) & linefeed\n end repeat\n end repeat\n return o\nend tell')
     try:
-        r = subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True, text=True, timeout=10)
+        r = subprocess.run(["/usr/bin/ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "localhost", TABS_REMOTE],
+                           capture_output=True, text=True, timeout=15)
     except subprocess.TimeoutExpired:
-        return {"tabs_error": "osascript timed out"}
+        return {"tabs_error": "tab capture timed out"}
     except OSError as e:
         return {"tabs_error": str(e)[:80]}
     if r.returncode != 0:
-        return {"tabs_error": (r.stderr or "osascript failed").strip()[:80]}
+        return {"tabs_error": (r.stderr or "tab capture failed").strip()[:80]}
     return {"tabs": parse_tabs(r.stdout)}
 
 
