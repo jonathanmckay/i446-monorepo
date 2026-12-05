@@ -44,7 +44,7 @@ from pathlib import Path
 
 DTD = (Path(__file__).resolve().parent / "dtd.sh").read_text()
 
-RESET_SEQ = r"\033[?1002l\033[?1003l\033[?1000h\033[?1006h"
+RESET_SEQ = r"\033[?1002l\033[?1003l"   # motion strip only since 2026-12-05 (see test_mouse_on_only_from_fzf_side)
 DRAIN = "while read -t 0.05 -k 1 _discard"
 
 
@@ -136,3 +136,25 @@ def test_list_reload_script_resets_mouse_modes_after_python_not_in_stdout():
     # here is the row data fzf reads back as the reload payload; writing the
     # reset sequence there would corrupt the list instead of the query.
     assert "> /dev/tty" in after_py
+
+
+BINDS_ENDING_MOUSE_ON = ("alt-enter", "ctrl-s", "ctrl-d", "ctrl-x", "ctrl-v", "alt-up",
+                         "alt-down", "ctrl-k", "ctrl-z", "ctrl-r", "ctrl-t", "enter", "ctrl-l")
+
+
+def test_mouse_on_only_from_fzf_side():
+    # 2026-12-05 ("garbage scroll reports", ESC[<64;38;42M echoed over the
+    # list): fzf's Pause(false) on a > 1s action turns mouse OFF and the tty
+    # cooked + ECHO, and Resume(false) never turns mouse back on. The scripts
+    # used to re-enable it (1000h/1006h) while fzf could still be paused, so
+    # wheel ticks were echoed. Now no generated script enables mouse; each slow
+    # bind ends with $DTD_MOUSE_ON, a fast execute-silent run after fzf resumed.
+    m = re.search(r'^DTD_MOUSE_ON="execute-silent\(printf .*1000h.*1006h.*> /dev/tty\)"$', DTD, re.M)
+    assert m, "DTD_MOUSE_ON must re-enable click+SGR mouse on /dev/tty"
+    rest = DTD[:m.start()] + DTD[m.end():]
+    assert "1000h" not in rest and "1006h" not in rest, \
+        "only DTD_MOUSE_ON may enable mouse (a script doing it can run while fzf is paused)"
+    for key in BINDS_ENDING_MOUSE_ON:
+        line = re.search(rf'--bind "{re.escape(key)}:[^\n]*', DTD).group(0)
+        assert line.endswith('+$DTD_MOUSE_ON" \\'), f"{key} bind must end with +$DTD_MOUSE_ON"
+

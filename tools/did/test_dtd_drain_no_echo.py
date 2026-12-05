@@ -50,7 +50,7 @@ CLICK = b"\x1b[<0;18;19M"  # SGR left-button press, col 18 row 19 (from the scre
 
 # The pre-fix drain block, kept verbatim as the harness control.
 OLD_DRAIN = (
-    "printf '\\033[?1002l\\033[?1003l\\033[?1000h\\033[?1006h' > /dev/tty 2>/dev/null || true\n"
+    "printf '\\033[?1002l\\033[?1003l' > /dev/tty 2>/dev/null || true\n"
     + DRAIN + "\n"
 )
 

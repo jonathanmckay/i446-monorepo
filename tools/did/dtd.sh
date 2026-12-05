@@ -218,6 +218,16 @@ DTD_TIMER="/tmp/dtd-$DTD_ID.timer"
 DTD_PORT="/tmp/dtd-$DTD_ID.port"
 DTD_HDRGEN="/tmp/dtd-$DTD_ID.hdrgen"
 # Stuck-tty guard, POSTed by the watcher as transform($DTD_TTYGUARD) (see the tty guard note there).
+# Mouse back on after a bind chain (2026-12-05, "garbage scroll reports"). An
+# action blocking > 1s makes fzf Pause(false): mouse OFF, tty cooked + ECHO.
+# Resume(false) restores raw mode but never mouse (fzf src/tui/light.go:
+# enableModes only on Resume(true)). The action scripts used to re-enable it
+# themselves (click + SGR enable) while fzf could still be paused, so every wheel
+# tick until fzf resumed was echoed as ESC[<64;38;42M text over the list.
+# Now the scripts only strip motion modes (1002l/1003l) and each slow bind
+# ends with this: a fast execute-silent (never long enough to pause) that runs
+# with fzf back in charge of the tty, so reports are parsed, never echoed.
+DTD_MOUSE_ON="execute-silent(printf '\\033[?1000h\\033[?1006h' > /dev/tty)"
 DTD_TTYGUARD="python3 '$HOME/i446-monorepo/tools/did/dtd_tty_guard.py' --check --log '$STATE_DIR/dtd-tty-stuck.log' --timing '$DTD_TIMING' --events '$DTD_EVENTS' --id '$DTD_ID' --hdr '$DTD_HDR' --hdrgen '$DTD_HDRGEN'"
 # Day tally ("<points> 分 · <done> done") for the header. A background loop pulls
 # it from the Ix mobile server's /api/summary (the single cross-machine
@@ -808,7 +818,7 @@ printf '%s\t%s\t%s\n' "\$(date +%Y-%m-%d)" "\$1" "\$(date +%s)" >> "\$_sd/dtd-st
 # reprints the prompt line, so the mess stayed. Turning ECHO off before the
 # first read makes the re-processing silent; the loop then drains cleanly.
 # Reproduced and verified in test_dtd_drain_no_echo.py (pty harness).
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 echo "▶ Started: \$clean → \$project" > "\$HDR"
@@ -895,7 +905,7 @@ _tty=/dev/\$(ps -o tty= -p \$\$ 2>/dev/null | tr -d ' ')
 [[ "\$_tty" == /dev/ttys* ]] || _tty=/dev/tty
 python3 "\$form" "\$@" < "\$_tty" > "\$_tty" 2>&1
 rc=\$?
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 if (( rc )); then
@@ -1130,7 +1140,7 @@ print -- "\$EPOCHREALTIME\tdone-fifo\t\$1" >> "${DTD_TIMING:-/dev/null}" 2>/dev/
 # execute-silent path never touched it, so the reset+drain (one stty exec)
 # is skipped there (2026-10-03).
 if [[ -n "\$_ip" ]]; then
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 fi
@@ -1399,7 +1409,7 @@ elif [[ -n "\${DTD_DEFER_PROMPT:-}" && -r /dev/tty ]]; then
   # drain half of the fix was 2026-07-27 on done.sh/split.sh but never
   # ported here). Runs immediately after the read, before the validation
   # branch below can exit 0 on invalid input and skip cleanup entirely.
-  printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+  printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
   stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
   while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 fi
@@ -1489,7 +1499,7 @@ done
 # Skipped for a preset (schedule-screen) defer: no prompt ran, and fzf still
 # owns the tty, so draining here would eat the user's next keystrokes.
 if [[ -z "\$_preset" ]]; then
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 fi
@@ -1568,7 +1578,7 @@ if [[ "\$_snz" == 1 ]]; then : > "\$BLOCKPICK.snoozed"; else rm -f "\$BLOCKPICK.
 # no interactive prompt and its only child is a ~15 ms jq, so a scroll burst
 # has no window to leak into the query; keys typed ahead now queue in the tty
 # and land in fzf's query once the schedule screen is up.
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 if [[ "\$n" == "0" ]]; then
   echo "no later block today — nothing to delay to" > "\$HDR"
   exit 0
@@ -1682,7 +1692,7 @@ PYWRITE
 # above — leaked SGR motion sequences type themselves into fzf's query as
 # literal ^[[<0;16;15M text on resume otherwise (bug 2026-07-05, ported here
 # from done.sh/defer.sh/edit.sh/split.sh).
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 echo "\${msg:-✗ block delay failed}" > "\$HDR"
@@ -1880,7 +1890,7 @@ _rc=\$?
 # fix was 2026-07-27 on done.sh/split.sh but never ported here). Runs
 # unconditionally, BEFORE the cancel check below, so a cancelled edit
 # still cleans up instead of exiting past it.
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 # intr/quit stay UNDEFINED until fzf exits (restored after fzf in the UI
@@ -3064,7 +3074,7 @@ print -- "$EPOCHREALTIME\tlist-end\t" >> "$_tl" 2>/dev/null
 # keystrokes" only during processing, bug 2026-09-11). Written to /dev/tty,
 # never stdout, so it can't corrupt the row data reload() reads from this
 # script's stdout.
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 # No tty drain here any more (2026-10-21). fzf runs reload() AND reload-sync()
 # commands in a BACKGROUND process group (verified against fzf 0.72 with
 # tcgetpgrp: reload-sync -> bg, execute-silent -> fg), where stty / `read -k`
@@ -3443,7 +3453,7 @@ NAEOF
   # Reset any mouse-tracking mode a child enabled, and drain bytes already
   # queued in the tty buffer (bug 2026-07-05; echo off first, 2026-09-24) —
   # cheap now that the Todoist calls no longer run inline.
-  printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+  printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
   stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
   while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 else
@@ -3793,7 +3803,7 @@ print -- "$EPOCHREALTIME\tsplit-end\t$task_id" >> "$TIMING" 2>/dev/null
 # whole burst into its query as literal ^[[A^[[B text on return (bug 2026-07-14).
 # Draining here consumes them before fzf reads. Also reset mouse modes, matching
 # the defer/points/edit action scripts.
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 SPLITEOF
@@ -3941,7 +3951,7 @@ fi
 # spawn above — leaked SGR motion sequences type themselves into fzf's query
 # as literal ^[[<0;16;15M text on resume otherwise (bug 2026-07-05, ported
 # here from done.sh/defer.sh/edit.sh/split.sh).
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 AGENTEOF
@@ -3977,7 +3987,7 @@ if (( pushed > processed )); then
   # Reset/drain here too: this is the longest blocking window (up to 5s of
   # sleep-polling above), so it's the path most likely to trigger the leak —
   # see the fuller comment below for the bug this guards against.
-  printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+  printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
   stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
   while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
   exit 0
@@ -3989,7 +3999,7 @@ result=\$(python3 "$UNDO_FAST" --undo "$DTD_JOURNAL" \\
 # undo-fast call above — leaked SGR motion sequences type themselves into
 # fzf's query as literal ^[[<0;16;15M text on resume otherwise (bug
 # 2026-07-05, ported here from done.sh/defer.sh/edit.sh/split.sh).
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 summary=\$(echo "\$result" | jq -r '.summary // .error // "undo failed"' 2>/dev/null)
@@ -4047,7 +4057,7 @@ echo "🔄 refreshed" > "$DTD_HDR"
 # — leaked SGR motion sequences type themselves into fzf's query as literal
 # ^[[<0;16;15M text on resume otherwise (bug 2026-07-05, ported here from
 # done.sh/defer.sh/edit.sh/split.sh).
-printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
 REFRESHEOF
@@ -4576,7 +4586,7 @@ while true; do
   # The reset below still strips any stray MOTION mode a child left enabled from
   # an execute() binding. (Supersedes the --no-mouse + alt-scroll-off workaround,
   # which stopped the ^[[A^[[B flood but also killed scrolling — bugs 07-14/15.)
-  printf '\033[?1002l\033[?1003l\033[?1000h\033[?1006h' > /dev/tty 2>/dev/null || true
+  printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
   rm -f "$DTD_BLOCKPICK" "$DTD_BLOCKPICK.mode" "$DTD_BLOCKPICK.days"   # never relaunch into a stale schedule screen
   # fzf's own error text (rc=2 exits: two unexplained ones on 2026-10-22, no
   # keypress, mid background reload) went to the tty and was wiped by the
@@ -4598,25 +4608,25 @@ while true; do
       --bind "shift-down:toggle+down" --bind "shift-up:toggle+up" \
       $( : "ctrl-d/v/k end at clear-query (2026-10-21): reload-sync is followed by the load event, whose transform-header already repaints the arm script's '📅 schedule' line; the explicit one was a second spawn for the same text" ) \
       --bind "ctrl-o:execute($DTD_EDIT {2})+clear-screen+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \
-      --bind "enter:transform($DTD_PICKENTER {2} {q})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)" \
+      --bind "enter:transform($DTD_PICKENTER {2} {q})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "esc:transform($DTD_BACK {q})" \
       --bind "ctrl-c:transform($DTD_BACK {q})" \
       --bind "ctrl-q:transform($DTD_BACK {q})" \
-      --bind "alt-enter:transform($DTD_DONE_ROUTER {2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)" \
-      --bind "ctrl-s:execute-silent($DTD_START {2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)" \
-      --bind "ctrl-d:select+execute-silent(DTD_PICK_MODE=days $DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query" \
-      --bind "ctrl-x:select+execute-silent($DTD_DELETE {+2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)" \
+      --bind "alt-enter:transform($DTD_DONE_ROUTER {2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "ctrl-s:execute-silent($DTD_START {2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "ctrl-d:select+execute-silent(DTD_PICK_MODE=days $DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+$DTD_MOUSE_ON" \
+      --bind "ctrl-x:select+execute-silent($DTD_DELETE {+2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       $( : "ctrl-p clears the query only after a SAVE (2026-10-22, 'cancelling out of the split leads to the task disappearing'): an unconditional clear-query wiped the search on a cancel too, so a task found by typing snapped back to row 64 of 70 and read as deleted. A cancel keeps query and cursor (fzf preserves both across reload)." ) \
       --bind "ctrl-p:execute(DTD_SPLIT_SEED=1 $DTD_EDIT {2} split)+clear-screen+deselect-all+reload($DTD_RELOAD)+transform([[ -e /tmp/dtd-$DTD_ID.editsaved ]] && echo clear-query)+transform-header($DTD_HDRGEN)" \
-      --bind "ctrl-v:select+execute-silent($DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query" \
-      --bind "alt-up:select+execute-silent($DTD_BUMP {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)" \
-      --bind "alt-down:select+execute-silent($DTD_UNSTART {+2})+deselect-all+reload-sync($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \
+      --bind "ctrl-v:select+execute-silent($DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+$DTD_MOUSE_ON" \
+      --bind "alt-up:select+execute-silent($DTD_BUMP {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "alt-down:select+execute-silent($DTD_UNSTART {+2})+deselect-all+reload-sync($DTD_RELOAD)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "ctrl-g:execute($DTD_EDIT {2})+clear-screen+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \
-      --bind "ctrl-k:select+execute-silent($DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query" \
-      --bind "ctrl-z:execute-silent($DTD_UNDO)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \
-      --bind "ctrl-r:execute-silent($DTD_REFRESH)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \
-      --bind "ctrl-l:execute-silent(python3 $DTD_OPEN_LINK {2} $DTD_CACHE_FILE $DTD_HDR)+transform-header($DTD_HDRGEN)" \
-      --bind "ctrl-t:execute-silent($DTD_VIEWTOGGLE)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \
+      --bind "ctrl-k:select+execute-silent($DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+$DTD_MOUSE_ON" \
+      --bind "ctrl-z:execute-silent($DTD_UNDO)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "ctrl-r:execute-silent($DTD_REFRESH)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "ctrl-l:execute-silent(python3 $DTD_OPEN_LINK {2} $DTD_CACHE_FILE $DTD_HDR)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "ctrl-t:execute-silent($DTD_VIEWTOGGLE)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       2>>"$DTD_FZF_ERR")
 
   _fzf_rc=$?

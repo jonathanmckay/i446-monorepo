@@ -35,8 +35,9 @@ def test_split_resets_mouse_modes_like_siblings():
     body = _split_script()
     assert "1002l" in body and "1003l" in body, (
         "split must strip motion modes like the defer/edit/done action scripts")
-    assert "1000h" in body and "1006h" in body, (
-        "split must restore fzf's click+scroll subscription")
+    # click+scroll comes back from the bind chain ($DTD_MOUSE_ON), never from
+    # a script that may run while fzf is paused (2026-12-05)
+    assert "1000h" not in body and "1006h" not in body
 
 
 def test_drain_runs_after_the_dialogs():
