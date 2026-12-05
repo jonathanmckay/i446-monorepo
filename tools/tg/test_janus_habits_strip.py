@@ -104,8 +104,8 @@ def test_kcal_chip_closes_the_hcb_line():
     frags = mod.render_habits_today()
     lines = "".join(t for _, t in frags).split("\n")
     assert "hiit" in lines[0]
-    assert "hcb -1183" in lines[1] and "kcal 650" in lines[1]
-    assert lines[1].index("hcb -1183") < lines[1].index("kcal 650")
+    assert "hcb:io -1183" in lines[1] and "kcal 650" in lines[1]
+    assert lines[1].index("hcb:io -1183") < lines[1].index("kcal 650")
     sty = next(s for s, t in frags if "kcal 650" in t)
     assert f"bg:{mod.PROJECT_COLORS['hcb']}" in sty and "#ffffff" in sty
     # Unread -> no chip, not a "kcal 0".

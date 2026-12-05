@@ -440,6 +440,9 @@ DAILY_DOZEN_ORDER = ["bn", "br", "fr", "cr", "gr", "vg", "fx", "g", "nt", "sp", 
 # disagreed with the sheet (+264 vs -928) — per JM 2026-10-01, read X388.
 HCBI_BEHIND_DOMAINS = {"hcb": "#f81d78", "hcbp": PROJECT_COLORS["hcbp"]}
 HCBI_ALWAYS_SHOWN = {"hcb"}
+# Chip text: the X388 ledger is calories in / out only (hcbc + hcbp), not every
+# hcb 分, so it reads "hcb:io" (JM 2026-12-05).
+HCBI_CHIP_LABEL = {"hcb": "hcb:io"}
 HCBI_HCB_TOTAL_CELL = "X388"
 
 # Radioactive — the palette's one unassigned signature neon. The ₦ accent:
@@ -3424,7 +3427,7 @@ def render_habits_today(bo_emojis: dict[str, str] | None = None) -> list[tuple[s
          for key, v in STATE.daily_dozen if v < 0])
     # "hcb" is the overall standing and stays up whatever its sign
     # (HCBI_ALWAYS_SHOWN); "hcbp" is a behind chip, negative only.
-    dozen_chips += [(f"bold bg:{color} #ffffff", f"{name} {int(round(STATE.hcbi_behind[name])):+d} ")
+    dozen_chips += [(f"bold bg:{color} #ffffff", f"{HCBI_CHIP_LABEL.get(name, name)} {int(round(STATE.hcbi_behind[name])):+d} ")
                     for name, color in HCBI_BEHIND_DOMAINS.items()
                     if name in STATE.hcbi_behind
                     and (name in HCBI_ALWAYS_SHOWN or STATE.hcbi_behind[name] < 0)]

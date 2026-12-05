@@ -172,7 +172,7 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     frags = t.render(70, 40)
     lines = _text(frags).split("\n")
     assert len(lines) == 40 and all(ng.cwidth(ln) <= 70 for ln in lines)
-    assert lines[1] == " hcb -1334 · hcbp Q4 +928 · week +109"       # Th-S: 45 + 0 + 64; Wednesday's 500 is last week
+    assert lines[1] == " hcb:io -1334 · hcbp Q4 +928 · week +109"       # Th-S: 45 + 0 + 64; Wednesday's 500 is last week
     assert lines[2] == ""
     assert [ln[:9] for ln in lines[3:6]] == ["11/22 Th ", "11/23 F  ", "11/24 S  "]   # the hcb week, from Thursday
     assert lines[3] == "11/22 Th " + "   3   1 0.5" + " " * 8 + "  12" + " " * 20 + " 120   1810  60"
@@ -242,7 +242,7 @@ def test_hcbi_thursday_sums_thursday_through_thursday_and_shows_hcbp():
     assert nt._hcbi_window(sh) == (list(range(1, 9)), list(range(1, 9)))
     frags = [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
     lines = "".join(f[1] for f in frags).split("\n")
-    assert lines[0] == " hcb -1334 · hcbp Q4 +928 · week +315"
+    assert lines[0] == " hcb:io -1334 · hcbp Q4 +928 · week +315"
     assert lines[2] == "11/19 Th   3  1" + " " * 28 + "100   1800    45"       # last Thursday: summed too
     assert lines[9] == "11/26 Th         3" + " " * 31 + "1800      "
     assert lines[10] == "∑         21  6  3" + "  0" * 8 + " 600  14.4k 0 315"

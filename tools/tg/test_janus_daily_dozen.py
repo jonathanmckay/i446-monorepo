@@ -116,7 +116,7 @@ def test_hcbp_chip_hidden_when_positive_but_hcb_overall_stays_up():
     mod.STATE.daily_dozen = [("bn", -32.0)]
     mod.STATE.hcbi_behind = {"hcb": 264.0, "hcbp": 1237.0}
     text = "".join(t for _, t, *_ in mod.render_habits_today())
-    assert "hcb +264" in text, text
+    assert "hcb:io +264" in text, text
     assert "hcbp" not in text and "1237" not in text
 
 

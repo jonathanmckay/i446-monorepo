@@ -478,7 +478,7 @@ CACHE_CARDS = [
     # can never disagree (2026-10-20 per JM; the card used to sum X375+X378+
     # X381 itself and showed -557 while the CLI showed -1416). JM edits the
     # X388 formula when the window moves; the period label is the year.
-    {"label": "hcb", "col": "X", "row": 388, "sheet": "hcbi", "period": "2026", "color": "#f81d78"},
+    {"label": "hcb:io", "col": "X", "row": 388, "sheet": "hcbi", "period": "2026", "color": "#f81d78"},
     {"label": "xk88",   "col": "AN", "row": 375, "period": "2026", "color": "#e65100"},
     {"label": "ص",      "col": "AP", "row": 375, "period": "2026", "color": "#9c27b0"},
     {"label": "o314",   "col": "AQ", "row": 375, "period": "2026", "color": "#7c4dff"},

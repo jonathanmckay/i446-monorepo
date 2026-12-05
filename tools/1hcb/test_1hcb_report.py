@@ -172,11 +172,10 @@ def test_counted_hcbp_prefers_capped_z():
     assert line.startswith("hcbp   315分 / 315") and "did 400, capped" in line, line
 
 
-def test_ledger_charges_every_elapsed_day_and_counts_0fen_extras():
+def test_ledger_charges_every_elapsed_day():
     """JM 2026-12-05: a zero-hcbp day is charged 45 like any other elapsed
-    day, today only once active; hcb credits typed onto 0分!W (W - AA - hcbp)
-    count in the ledger."""
+    day (from 9/28), today only once active. The ledger is hcb:io: 0分!W
+    extras outside hcbi do not count."""
     r = _row("12/10", "Th", (0,) * 11, 0, 0, 10, 0, 10)
     assert hcb.ledger_contrib(r, 346) == 10 - 86                     # old rule: Y=0 not charged
     assert hcb.ledger_contrib(r, 346, charged=True) == 10 - 86 - 45
-    assert hcb.ledger_contrib(r, 346, charged=True, w=40) == 10 - 86 - 45 + 30

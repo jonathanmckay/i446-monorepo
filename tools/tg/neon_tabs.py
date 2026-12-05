@@ -965,7 +965,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     if HCBI_TOTAL[0] in sh.get("row_nums", []) and HCBI_TOTAL[1] in sh["cols"]:
         v = _num(rows[sh["row_nums"].index(HCBI_TOTAL[0])][ci(HCBI_TOTAL[1])][0])
         if v is not None:
-            bits.append("hcb %+d" % round(v))
+            bits.append("hcb:io %+d" % round(v))   # food in / exercise out only (JM 2026-12-05)
     m = _num(rows[today][b][0].split("/")[0])
     quarter = "Q%d" % ((int(m) - 1) // 3 + 1) if m else ""
     for r in range(today + 1, len(rows)):

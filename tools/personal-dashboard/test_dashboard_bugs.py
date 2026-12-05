@@ -739,7 +739,7 @@ def test_cache_card_reads_the_neon_book_before_excel(monkeypatch):
     monkeypatch.setitem(sys.modules, "neon_book_reads", types.SimpleNamespace(row=_row))
     monkeypatch.setitem(sys.modules, "xlwings", None)   # touching Excel would raise
     out = dashboard.load_cache_data()
-    assert out["hcb"] == -1412.8
+    assert out["hcb:io"] == -1412.8
     assert ("hcbi", 388, ("X",)) in asked, "the same cell janus reads (HCBI_HCB_TOTAL_CELL)"
     assert out["xk88"] is None, "a blank cell is a blank card, not a zero"
 
