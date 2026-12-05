@@ -194,9 +194,9 @@ def test_pty_ctrl_c_cancels_with_rc_2(tmp_path):
 
 
 def test_pty_ctrl_p_done_section_drives_the_remainder_and_ctrl_s_saves(tmp_path):
-    # ctrl-p lands on the done name (prefilled); Tab → min done 20, Tab → pts
-    # done 15 → the remainder's (N) min 10 / [N] pts 5 fill themselves
-    rc, out, _, _, screen = _run(tmp_path, "\t20\t15\x13", focus="split")
+    # ctrl-p lands on pts done (2026-11-03): 15, Shift-Tab back to min done
+    # 20 → the remainder's (N) min 10 / [N] pts 5 fill themselves
+    rc, out, _, _, screen = _run(tmp_path, "15\x1b[Z20\x13", focus="split")
     assert rc == 0
     j = json.loads(out.read_text())
     assert j["split"] == {"pts": 15, "bonus": None, "minutes": 20,
