@@ -1,5 +1,10 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-05T06:00:07.421561-08:00"
+  "tasks": {
+    "use my time well": {
+      "todoist_id": "6j7HhXjR5qf9rMv2",
+      "minutes": 40
+    }
+  },
+  "last_sync": "2026-12-05T08:00:06.812006-08:00"
 }
