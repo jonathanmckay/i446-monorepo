@@ -128,23 +128,45 @@ def test_entry_spanning_both_sides_is_split_in_two(monkeypatch):
     assert len(backs) == 1 and backs[0][1] == day.replace(hour=10, minute=31).isoformat()
 
 
-def test_running_entry_overlapping_the_front_is_resumed_after(monkeypatch):
+def _freeze_now(monkeypatch, now):
+    class _FrozenNow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(toggl_api, "datetime", _FrozenNow)
+
+
+def test_range_cutting_running_entry_in_two_stops_it(monkeypatch):
+    """JM 2026-12-04: adding a task that cuts the current task in two must
+    not keep the timer going. The running entry keeps its pre-range part as
+    a completed entry and is NOT resumed after the range."""
     day = datetime(2026, 7, 19, tzinfo=TZ)
     running = _entry(1, "meetings", day.replace(hour=9), stop=None, project_id=7)
     rec = _Recorder([running])
     _patch(monkeypatch, rec)
-
-    class _FrozenNow(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return day.replace(hour=10, minute=45)
-
-    monkeypatch.setattr(toggl_api, "datetime", _FrozenNow)
-    toggl_api.trim_range(day.replace(hour=9, minute=30), day.replace(hour=10))
+    _freeze_now(monkeypatch, day.replace(hour=10, minute=45))
+    out = toggl_api.trim_range(day.replace(hour=9, minute=30), day.replace(hour=10))
     assert rec.deleted == [1]
     assert len(rec.created) == 1
     assert rec.created[0][1] == day.replace(hour=9).isoformat()
     assert rec.created[0][2] == day.replace(hour=9, minute=29).isoformat()
+    assert rec.resumed == []
+    assert any(line.startswith("Stopped: meetings") for line in out)
+
+
+def test_range_covering_running_entry_start_resumes_it_after(monkeypatch):
+    """A range that swallows the running entry's start (e.g. retiming the
+    previous entry later) leaves nothing before it: the timer is resumed
+    right after the range so live tracking continues."""
+    day = datetime(2026, 7, 19, tzinfo=TZ)
+    running = _entry(1, "meetings", day.replace(hour=9, minute=30), stop=None, project_id=7)
+    rec = _Recorder([running])
+    _patch(monkeypatch, rec)
+    _freeze_now(monkeypatch, day.replace(hour=10, minute=45))
+    toggl_api.trim_range(day.replace(hour=9), day.replace(hour=10))
+    assert rec.deleted == [1]
+    assert rec.created == []
     assert len(rec.resumed) == 1
     desc, start_time, proj = rec.resumed[0]
     assert desc == "meetings" and proj == 7

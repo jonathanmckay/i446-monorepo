@@ -639,11 +639,12 @@ def trim_range(start_dt, end_dt, exclude_ids=None):
     "asha"/"asha prep" double-count); promoted here once a third caller
     needed the identical logic rather than a third copy of it.
 
-    The running entry is special-cased: it has no fixed end, so its portion
-    AFTER the range isn't trimmed to a stop -- it's RESUMED as a new running
-    entry starting right after, so live tracking keeps going instead of
-    silently vanishing. Returns human-readable log lines, one per entry
-    trimmed/split/resumed."""
+    The running entry is special-cased: it has no fixed end. If the range cuts
+    it in two (a pre-range portion survives), it is stopped where the range
+    begins and NOT resumed afterwards (JM 2026-12-04). If the range covers its
+    start instead, it is RESUMED as a new running entry right after the range,
+    so live tracking keeps going instead of silently vanishing. Returns
+    human-readable log lines, one per entry trimmed/split/stopped/resumed."""
     exclude_ids = exclude_ids or set()
     tz = start_dt.tzinfo
     results = []
@@ -681,13 +682,23 @@ def trim_range(start_dt, end_dt, exclude_ids=None):
         desc = e.get("description") or ""
         proj_id = e.get("project_id")
         tags = e.get("tags") or None
+        kept_pre = False
         if e_start < start_dt:
             pre_end = start_dt - timedelta(minutes=1)
             if pre_end > e_start:
                 create_entry(desc, e_start.isoformat(), pre_end.isoformat(),
                               int((pre_end - e_start).total_seconds()), proj_id, tags)
                 results.append(f"Trimmed: {desc} {e_start:%H:%M}-{pre_end:%H:%M}")
-        if is_running:
+                kept_pre = True
+        if is_running and kept_pre:
+            # The range cut the running entry in two: it ends where the new
+            # range begins, and the timer stays stopped (JM 2026-12-04: "If I
+            # add a task that cuts the current task in two, I don't want the
+            # timer to keep going").
+            results.append(f"Stopped: {desc} at {start_dt:%H:%M}")
+        elif is_running:
+            # The range covers the running entry's start (a retime pushing it
+            # later): resume it after the range so live tracking continues.
             post_start = end_dt + timedelta(minutes=1)
             start_timer(desc, proj_id, tags, start_time=post_start.isoformat())
             results.append(f"Resumed: {desc} from {post_start:%H:%M}")
