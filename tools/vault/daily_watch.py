@@ -158,7 +158,25 @@ def main(argv: list[str]) -> int:
             f.write("\n".join(lines) + "\n")
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state, ensure_ascii=False))
+    sweep_notes()
     return 0
+
+
+def sweep_notes() -> list[str]:
+    """Daily run of vault_health.sweep_notes (JM 2026-12-05: stray root notes
+    and sync-conflict leftovers go to the /notes inbox on their own, not
+    through the weekly review). A failure is logged, never fatal here."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("vault_health_for_watch", Path(__file__).parent / "vault_health.py")
+        vh = importlib.util.module_from_spec(spec); sys.modules[spec.name] = vh; spec.loader.exec_module(vh)
+        done = vh.sweep_notes()
+    except Exception as e:  # noqa: BLE001
+        print(f"sweep failed: {type(e).__name__}: {e}", file=sys.stderr)
+        return []
+    for line in done:
+        print("sweep:", line)
+    return done
 
 
 if __name__ == "__main__":

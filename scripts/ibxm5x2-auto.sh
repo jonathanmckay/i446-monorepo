@@ -21,7 +21,9 @@ STAMP="$HOME/.config/ibx/ibxm5x2-auto.alerted"
 echo "== $(date '+%Y-%m-%d %H:%M:%S')"
 
 fail=""
-python3 m5x2_weekly_links.py --days 21 --archive || fail="m5x2_weekly_links"
+# One retry: 3 of ~600 runs in the week to 12-05 died on a Gmail TLS handshake
+# timeout and the next run was clean, so a single miss is not worth an alert.
+python3 m5x2_weekly_links.py --days 21 --archive || { sleep 20; python3 m5x2_weekly_links.py --days 21 --archive; } || fail="m5x2_weekly_links"
 python3 agent_triage.py m5x2 --all || fail="${fail:+$fail, }agent_triage"
 # No --if-older: this recount must reflect what triage just archived.
 # Output goes to the shared counts log so a dropped channel shows up there.

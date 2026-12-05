@@ -82,6 +82,42 @@ def parse_top(top_out: str) -> tuple[float, int, list[list]]:
     return round(chrome_mb), chrome_n, [[k, round(v)] for k, v in top5]
 
 
+TAB_MAX, TAB_CHARS = 40, 90
+
+
+def parse_tabs(out: str) -> list[str]:
+    """One URL per line → host + path, no query string or fragment, capped."""
+    tabs = []
+    for line in out.splitlines():
+        u = line.strip()
+        if not u:
+            continue
+        u = re.sub(r"^https?://", "", u)
+        u = re.split(r"[?#]", u, 1)[0].rstrip("/")
+        tabs.append(u[:TAB_CHARS])
+    return tabs[:TAB_MAX]
+
+
+def chrome_tabs() -> dict:
+    """The tabs open in the default Chrome, so a memory peak names its pages
+    (2026-12-05: three weekly reviews flagged Chrome at 8 to 13 GB and none
+    could say which tab; the sample only had process totals). Never launches
+    Chrome, and a refused or hung Apple Event is recorded, not raised."""
+    if not _run(["/usr/bin/pgrep", "-x", "Google Chrome"]).strip():
+        return {}
+    script = ('tell application "Google Chrome"\n set o to ""\n repeat with w in windows\n repeat with t in tabs of w\n'
+              ' set o to o & (URL of t) & linefeed\n end repeat\n end repeat\n return o\nend tell')
+    try:
+        r = subprocess.run(["/usr/bin/osascript", "-e", script], capture_output=True, text=True, timeout=10)
+    except subprocess.TimeoutExpired:
+        return {"tabs_error": "osascript timed out"}
+    except OSError as e:
+        return {"tabs_error": str(e)[:80]}
+    if r.returncode != 0:
+        return {"tabs_error": (r.stderr or "osascript failed").strip()[:80]}
+    return {"tabs": parse_tabs(r.stdout)}
+
+
 def sample(now: dt.datetime | None = None) -> dict:
     now = now or dt.datetime.now().astimezone()
     boot = re.search(r"sec = (\d+)", _run(["/usr/sbin/sysctl", "-n", "kern.boottime"]))
@@ -97,6 +133,7 @@ def sample(now: dt.datetime | None = None) -> dict:
         "chrome_mb": chrome_mb, "chrome_procs": chrome_n,
         "browsers": parse_browsers(_run(["/bin/ps", "-axo", "pid=,ppid=,lstart=,args="])),
         "top": top5,
+        **chrome_tabs(),
     }
 
 
@@ -200,9 +237,23 @@ def summarize(now: dt.datetime, log: Path = LOG, diag: Path = DIAG, days: int = 
         "chrome_restarts": restarts, "extra_browsers": extra, "automation_browsers": automation,
         "chrome_peak_mb": peak.get("chrome_mb"), "chrome_peak_at": peak.get("ts"),
         "swap_peak_pct": round(100 * max(swaps)) if swaps else None,
+        "swap_peak_mb": max((s.get("swap_mb") or 0 for s in samples), default=None),
+        "chrome_peak_tabs": peak.get("tabs"), "chrome_peak_tabs_error": peak.get("tabs_error"),
+        "chrome_now_mb": samples[-1].get("chrome_mb") if samples else None,
+        "chrome_calm_since": _calm_since(samples),
         "top": samples[-1].get("top") if samples else None,
         "reports": reports,
     }
+
+
+def _calm_since(samples: list[dict], under_mb: int = 2000) -> str | None:
+    """Start of the unbroken run of samples, ending now, with Chrome under 2 GB."""
+    since = None
+    for s in reversed(samples):
+        if (s.get("chrome_mb") or 0) >= under_mb:
+            break
+        since = s["ts"]
+    return since
 
 
 def main() -> int:

@@ -117,4 +117,32 @@ def test_jetsam_line_names_what_was_killed_and_why():
     assert "free" not in line
     f = vh.ix_memory_finding({"last": "2026-11-07T04:30:00-08:00", "reports": [own]},
                              dt.datetime(2026, 11, 7, 4, 40, tzinfo=vh.TZ))
-    assert f.status == "fail" and f.summary == "1 memory event(s) this week" and f.detail[0] == vh._jetsam_line(own)
+    # 2026-12-05: a daemon over its own limit is listed but does not fail the week.
+    assert f.status == "ok" and not f.review and f.detail[0] == "(not counted) " + vh._jetsam_line(own)
+    f = vh.ix_memory_finding({"last": "2026-11-07T04:30:00-08:00", "reports": [pressure]},
+                             dt.datetime(2026, 11, 7, 4, 40, tzinfo=vh.TZ))
+    assert f.status == "fail" and f.summary == "1 memory event(s) this week"
+
+
+def test_swap_scored_on_gb_used_and_peak_names_its_tabs():
+    vh = _load("vault_health", "vault_health.py")
+    now = dt.datetime(2026, 12, 5, 7, 10, tzinfo=vh.TZ)
+    base = {"last": "2026-12-05T07:00:00-08:00"}
+    # 95% of a 3 GB swap file is 2.9 GB out: not an event.
+    assert vh.ix_memory_finding(dict(base, swap_peak_pct=95, swap_peak_mb=2900), now).status == "ok"
+    f = vh.ix_memory_finding(dict(base, swap_peak_mb=9000), now)
+    assert f.status == "warn" and "swap peaked 8.8 GB used" in f.detail
+    f = vh.ix_memory_finding(dict(base, chrome_peak_mb=8630, chrome_peak_at="2026-11-29T18:00:00-08:00",
+                                  chrome_peak_tabs=["app.diagrams.net", "localhost:5558"], chrome_now_mb=508,
+                                  chrome_calm_since="2026-11-30T17:00:00-08:00"), now)
+    assert f.summary == "1 memory event(s) this week"
+    assert "tabs open at the peak (2): app.diagrams.net, localhost:5558" in f.detail
+    assert "Chrome now 0.5 GB, under 2 GB since 2026-11-30T17:00" in f.detail
+
+
+def test_tabs_are_trimmed_to_host_and_path_and_calm_run_is_found():
+    m = _load("ix_mem_sample", "ix_mem_sample.py")
+    out = "https://app.diagrams.net/#G13lL3%23x\nhttps://mail.google.com/mail/u/0/?tab=rm#inbox\n\nhttp://localhost:5558/\n"
+    assert m.parse_tabs(out) == ["app.diagrams.net", "mail.google.com/mail/u/0", "localhost:5558"]
+    s = [{"ts": "a", "chrome_mb": 500}, {"ts": "b", "chrome_mb": 8000}, {"ts": "c", "chrome_mb": 600}, {"ts": "d", "chrome_mb": 500}]
+    assert m._calm_since(s) == "c" and m._calm_since(s[:2]) is None

@@ -50,7 +50,11 @@ Checks (v1, 2026-09-27):
 
 Auto-fixes (only ever these): trigger a Syncthing rescan on a folder that is
 out of sync; trash a queued Downloads name clash whose bytes now match its
-original (not on --dry-run). Everything else is surfaced, never changed.
+original (not on --dry-run); sweep stray notes (sweep_notes, 2026-12-05:
+root-level .md notes and the unmerged lines of Syncthing conflict copies go
+into z_ibx/new-notes.md for /notes, empty ones and Obsidian workspace
+conflict copies are deleted; also run daily by daily_watch.py). Everything
+else is surfaced, never changed.
 
 Usage:
     vault_health.py            # run, write report, upsert task
@@ -71,6 +75,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import time
 import urllib.request
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
@@ -81,7 +86,11 @@ VAULT = Path.home() / "vault"
 MONO = Path.home() / "i446-monorepo"
 REPORT_DIR = VAULT / "z_meta"
 ALERTS = VAULT / "z_ibx/alerts.jsonl"
-NEON = Path.home() / "OneDrive/vault-excel/Neon分v12.2.xlsx"
+# ~/OneDrive is a link on Ix only; Straylight keeps the same folder under
+# CloudStorage (2026-12-05: a by-hand run there reported the workbook missing).
+NEON_PATHS = [Path.home() / "OneDrive/vault-excel/Neon分v12.2.xlsx",
+              Path.home() / "Library/CloudStorage/OneDrive-Personal/vault-excel/Neon分v12.2.xlsx"]
+NEON = next((p for p in NEON_PATHS if p.exists()), NEON_PATHS[0])
 SKILLS = Path.home() / ".claude/skills"
 PERM_SYNC_DIR = MONO / "scripts/.perm-sync"
 PERM_SYNC_HOSTS = ("ix", "straylight")
@@ -324,7 +333,137 @@ def _home_dest(e: Path) -> str:
     return "~/files/<domain>/ (or ~/files/archive/)"
 
 
-def check_root(vault: Path | None = None, home: Path | None = None) -> Finding:
+SWEEP_MIN_AGE_S = 3600          # leave a note that is still being written
+_CONFLICT_RE = re.compile(r"^(?P<stem>.+)\.sync-conflict-\d{8}-\d{6}-[A-Z0-9]+(?P<ext>\.[^.]+)?$")
+_SWEEP_SKIP_DIRS = {".git", ".stversions", ".trash", "node_modules"}
+_SWEEP_GENERATED = {".ai-transcripts"}   # exports rebuilt from source: a conflict copy holds nothing of JM's
+# Rewritten by scripts all day and archived daily: a conflict copy is old state.
+_SWEEP_STATE_FILES = {"g245/5e-1/build-order.md"}
+SWEEP_MAX_LINES = 40            # more unmerged lines than this is a diverged file, not a note: left for review
+
+
+def _trash(p: Path, trash: Path | None = None) -> None:
+    """Move to the Trash, never unlink: conflict copies are gitignored, so
+    the Trash is their only undo."""
+    trash = trash or Path.home() / ".Trash"
+    trash.mkdir(parents=True, exist_ok=True)
+    dest, n = trash / p.name, 1
+    while dest.exists():
+        dest, n = trash / f"{p.stem} {n}{p.suffix}", n + 1
+    shutil.move(str(p), str(dest))
+
+
+def _inbox_append(inbox: Path, note: str, body: str) -> None:
+    """One block at the bottom of new-notes.md. `<...>` is the inbox's own
+    marker for a note to the AI that sorts it (/notes)."""
+    head = inbox.read_text() if inbox.exists() else "note: DO NOT delete this doc when you clean and categorize everything below this heading.\n"
+    inbox.write_text(head.rstrip("\n") + f"\n\n\n<{note}>\n{body.strip(chr(10))}\n")
+
+
+def sweep_notes(vault: Path | None = None, now: float | None = None, dry: bool = False,
+                trash: Path | None = None, junk: bool = False) -> list[str]:
+    """JM 2026-12-05: "can you just automatically take contents of notes like
+    this and merge them into notes ... I don't think I need to manually sweep
+    this." Moves what a person would otherwise file by hand into the /notes
+    inbox, where the daily /notes pass routes it with judgment:
+      - a .md note at the vault root: its text goes to the inbox (an empty one
+        is just deleted);
+      - a Syncthing conflict copy of a note: the lines the live note lacks go
+        to the inbox, naming the note; a copy with nothing new is deleted; a
+        copy whose live note is gone is renamed back; a copy with more than
+        SWEEP_MAX_LINES unmerged lines is left alone (a diverged file);
+      - only with junk=True (never on the scheduled runs; JM has not asked
+        for it): conflict copies of Obsidian's workspace file, of generated
+        transcript exports (.ai-transcripts) and of state files
+        (_SWEEP_STATE_FILES) are deleted. Without it they are left alone.
+    "Deleted" means moved to the Trash. Files changed in the last hour are
+    left for the next run. Other strays (binaries, non-note conflict copies,
+    other dot-folders) stay review items. Returns one line per action; with
+    dry=True nothing is written."""
+    vault = vault or VAULT
+    now = time.time() if now is None else now
+    inbox, done = vault / "z_ibx/new-notes.md", []
+
+    def old(p: Path) -> bool:
+        try:
+            return now - p.stat().st_mtime >= SWEEP_MIN_AGE_S
+        except OSError:
+            return False
+
+    def text(p: Path) -> str | None:
+        try:
+            return p.read_text()
+        except (OSError, UnicodeDecodeError):
+            return None
+
+    for e in sorted(vault.iterdir()):
+        if not (e.is_file() and e.suffix.lower() == ".md") or e.name.startswith(".") \
+                or e.name in ROOT_FILES_OK or _CONFLICT_RE.match(e.name) or not old(e):
+            continue
+        body = text(e)
+        if body is None:
+            continue
+        if body.strip():
+            if not dry:
+                _inbox_append(inbox, f"stray note from the vault root: {e.name}", body)
+            done.append(f"moved {e.name} into new-notes")
+        else:
+            done.append(f"deleted empty {e.name}")
+        if not dry:
+            _trash(e, trash)
+
+    for dirpath, dirs, files in os.walk(vault):
+        dirs[:] = [d for d in dirs if d not in _SWEEP_SKIP_DIRS
+                   and (not d.startswith(".") or d == ".obsidian" or d in _SWEEP_GENERATED)]
+        for name in sorted(files):
+            m = _CONFLICT_RE.match(name)
+            if not m:
+                continue
+            copy = Path(dirpath) / name
+            rel = copy.relative_to(vault)
+            if not old(copy):
+                continue
+            if ".obsidian" in rel.parts or _SWEEP_GENERATED & set(rel.parts):
+                if junk and (name.startswith("workspace") or _SWEEP_GENERATED & set(rel.parts)):
+                    if not dry:
+                        _trash(copy, trash)
+                    done.append(f"deleted {rel}")
+                continue
+            if (m.group("ext") or "").lower() != ".md" or "archive" in rel.parts:
+                continue
+            live = copy.with_name(m.group("stem") + m.group("ext"))
+            if str(live.relative_to(vault)) in _SWEEP_STATE_FILES:
+                if junk:
+                    if not dry:
+                        _trash(copy, trash)
+                    done.append(f"deleted {rel} (state file)")
+                continue
+            if not live.exists():
+                if not dry:
+                    copy.rename(live)
+                done.append(f"restored {live.relative_to(vault)} from its conflict copy")
+                continue
+            a, b = text(live), text(copy)
+            if a is None or b is None:
+                continue
+            have = {l.strip() for l in a.splitlines()}
+            new = [l for l in b.splitlines() if l.strip() and l.strip() not in have]
+            if len(new) > SWEEP_MAX_LINES:
+                continue
+            if new:
+                if not dry:
+                    _inbox_append(inbox, f"sync-conflict leftovers from {live.relative_to(vault)}: lines the conflict copy had "
+                                         f"that the live note lacks. Merge what is new into that note where it belongs; "
+                                         f"drop stale variants of lines the note already has.", "\n".join(new))
+                done.append(f"{len(new)} line(s) from {rel} into new-notes")
+            else:
+                done.append(f"deleted {rel} (nothing new)")
+            if not dry:
+                _trash(copy, trash)
+    return done
+
+
+def check_root(vault: Path | None = None, home: Path | None = None, swept: list[str] | None = None) -> Finding:
     """Vault root holds only folders, CLAUDE.md and dotfiles (style guide
     2026-10-24: notes belong in their domain, junk in the trash). The 10-24
     cleanup found 10 Syncthing conflict copies of an old log (658 MB), empty
@@ -342,15 +481,22 @@ def check_root(vault: Path | None = None, home: Path | None = None) -> Finding:
             if e.is_symlink() and e.exists():
                 continue
             stray.append(f"~/{e.name} → {_home_dest(e)}")
+    fixed = None
+    if swept:
+        gen = lambda s: s.startswith("deleted .obsidian") or (s.startswith("deleted ") and ".ai-transcripts" in s)  # noqa: E731
+        n_ws = sum(gen(s) for s in swept)
+        rest = [s for s in swept if not gen(s)]
+        fixed = "; ".join(rest[:6] + ([f"+{len(rest) - 6} more"] if len(rest) > 6 else [])
+                          + ([f"deleted {n_ws} generated conflict copies"] if n_ws else []))
     if not stray:
         where = "vault root and ~" if home is not None else "the vault root"
-        return Finding("vault-root", "ok", f"nothing stray at {where}")
+        return Finding("vault-root", "ok", f"nothing stray at {where}", fixed=fixed)
     n_home = sum(s.startswith("~/") for s in stray)
     summary = f"{len(stray) - n_home} stray file(s) at the vault root"
     if home is not None:
         summary += f", {n_home} item(s) at {socket.gethostname()}:~ outside the home layout"
     return Finding("vault-root", "warn", summary + ": move notes/files to their domain, trash the rest",
-                   stray[:30], review=True)
+                   stray[:30], review=True, fixed=fixed)
 
 
 def check_style() -> Finding:
@@ -1115,7 +1261,9 @@ def check_autofix(now: dt.datetime) -> Finding:
 
 IX_MEM = "$HOME/i446-monorepo/tools/vault/ix_mem_sample.py"   # expanded by the shell on Ix
 CHROME_PEAK_MB = 6000
-SWAP_PEAK_PCT = 90
+# Swap is scored on GB used, not % full: macOS grows the swap file on demand, so
+# used/total sits near 90% even with 1.9 GB out (2026-12-05: "95% full" of 3 GB).
+SWAP_PEAK_MB = 8192
 
 
 def _jetsam_line(r: dict) -> str:
@@ -1149,7 +1297,13 @@ def ix_memory_finding(sm: dict, now: dt.datetime) -> Finding:
 
     for r in sm.get("reports", []):
         if r["kind"] == "jetsam":
-            bump("fail"); detail.append(_jetsam_line(r))
+            # A daemon killed for passing its own limit is not memory pressure
+            # on Ix (2026-12-05: a 28 MB Spotlight helper failed the week).
+            own = [k.get("reason") for k in r.get("killed") or []]
+            if own and set(own) == {"per-process-limit"}:
+                detail.append("(not counted) " + _jetsam_line(r))
+            else:
+                bump("fail"); detail.append(_jetsam_line(r))
         elif r["kind"] == "panic":
             bump("fail"); detail.append(f"kernel panic {r['at'][:16]}: {r['file']}")
         else:
@@ -1164,15 +1318,22 @@ def ix_memory_finding(sm: dict, now: dt.datetime) -> Finding:
         detail.append(f"automation browser {k}, in {e['n']} sample(s)")
     if (sm.get("chrome_peak_mb") or 0) >= CHROME_PEAK_MB:
         bump("warn"); detail.append(f"Chrome footprint peaked {sm['chrome_peak_mb'] / 1024:.1f} GB at {sm['chrome_peak_at'][:16]}")
-    if (sm.get("swap_peak_pct") or 0) >= SWAP_PEAK_PCT:
-        bump("warn"); detail.append(f"swap peaked {sm['swap_peak_pct']}% full")
+        tabs = sm.get("chrome_peak_tabs")
+        if tabs:
+            detail.append(f"tabs open at the peak ({len(tabs)}): " + ", ".join(tabs[:12]))
+        elif sm.get("chrome_peak_tabs_error"):
+            detail.append(f"tabs at the peak not captured: {sm['chrome_peak_tabs_error']}")
+        if sm.get("chrome_now_mb") is not None:
+            detail.append(f"Chrome now {sm['chrome_now_mb'] / 1024:.1f} GB" + (f", under 2 GB since {sm['chrome_calm_since'][:16]}" if sm.get("chrome_calm_since") else ""))
+    if (sm.get("swap_peak_mb") or 0) >= SWAP_PEAK_MB:
+        bump("warn"); detail.append(f"swap peaked {sm['swap_peak_mb'] / 1024:.1f} GB used")
     last = sm.get("last")
     if not last or now - dt.datetime.fromisoformat(last) > dt.timedelta(hours=1):
         bump("warn"); detail.append(f"sampler stale or missing (last sample {last or 'never'}; cron */15 ix_mem_sample.py)")
     if sm.get("top"):
         detail.append("largest now: " + ", ".join(f"{n} {mb / 1024:.1f} GB" for n, mb in sm["top"]))
     summary = "no reboots, jetsams or extra Chrome" if status == "ok" else \
-        f"{sum(1 for d in detail if not d.startswith(('automation', 'largest')))} memory event(s) this week"
+        f"{sum(1 for d in detail if not d.startswith(('automation', 'largest', '(not counted)', 'tabs ', 'Chrome now')))} memory event(s) this week"
     return Finding("ix-memory", status, summary, detail, review=status != "ok")
 
 
@@ -1546,7 +1707,11 @@ def check_skill_prune(now: dt.datetime, grep_out: str | None = None) -> Finding:
 # ---------------------------------------------------------------------------
 def run_all(now: dt.datetime) -> list[Finding]:
     out = []
-    for fn in (check_singletons, check_duplicate_notes, lambda: check_root(VAULT, Path.home()), check_style, lambda: check_toggl_store(now), lambda: check_meta_work(now), lambda: check_syncthing(now), lambda: check_git_autopush(now), lambda: check_github_contrib(now),
+    try:
+        swept = sweep_notes(dry=not APPLY)
+    except Exception as e:  # noqa: BLE001
+        swept = [f"sweep failed: {type(e).__name__}: {e}"]
+    for fn in (check_singletons, check_duplicate_notes, lambda: check_root(VAULT, Path.home(), swept=swept), check_style, lambda: check_toggl_store(now), lambda: check_meta_work(now), lambda: check_syncthing(now), lambda: check_git_autopush(now), lambda: check_github_contrib(now),
                lambda: check_skills_backup(now), lambda: check_perm_sync(now), lambda: check_onedrive_neon(now), check_time_machine,
                check_ix_cron, check_launchd, lambda: check_ix_memory(now), lambda: check_lease_signer(now), lambda: check_autofix(now), check_skill_claims, lambda: check_skill_prune(now), lambda: check_alerts(now), lambda: check_neon_rules(now),
                check_duplicates):

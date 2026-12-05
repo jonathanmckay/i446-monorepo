@@ -43,7 +43,8 @@ def fix_case(skills_dir: pathlib.Path) -> list[str]:
 def validate(skills_dir: pathlib.Path) -> list[str]:
     errors = []
     for sub in sorted(skills_dir.iterdir()):
-        if not sub.is_dir() or sub.name.startswith(".") or sub.name in ("_lib", "synced"):
+        # "_" folders (_lib, _archive of retired skills) hold no live skill.
+        if not sub.is_dir() or sub.name.startswith((".", "_")) or sub.name == "synced":
             continue
         skill_file = sub / "SKILL.md"
         if not skill_file.exists():
