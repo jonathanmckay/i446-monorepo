@@ -330,6 +330,17 @@ def detail_lines(bundle: dict | None, project: str | None, width: int | None = N
     newest comment rows win."""
     if not bundle or not bundle.get("task"):
         return [("dim", "loading details…")]
+    rows = meta_lines(bundle, project)
+    crows = comment_lines(bundle, width)
+    if cap is not None:
+        crows = crows[max(0, len(crows) - max(0, cap - len(rows))):]
+    return (rows + crows)[:cap] if cap is not None else rows + crows
+
+
+def meta_lines(bundle: dict | None, project: str | None) -> list[tuple[str, str]]:
+    """The one meta row: #project · @labels · due <recurrence or date>."""
+    if not bundle or not bundle.get("task"):
+        return [("dim", "loading details…")]
     t = bundle["task"]
     rows: list[tuple[str, str]] = []
     meta = []
@@ -342,6 +353,15 @@ def detail_lines(bundle: dict | None, project: str | None, width: int | None = N
         meta.append(f"due {due.get('string') or due.get('date')}")
     if meta:
         rows.append(("dim", " · ".join(meta)))
+    return rows
+
+
+def comment_lines(bundle: dict | None, width: int | None = None) -> list[tuple[str, str]]:
+    """The context: the newest three comments (with a "… N more" row first
+    when there are more), each wrapped whole at `width`."""
+    if not bundle or not bundle.get("task"):
+        return []
+    rows: list[tuple[str, str]] = []
     kept = [c for c in (bundle.get("comments") or []) if not (c.get("content") or "").startswith("dtd-short:")]
     # Newest three, oldest first (2026-10-25): agent 😈 turn notes pile up
     # per turn, and the first three would hide the latest.
@@ -356,9 +376,7 @@ def detail_lines(bundle: dict | None, project: str | None, width: int | None = N
             crows.append(("dim", f"{date} {body.splitlines()[0] if body else ''}"))
     if len(kept) > 3:
         rows.append(("dim", f"… {len(kept) - 3} more comments"))
-    if cap is not None:
-        crows = crows[max(0, len(crows) - max(0, cap - len(rows))):]
-    return (rows + crows)[:cap] if cap is not None else rows + crows
+    return rows + crows
 
 
 def wrap_words(text: str, width: int, indent: str = "") -> list[str]:
@@ -676,7 +694,7 @@ class Form:
         # Budget the height from the bottom up (2026-10-21: in a short pane the
         # remainder fell off the screen): the field rows always fit; the
         # detail block and the notes box take what is left.
-        FIXED = 1 + 6 + 1 + 6 + 1 + 1 + 1 + 1   # title, done (hdr+name2+haiku+nums+keep), blank, remainder (+do-date), blank, common hdr, project, legend
+        FIXED = 1 + 2 + 6 + 1 + 6 + 1 + 1 + 1 + 1   # title, meta + blank, done (hdr+name2+haiku+nums+keep), blank, remainder (+do-date), blank, common hdr, project, legend
         spare = max(0, h - FIXED)
         # Links under notes, each URL whole (wrapped), ahead of the detail
         # block and extra notes rows in the height budget (2026-10-22).
@@ -685,11 +703,15 @@ class Form:
         link_rows = link_rows[:max(0, min(len(link_rows), spare - 1, 8))]
         spare -= len(link_rows)
         notes_rows = max(1, min(6, spare - 1)) if spare > 1 else 1
-        detail_cap = max(0, min(10, spare - notes_rows))
         self._links_drawn = []
         put(y, 0, show_links(self.task.get("content", "")), curses.A_BOLD); y += 1
-        for style, text in detail_lines(self.bundle, self.project, w - 1, detail_cap):
-            put(y, 0, text, curses.A_DIM if style == "dim" else curses.A_UNDERLINE); y += 1
+        # The meta row (project · labels · due / recurrence), then a blank row
+        # so the recurrence reads at a glance (2026-12-05: "add a space after
+        # the recurrance"). The comments ("context") sit at the bottom, below
+        # notes (2026-12-05: "move all context to the bottom").
+        for style, text in meta_lines(self.bundle, self.project):
+            put(y, 0, text, curses.A_DIM); y += 1
+        y += 1
         cursor = (y, 0)
         self.autofill()
 
@@ -738,6 +760,15 @@ class Form:
             self._links_drawn.append((y, self.LABEL_W, seg, u))
             y += 1
         c = self._draw_row(scr, y, [self.by["domain"]], w); cursor = c or cursor; y += 1
+        # context: whatever rows are left above the legend, newest comments win
+        room = h - 1 - y - 1
+        crows = comment_lines(self.bundle, w - 1) if room > 0 else []
+        if crows:
+            if len(crows) > room:
+                crows = crows[len(crows) - room:]
+            header("context")
+            for style, text in crows[:max(0, h - 1 - y)]:
+                put(y, 0, text, curses.A_DIM); y += 1
         legend = self.msg or ("space/⏎ toggle · Tab/↓ next · ^S save · Esc cancel" if self.focus.check
                               else "⏎/Tab next · ⏎ on last or ^S save · Esc cancel · ^P done · ^O remainder")
         put(h - 1, 0, legend, curses.A_REVERSE if self.msg else curses.A_DIM)
