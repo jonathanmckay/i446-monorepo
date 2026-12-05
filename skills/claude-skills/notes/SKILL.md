@@ -16,6 +16,22 @@ Read `~/vault/z_ibx/new-notes.md`. Then read every file in `~/vault/z_ibx/phone/
 
 If new-notes.md is empty (only the "DO NOT delete" header line) AND `z_ibx/phone/` has no files, tell the user there's nothing to sort and skip straight to Step 9 (mark notes habit done) — an empty inbox still completes the habit for today.
 
+### Step 1b: Hand app requests to /inkwelltodo
+
+If the inbox (new-notes or phone captures) holds an app block, as `/inkwelltodo`
+defines it (a line naming dtd / janus / inkwell / dash / vault, or a numbered
+list of requests and bugs about those apps), invoke the `/inkwelltodo` skill
+now, before routing anything else (JM 2026-12-05: "incorporate inkwelltodo
+into the standard /notes command"). It files one Todoist task per item,
+removes those lines from new-notes, and starts its lane agents in the
+background. Then re-read new-notes and carry on from Step 2 with what is
+left; do not wait for the agents. Its integrate, commit and deploy steps run
+when the lanes report back, and its report goes after this skill's Step 6.
+
+App items never go through Steps 3-4 (no d359, d358, o314 or iw01 routing)
+and never through Step 7's action-item list: `/inkwelltodo` already filed
+them. No app block: skip this step.
+
 ### Step 2: Read the sort instructions
 
 Read `~/vault/z_meta/new-notes-meta.md` for the full routing rules. Key summary:

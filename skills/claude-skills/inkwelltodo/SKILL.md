@@ -17,7 +17,8 @@ under each. This skill turns them into shipped work. First run: 2026-10-25.
   with ios / cli / web) and runs to the next blank-line-separated non-list
   paragraph. Each numbered or bulleted item with text is one request; skip
   empty items (`5.`). Ignore everything else (o314, people notes, todos):
-  that stays for `/notes`.
+  that stays for `/notes`. `/notes` calls this skill first (its Step 1b)
+  whenever the inbox holds an app block, so the usual entry point is `/notes`.
 - Rewrite each item as a crisp task: `<app> <surface>: <request> (N) [2]`,
   N = 10–20 min. Keep JM's meaning; if an item is garbled, give your best
   reading and put his exact words in the task description.
