@@ -240,3 +240,42 @@ def test_meal_without_the_tag_or_the_outside_project_earns_only_itself(df, text)
 def test_meal_companion_is_not_doubled_when_the_habit_is_typed_too(df):
     routes, comps = _meal(df, "一起饭 60 @家 #xk87, family 60")
     assert len(routes) == 2 and comps == []
+
+
+# Exercise with someone (JM 2026-12-04): an @hcbp entry tagged with a person
+# code also earns the weekly s+hcbp habit for its minutes.
+SOC_HEADERS = {"0n": {}, "1n": {"s+hcbp": "F", "s897": "AG"}}
+SOC_TQ = {"0neon": [], "夜neon": [], "1neon": [], "today": []}
+
+
+def _soc(df, text):
+    items = df.parse_input(text)
+    df.infer_range_blocks(items)
+    routes = df.route_items(items, SOC_HEADERS, SOC_TQ, skip_todoist=True)
+    return routes, df.tag_habit_companions(routes, SOC_HEADERS, SOC_TQ, skip_todoist=True)
+
+
+@pytest.mark.parametrize("tag", ["xk88", "xk20", "xk22", "s897", "家"])
+def test_social_tag_on_an_hcbp_entry_earns_s_hcbp(df, tag):
+    routes, comps = _soc(df, f"tennis 1649-1722 @hcbp #{tag} [40]")
+    assert routes[0].fen_points == 40                 # tennis keeps its own points
+    soc = [c for c in comps if c.item.name == "s+hcbp"]
+    (c,) = soc
+    assert c.step == "1n" and c.col_letter == "F"
+    assert c.write_value == 33 and c.variable_value == 33 and c.fen_col == "W"
+    assert c.item.tag_companion_of == "tennis"
+
+
+@pytest.mark.parametrize("text", [
+    "tennis 1649-1722 @hcbp [40]",                # alone
+    "tennis 1649-1722 @hcbp #-2 [40]",            # not a person tag
+    "dinner 1649-1722 @s897 #xk88 [40]",          # not exercise
+])
+def test_no_s_hcbp_without_both_the_project_and_a_person_tag(df, text):
+    _, comps = _soc(df, text)
+    assert [c for c in comps if c.item.name == "s+hcbp"] == []
+
+
+def test_two_person_tags_are_one_s_hcbp_credit(df):
+    _, comps = _soc(df, "tennis 1649-1722 @hcbp #xk88 #s897 [40]")
+    assert len([c for c in comps if c.item.name == "s+hcbp"]) == 1

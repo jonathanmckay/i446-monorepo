@@ -187,6 +187,14 @@ PROJECT_1N_COMPANIONS: dict[str, dict[str, str]] = {
     "一起饭": {"s897": "s897", "家": "family"},
 }
 PROJECT_COMPANION_TAG = "xk87"
+# Exercise with someone (JM 2026-12-04, after tennis with Louisa: "counts as
+# s+hcbp ... should also apply to xk20, xk22, s897, 家 tags as well on an hcbp
+# time entry"). An @hcbp item carrying one of these tags keeps its own points
+# and credits the weekly s+hcbp habit for the same minutes (1/m, hcb column).
+# One credit per item however many of the tags it carries.
+SOCIAL_HCBP_PROJECT = "hcbp"
+SOCIAL_HCBP_TAGS = {"xk88", "xk20", "xk22", "s897", "家"}
+SOCIAL_HCBP_HABIT = "s+hcbp"
 # Points formulas from 1n+ row 5 ("expected points"): value = base + rate×min.
 # Default rate is 1/min ("1/m"); entries here override (".5/m", "15+1/m").
 # Keys are header_normalize()d (lowercase).
@@ -4359,6 +4367,9 @@ def tag_habit_companions(routes: list, headers: dict, tq: dict, *,
         _proj_habit = PROJECT_1N_COMPANIONS.get(_own, {}).get(it.project_override or "")
         if _proj_habit and PROJECT_COMPANION_TAG in (it.toggl_tags or []):
             earners.append((f"{PROJECT_COMPANION_TAG} @{it.project_override}", _proj_habit))
+        _social = [t for t in it.toggl_tags or [] if t in SOCIAL_HCBP_TAGS]
+        if _social and (it.project_override or "").lower() == SOCIAL_HCBP_PROJECT:
+            earners.append((f"{_social[0]} @{SOCIAL_HCBP_PROJECT}", SOCIAL_HCBP_HABIT))
         for tag, habit in earners:
             # `have` holds alias-RESOLVED headers ("relax {60}"), so resolve
             # the habit the same way or "x #relax, relax 90" (janus's shape)
