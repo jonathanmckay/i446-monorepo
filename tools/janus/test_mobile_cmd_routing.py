@@ -341,3 +341,48 @@ def test_set_command_is_a_hand_edit_through_the_daemon_not_a_timer(jm, monkeypat
     assert out == {"ok": True, "msg": "0n!AL 11/25: 5.0 → 60.0"}
     assert seen == [("0n", [{"col": "AL", "value": 60, "mode": "set"}], "11/25", "hand edit 0n!AL", False)]
 
+
+
+# ─── /s: prayer counter (2026-12-05: "/s needs to work on janus") ───────────
+@pytest.fixture()
+def salat_calls(jm, monkeypatch):
+    """Record every subprocess as its argv tail; salat-fast answers `ص: N`.
+    Nothing real runs, so no Neon write."""
+    seen = []
+
+    def fake_run(args, **kw):
+        script = Path(args[1]).name
+        seen.append((script, *args[2:]))
+        if script == "salat-fast.py":
+            n = args[2] if len(args) > 2 else "4"
+            return subprocess.CompletedProcess(args, 0, stdout=f"ص: {n}\n", stderr="")
+        return subprocess.CompletedProcess(args, 0, stdout="▶ timer\n", stderr="")
+    monkeypatch.setattr(jm.subprocess, "run", fake_run)
+    return seen
+
+
+def test_slash_s_increments_through_salat_fast(jm, salat_calls):
+    r = jm.run_command("/s")
+    assert salat_calls == [("salat-fast.py",)]
+    assert r == {"ok": True, "msg": "ص: 4"}
+
+
+@pytest.mark.parametrize("text,count", [("/s 11", "11"), ("  /s 3 ", "3"),
+                                        ("/ص 5", "5"), ("/s ٣", "٣")])
+def test_slash_s_with_count_sets_total(jm, salat_calls, text, count):
+    r = jm.run_command(text)
+    assert salat_calls == [("salat-fast.py", count)]
+    assert r["ok"] and r["msg"] == f"ص: {count}"
+
+
+@pytest.mark.parametrize("text", ["/sleep", "/s3", "/s 3 4", "s", "salat"])
+def test_non_s_commands_never_reach_salat_fast(jm, salat_calls, text):
+    jm.run_command(text)
+    assert all(c[0] != "salat-fast.py" for c in salat_calls), text
+
+
+def test_slash_s_failure_surfaces_the_error(jm, monkeypatch):
+    monkeypatch.setattr(jm.subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(
+        args, 1, stdout="ص: cannot parse 'x' as a number\n", stderr=""))
+    r = jm.run_command("/s x")
+    assert r == {"ok": False, "error": "ص: cannot parse 'x' as a number"}

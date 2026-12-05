@@ -56,6 +56,11 @@ public enum DropResult {
     case error(String)      // transport / 5xx: retry later
 }
 
+public enum ImageResult {
+    case ok(name: String)   // file name under z_asts/; embed as ![[name]]
+    case error(String)
+}
+
 public final class VaultApi {
     private let session: URLSession
     private let base: () -> String
@@ -151,6 +156,27 @@ public final class VaultApi {
             default:
                 return .error(VaultApi.describeStatus(code, rdata))
             }
+        } catch {
+            return .error(VaultApi.describe(error))
+        }
+    }
+
+    /// One photo -> z_asts/ on ix (2026-12-05). Online only: the caller
+    /// inserts the returned `![[name]]` embed once this succeeds. Same id +
+    /// bytes is idempotent server-side, so a retry after a lost ACK is safe.
+    public func image(_ data: Data, id: String, createdAt: String, contentType: String = "image/jpeg") async -> ImageResult {
+        guard var req = request("/image", method: "POST",
+                                headers: ["X-Capture-Id": id, "X-Created-At": createdAt]) else { return .error("bad base url") }
+        req.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 90
+        do {
+            let (rdata, resp) = try await session.upload(for: req, from: data)
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let json = (try? JSONSerialization.jsonObject(with: rdata)) as? [String: Any] ?? [:]
+            guard code == 200 || code == 201, let name = json["name"] as? String else {
+                return .error(VaultApi.describeStatus(code, rdata))
+            }
+            return .ok(name: name)
         } catch {
             return .error(VaultApi.describe(error))
         }

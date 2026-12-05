@@ -278,3 +278,55 @@ def test_old_list_ledger_still_read(client, vault):
     a = {"id": "ffff1111-0000-0000-0000-000000000001", "created_at": "2026-10-21T10:00:00",
          "body": "x", "target": "z_ibx/new-notes.md"}
     assert client.post("/drop", json=a).status_code == 200   # already applied
+
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 600 * 1024  # bigger than the 256 KB text cap
+
+
+def _img(client, data=JPEG, cid="abcd1234-0000", created="2026-12-05T09:08:07"):
+    return client.post("/image", data=data, content_type="image/jpeg",
+                       headers={"X-Capture-Id": cid, "X-Created-At": created})
+
+
+def test_image_lands_in_z_asts_with_embed(client, vault):
+    v, _ = vault
+    r = _img(client)
+    assert r.status_code == 201
+    j = r.get_json()
+    assert j["name"] == "z_ibx--phone--2026-12-05-090807-abcd.jpg"
+    assert j["path"] == "z_asts/" + j["name"]
+    assert j["embed"] == "![[z_ibx--phone--2026-12-05-090807-abcd.jpg]]"
+    assert (v / j["path"]).read_bytes() == JPEG
+    assert not list((v / "z_ibx").glob("phone/*"))  # no capture note written
+
+
+def test_image_idempotent_and_never_clobbers(client, vault):
+    v, _ = vault
+    a = _img(client).get_json()
+    again = _img(client)
+    assert again.status_code == 200 and again.get_json()["existing"] is True
+    assert again.get_json()["name"] == a["name"]
+    other = _img(client, data=b"\xff\xd8\xff\xe1other").get_json()
+    assert other["name"] != a["name"]
+    assert (v / "z_asts" / a["name"]).read_bytes() == JPEG
+    assert len(list((v / "z_asts").iterdir())) == 2
+
+
+def test_image_rejects_non_image_bad_id_and_noauth(client, vault):
+    v, server = vault
+    assert _img(client, data=b"<html>").status_code == 400
+    assert _img(client, cid="../x").status_code == 400
+    png = _img(client, data=b"\x89PNG\r\n\x1a\nxx", cid="ffff0000")
+    assert png.status_code == 201 and png.get_json()["name"].endswith("-ffff.png")
+    anon = server.app.test_client().post("/image", data=JPEG, content_type="image/jpeg",
+                                         headers={"X-Capture-Id": "abcd"})
+    assert anon.status_code == 401
+
+
+def test_image_cap_and_text_cap_unchanged(client, vault):
+    _, server = vault
+    big = b"\xff\xd8\xff" + b"\x00" * (server.MAX_IMAGE + 1)
+    assert _img(client, data=big).status_code == 413
+    # /drop keeps its 256 KB limit
+    r = client.post("/drop", json={"id": "abcd", "body": "x" * (server.MAX_BODY + 10)})
+    assert r.status_code == 413

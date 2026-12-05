@@ -395,10 +395,34 @@ def _load_task(task_id: str, cache_file: str):
     except Exception as e:  # noqa: BLE001
         print(f"✗ cache unreadable: {e}")
         return None, None
-    task = _pf.resolve_by_id(cache, task_id)
+    task = _pf.resolve_by_id(cache, task_id) or _live_task(task_id)
     if not task:
         print(f"✗ no task matched: {task_id}")
     return cache, task
+
+
+def _live_task(task_id: str) -> dict | None:
+    """The row straight from Todoist when the cache doesn't have it (bug 1605,
+    2026-12-04: dtd iOS "can't edit tasks"). The list the phone drew came from
+    the cache a moment earlier, but every write (done, edit, form) kicks a
+    refresh whose Todoist "today | overdue" / label fetches lag or 503 and can
+    briefly return the cache without a row that is still open -- edit-get then
+    404'd and the sheet never opened. An id that a client just showed is
+    authoritative; ask Todoist for it instead of refusing. Closed or deleted
+    tasks still miss. apply() patches the cache by id, a no-op for this row."""
+    try:
+        sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib"))
+        import todoist
+        t = todoist.get_task(task_id)
+    except Exception:  # noqa: BLE001 -- offline / 5xx: same answer as before
+        return None
+    if not t or t.get("checked") or t.get("is_deleted"):
+        return None
+    due = t.get("due") or {}
+    return {"id": str(t.get("id") or task_id), "content": t.get("content") or "",
+            "labels": t.get("labels") or [], "priority": t.get("priority", "p4"),
+            "due": due.get("date", "") if isinstance(due, dict) else "",
+            "recurring": bool(due.get("is_recurring")) if isinstance(due, dict) else False}
 
 
 def _main_current(argv: list[str]) -> int:

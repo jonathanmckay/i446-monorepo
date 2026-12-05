@@ -2405,6 +2405,38 @@ def run_d_command(content: str, timer: str) -> dict:
     return {"ok": True, "msg": msg} if tg.get("ok") else {"ok": False, "error": msg}
 
 
+# /s: the prayer counter, same grammar as desktop janus's parse_s_command
+# (tools/tg/janus.py, 2026-12-04). "/s" = +1, "/s N" = set today's ص cell to N;
+# "/ص" works too. Before this, the phone's "/s" fell through to tg-fast and
+# started a Toggl timer literally named "/s".
+SALAT_FAST = Path.home() / "i446-monorepo/tools/did/salat-fast.py"
+_S_CMD_RE = re.compile(r"^/(?:s|ص)(?:\s+(\S+))?$")
+
+
+def parse_s_command(text: str) -> str | None:
+    """"" for /s (+1), the count text for /s N, None when not a /s command.
+    The count passes through as typed: salat-fast.py normalizes ٣/三."""
+    m = _S_CMD_RE.match(text.strip())
+    if not m:
+        return None
+    return m.group(1) or ""
+
+
+def run_salat_fast(count: str) -> dict:
+    """salat-fast.py → {"ok", "msg": "ص: N"} / {"ok": False, "error"}."""
+    try:
+        proc = subprocess.run(["/usr/bin/python3", str(SALAT_FAST), *([count] if count else [])],
+                              capture_output=True, text=True, timeout=30,
+                              stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "salat-fast timed out"}
+    lines = (proc.stdout or proc.stderr or "").strip().splitlines()
+    msg = lines[-1] if lines else ""
+    if proc.returncode != 0:
+        return {"ok": False, "error": msg or f"salat-fast exit {proc.returncode}"}
+    return {"ok": True, "msg": msg or "ص ✓"}
+
+
 def run_command(text: str) -> dict:
     """The CLI's typed-command path, for the web command bar (2026-10-05),
     routed like desktop janus's Enter handler (2026-10-17): `/d <task>`
@@ -2418,6 +2450,9 @@ def run_command(text: str) -> dict:
     edited = neon_hand_edit.run(text, _dt.datetime.now(_tz()).date())
     if edited is not None:
         return edited
+    s_count = parse_s_command(text)
+    if s_count is not None:
+        return run_salat_fast(s_count)
     d_cmd = parse_d_command(text)
     if d_cmd:
         return run_d_command(*d_cmd)

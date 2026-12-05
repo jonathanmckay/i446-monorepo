@@ -1,6 +1,9 @@
 import Foundation
 import Combine
 import VaultCore
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// The vault tab's state: the offline SQLite copy of the subset, the capture
 /// outbox, and the last sync outcome. Reads never touch the network; a sync
@@ -207,6 +210,44 @@ final class VaultTabStore: ObservableObject {
         refreshCounts()
         runSync(force: false)
         return true
+    }
+
+    /// Photo -> z_asts/ on ix (2026-12-05: "inkwell should be able to accept
+    /// photos"). Downscaled to a JPEG first, uploaded at once (online only;
+    /// the bytes are too big for the text outbox). Returns the `![[name]]`
+    /// embed for the caller to insert, or nil after a toast.
+    func attachImage(_ raw: Data) async -> String? {
+        guard VaultConfig.hasToken else { Toaster.shared.show("⚠ no vault token"); return nil }
+        guard let jpeg = VaultTabStore.jpeg(raw) else { Toaster.shared.show("⚠ not an image"); return nil }
+        let r = await Platform.keepAlive {
+            await api.image(jpeg, id: UUID().uuidString, createdAt: Capture.stamp.string(from: Date()))
+        }
+        switch r {
+        case .ok(let name):
+            Platform.haptic(.success)
+            return "![[\(name)]]"
+        case .error(let e):
+            Platform.haptic(.failure)
+            Toaster.shared.show("⚠ photo: \(e)")
+            return nil
+        }
+    }
+
+    /// Long edge <= 2048 px, JPEG q0.8 (~0.3-1 MB). HEIC/PNG/anything UIImage
+    /// reads comes out as JPEG; EXIF orientation is baked in by the redraw.
+    nonisolated static func jpeg(_ data: Data, maxEdge: CGFloat = 2048, quality: CGFloat = 0.8) -> Data? {
+        #if canImport(UIKit)
+        guard let img = UIImage(data: data), img.size.width > 0, img.size.height > 0 else { return nil }
+        let scale = min(1, maxEdge / max(img.size.width, img.size.height))
+        let size = CGSize(width: (img.size.width * scale).rounded(), height: (img.size.height * scale).rounded())
+        let fmt = UIGraphicsImageRendererFormat.default()
+        fmt.scale = 1
+        fmt.opaque = true
+        let out = UIGraphicsImageRenderer(size: size, format: fmt).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+        return out.jpegData(compressionQuality: quality)
+        #else
+        return data.starts(with: [0xFF, 0xD8, 0xFF]) ? data : nil
+        #endif
     }
 
     static func dayStamp(_ d: Date = Date()) -> String {

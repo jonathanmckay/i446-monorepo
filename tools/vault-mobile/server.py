@@ -15,6 +15,9 @@ Endpoints (all but /healthz require `Authorization: Bearer <device token>`):
   POST /drop               new capture -> z_ibx/phone/<stamp>-<id4>-<device>.md
                            body: {"id": uuid, "created_at": ISO local, "body": str,
                                   "title": optional}; idempotent on id
+  POST /image              raw JPEG/PNG body (X-Capture-Id, X-Created-At headers)
+                           -> z_asts/z_ibx--phone--<stamp>-<id4>.jpg; returns the
+                           `![[name]]` embed; idempotent on id + bytes
   GET  /captures           last 50 captures this device dropped (for the
                            outbox-depth / "did it land" UI)
 
@@ -70,6 +73,13 @@ VERSIONS_KEEP_DAYS = 180
 _edit_lock = threading.Lock()
 MAX_BODY = 256 * 1024  # a capture is text; anything bigger is a bug or abuse
 DROP_RATE_PER_MIN = 60
+# Photos (2026-12-05: "inkwell should be able to accept photos"). Vault rule:
+# images live only in root z_asts/, named {domain}--{context}--{file}. The
+# phone sends a downscaled JPEG (~0.3-1 MB); the cap is generous for PNGs.
+ASSET_DIR = "z_asts"
+ASSET_PREFIX = "z_ibx--phone--"
+MAX_IMAGE = 12 * 1024 * 1024
+IMAGE_RATE_PER_MIN = 30
 
 log = logging.getLogger("vault-mobile")
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -126,6 +136,8 @@ def _auth():
     if device is None:
         abort(401)
     g.device = device
+    if request.path == "/image":
+        request.max_content_length = MAX_IMAGE  # Flask 3.1: per-request override of the 256 KB cap
     return None
 
 
@@ -448,6 +460,48 @@ def _save_ledger(seen: set, last: Optional[dict] = None) -> None:
         pass
 
 
+def _image_ext(data: bytes) -> Optional[str]:
+    if data[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    return None
+
+
+@app.route("/image", methods=["POST"])
+def image():
+    """One photo from the phone -> z_asts/. The client inserts the returned
+    embed into the note it is editing. Idempotent: a retry with the same id
+    and bytes returns the file already written."""
+    if not _rate_ok(f"image:{g.device}", IMAGE_RATE_PER_MIN):
+        abort(429)
+    cid = request.headers.get("X-Capture-Id", "")
+    data = request.get_data(cache=False)
+    if not _ID_RE.match(cid):
+        return jsonify({"error": "need X-Capture-Id (hex/uuid)"}), 400
+    ext = _image_ext(data)
+    if ext is None:
+        return jsonify({"error": "not a jpeg or png"}), 400
+    created = _parse_created(request.headers.get("X-Created-At"))
+    d = VAULT / ASSET_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    id4 = re.sub(r"[^0-9a-f]", "", cid.lower())[:4].ljust(4, "0")
+    name = f"{ASSET_PREFIX}{created.strftime('%Y-%m-%d-%H%M%S')}-{id4}.{ext}"
+    path = d / name
+    if path.exists():
+        if path.read_bytes() == data:
+            return jsonify({"ok": True, "name": name, "path": f"{ASSET_DIR}/{name}",
+                            "embed": f"![[{name}]]", "existing": True})
+        name = f"{ASSET_PREFIX}{created.strftime('%Y-%m-%d-%H%M%S')}-{secrets.token_hex(2)}.{ext}"
+        path = d / name
+    tmp = path.with_name("." + path.name + ".tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+    log.info("image %s -> %s (%d bytes)", g.device, name, len(data))
+    return jsonify({"ok": True, "name": name, "path": f"{ASSET_DIR}/{name}",
+                    "embed": f"![[{name}]]", "existing": False}), 201
+
+
 @app.route("/captures")
 def captures():
     cap_dir = VAULT / CAPTURE_DIR
@@ -460,6 +514,11 @@ def captures():
 @app.errorhandler(401)
 def _401(_e):
     return jsonify({"error": "unauthorized"}), 401
+
+
+@app.errorhandler(413)
+def _413(_e):
+    return jsonify({"error": "too large"}), 413
 
 
 @app.errorhandler(429)
