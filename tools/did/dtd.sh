@@ -1852,11 +1852,13 @@ printf "\033[2J\033[H⏳" > /dev/tty
 # full name, notes, project, then the breakoff "done so far" block (pts done
 # · min done · done as). One interpreter, cache read in-process, ~50 ms to
 # paint (budget: < 200, aim 80–100). ctrl-p from the list lands on "pts
-# done" (DTD_SPLIT_SEED=1); ctrl-o on the task fields; ^O/^P jump inside.
+# done" (DTD_SPLIT_SEED=1, and since 2026-12-05 also a 2nd argument "split",
+# which no shell's env handling can drop: JM's Mac form opened on the remainder
+# name); ctrl-o on the task fields; ^O/^P jump inside.
 _out="/tmp/dtd-$DTD_ID.edit.\$1.json"
 rm -f "\$_out" "/tmp/dtd-$DTD_ID.editsaved"
 python3 "\$EDIT_FORM" --id "\$1" "$DTD_CACHE_FILE" --out "\$_out" --timing "\$TIMING" \\
-  \${DTD_SPLIT_SEED:+--focus split} < /dev/tty > /dev/tty 2>/tmp/dtd-$DTD_ID.edit.err
+  \${DTD_SPLIT_SEED:+--focus split} \${2:+--focus \$2} < /dev/tty > /dev/tty 2>/tmp/dtd-$DTD_ID.edit.err
 _rc=\$?
 # Reset any mouse-tracking mode a child enabled, and drain any bytes already
 # queued in the tty buffer from scroll/click events during the prompt above
@@ -4592,7 +4594,7 @@ while true; do
       --bind "ctrl-d:select+execute-silent(DTD_PICK_MODE=days $DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query" \
       --bind "ctrl-x:select+execute-silent($DTD_DELETE {+2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)" \
       $( : "ctrl-p clears the query only after a SAVE (2026-10-22, 'cancelling out of the split leads to the task disappearing'): an unconditional clear-query wiped the search on a cancel too, so a task found by typing snapped back to row 64 of 70 and read as deleted. A cancel keeps query and cursor (fzf preserves both across reload)." ) \
-      --bind "ctrl-p:execute(DTD_SPLIT_SEED=1 $DTD_EDIT {2})+clear-screen+deselect-all+reload($DTD_RELOAD)+transform([[ -e /tmp/dtd-$DTD_ID.editsaved ]] && echo clear-query)+transform-header($DTD_HDRGEN)" \
+      --bind "ctrl-p:execute(DTD_SPLIT_SEED=1 $DTD_EDIT {2} split)+clear-screen+deselect-all+reload($DTD_RELOAD)+transform([[ -e /tmp/dtd-$DTD_ID.editsaved ]] && echo clear-query)+transform-header($DTD_HDRGEN)" \
       --bind "ctrl-v:select+execute-silent($DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query" \
       --bind "alt-up:select+execute-silent($DTD_BUMP {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)" \
       --bind "alt-down:select+execute-silent($DTD_UNSTART {+2})+deselect-all+reload-sync($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \

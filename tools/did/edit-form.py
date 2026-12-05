@@ -1212,7 +1212,7 @@ def main() -> int:
     if not (task_id and cache_file and out):
         print("usage: edit-form.py --id <id> <cache_file> --out <json> [--focus split] [--timing log]", file=sys.stderr)
         return 2
-    _stamp(timing, "edit-form-start", task_id)
+    _stamp(timing, "edit-form-start", f"{task_id} focus={focus}")
     try:
         cache = json.loads(Path(cache_file).read_text())
     except (OSError, ValueError) as e:
