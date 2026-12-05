@@ -4420,7 +4420,7 @@ TALLY_PID=$!
     fi
     # Task context (lib/task_context.py, 2026-12-05): `ctx home` rewrites the
     # state file, and its expiry flips the order back, so re-render on either.
-    _cxf="$HOME/files/i447/jm-context.json"
+    _cxf="$HOME/vault/z_ibx/jm-context.json"
     _cx_exp=0
     [[ -n "${cx_until:-}" ]] && (( EPOCHSECONDS >= cx_until )) && _cx_exp=1
     cur_cx="$(stat -f %m "$_cxf" 2>/dev/null):$_cx_exp"

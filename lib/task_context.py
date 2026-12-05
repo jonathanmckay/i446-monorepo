@@ -40,9 +40,10 @@ ALIASES = {
     "out": OUT, "errand": OUT, "errands": OUT, "🚶": OUT,
 }
 SURFACE_DEFAULT = {"tui": DESK, "web": PHONE}
-# Syncthing-shared between Ix and Straylight but outside git: the vault's
-# autopush would commit every `ctx` switch.
-STATE_FILE = Path(os.path.expanduser("~/files/i447/jm-context.json"))
+# Syncthing-shared between Ix and Straylight; vault/.gitignore keeps autopush
+# from committing every switch. Not ~/files/i447: on Ix that is an external
+# volume the launchd-run web dtd may not read, so it silently fell back to 💻.
+STATE_FILE = Path(os.path.expanduser("~/vault/z_ibx/jm-context.json"))
 DEFAULT_HOURS = 2.0
 
 # Keyword routing, checked in order; first hit wins. Word-boundary matches on
