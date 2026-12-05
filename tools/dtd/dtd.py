@@ -50,6 +50,7 @@ SUMMARY_MAX_AGE = 45  # seconds; day-total (points + done) cache
 sys.path.insert(0, str(Path.home() / "i446-monorepo/lib"))
 import daytime  # noqa: E402  — device-priority 'today' (lib/where.py), not Ix's own clock
 import dtd_groups  # noqa: E402  — parent + subtasks collapse to one row
+import task_context as _tc  # noqa: E402  — 💻/📱/🖐️/🚶: what fits JM's state sorts first
 sys.path.insert(0, str(Path.home() / "i446-monorepo/tools/ibx"))
 import inbox_counts as _inbox_counts  # noqa: E402  — ✉N badges on inbox habit cards
 
@@ -588,8 +589,10 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
         agent_done = {i for i, r in _claims.items() if r.get("done")}
         # the claiming session's cmux number, drawn before 😈 (2026-10-21)
         agent_pane = {i: str(r["pane"]) for i, r in _claims.items() if r.get("pane") is not None}
+        # every claim, idle ones too: terminal dtd's tier B (_claim_ids)
+        claim_ids = {str(i) for i in _claims}
     except Exception:
-        agent_ids, agent_pane, agent_done = set(), {}, set()
+        agent_ids, agent_pane, agent_done, claim_ids = set(), {}, set(), set()
 
     # Running timer (2026-10-20, phone: "status icon when I'm working on
     # something"): the task whose Toggl timer is live, read the way terminal
@@ -609,8 +612,19 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
     def flt(tier):
         return sorted(tier, key=lambda t: not is_woke(t))
 
+    # Task context (lib/task_context.py, JM 2026-12-05): within a priority
+    # tier, tasks that fit his state sort first; the phone means 📱 unless
+    # `ctx home|out|desk` says otherwise. Same key as terminal dtd, p1 first.
+    # ORDER_SURFACE (2026-12-05): "tui", so the phone list is the terminal's
+    # list, top row for top row (JM: "keep order state between cli and ios").
+    try:
+        ctx_state = _tc.current(ORDER_SURFACE)
+    except Exception:
+        ctx_state = _tc.DESK if ORDER_SURFACE == "tui" else _tc.PHONE
+    plain = sorted(critical + rest, key=lambda t: (not is_woke(t), t.get("priority") != 4,
+                                                   _tc.unfit(t, ctx_state)))
     ordered = (flt(rituals) + flt(neg1g) + flt(zeroneon) + flt(oneneon)
-               + flt(zerog) + flt(critical + rest))
+               + flt(zerog) + plain)
     seen = set()
     out = []
     # One running row per timer (2026-10-23: "the recurrance should not also
@@ -691,6 +705,7 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
             "title": title,
             "est": est,
             "badge": badge,
+            "ctx": "" if _tc.context_of(t) == _tc.DESK else _tc.context_of(t),
             # Task group block (lib/dtd_groups.py): an input listed under its
             # outcome, drawn indented with a corner.
             "groupChild": bool(t.get("group_child")),
@@ -702,6 +717,9 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
             "owner": next((l for l in (dtd_groups.AGENT_LABEL, dtd_groups.WAITING_LABEL)
                            if l in t.get("labels", [])), ""),
             "groupName": strip_ann(t.get("group_name") or ""),
+            # The outcome's id on an input (the phone lowers that row's [N]
+            # the moment the input is ticked, like terminal dtd), else "".
+            "parentId": str(t.get("parent_id") or "") if t.get("group_child") else "",
             "points": pts,
             "color": color,
             "domain": dom,
@@ -722,6 +740,69 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
             "form": dtd_forms.form_for(raw),
             **value_prefill(raw, is_running, running_since, today_iso),
         })
+    heads = {str(t.get("id")) for t in survivors if t.get("group_head")}
+    return cli_tiers(out, _started_at(), claim_ids, heads)
+
+
+# Shared list order (JM 2026-12-05: "lets keep order state between cli and
+# ios, since i tend to work off the top of the list"). The phone used to draw
+# the base order plus its own "active first", while terminal dtd lifts four
+# tiers above it, so their top rows differed. The server now builds the
+# terminal's order itself from the same shared state, rather than copying a
+# rendered list between hosts (a forgotten dtd on another host would win, and
+# a copied order freezes Todoist-side reranking):
+#   running timer, then started today (most recent first, every host's starts
+#   via tools/did/dtd_started.py), agent claims working then idle, the rest.
+# A group's inputs follow their outcome when it leaves for a tier (dtd.sh's
+# _follow). ORDER_SURFACE picks the task-context default: "tui" (💻, as the
+# terminal sorts) keeps the two lists identical; "web" would float 📱 tasks
+# on the phone only. A `ctx home|out|phone` override applies to both.
+ORDER_SURFACE = "tui"
+
+
+def _started_at() -> dict:
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "did"))
+        import dtd_started
+        return dtd_started.started_at(_today().isoformat())
+    except Exception as e:  # noqa: BLE001 — never lose the list over a tier
+        print("WARN started tier:", e, file=sys.stderr)
+        return {}
+
+
+def cli_tiers(rows: list, started: dict, claim_ids: set, heads: set) -> list:
+    """Terminal dtd's tiers over build_tasks' rows (tools/did/dtd.sh, the
+    running_lines / started_lines / working_lines / claimed_lines split)."""
+    running, started_rows, working, claimed, normal = [], [], [], [], []
+    follow: dict = {}
+    cur = None
+    for r in rows:
+        rid = str(r.get("id"))
+        is_run = bool(r.get("running"))
+        is_work = bool(r.get("agent"))
+        is_claim = is_work or (rid in claim_ids and not is_run)
+        is_started = rid in started and not is_run and not is_claim
+        if is_run:
+            running.append(r)
+        elif is_started:
+            started_rows.append(r)
+        elif is_work:
+            working.append(r)
+        elif is_claim:
+            claimed.append(r)
+        elif cur and r.get("groupChild"):
+            follow.setdefault(cur, []).append(r)
+        else:
+            normal.append(r)
+        if rid in heads:
+            cur = rid if (is_run or is_started or is_claim) else None
+        elif not r.get("groupChild"):
+            cur = None
+    started_rows.sort(key=lambda r: -started[str(r.get("id"))])
+    out = []
+    for r in running + started_rows + working + claimed + normal:
+        out.append(r)
+        out.extend(follow.get(str(r.get("id")), []))
     return out
 
 
@@ -1674,7 +1755,18 @@ def api_start():
     content = (body.get("content") or "").strip()
     if not content:
         return jsonify({"ok": False, "error": "no content"}), 400
-    return jsonify(start_timer(content))
+    res = start_timer(content)
+    task_id = str(body.get("id") or "").strip()
+    if res.get("ok") and task_id:
+        # The started tier both lists share (tools/did/dtd_started.py): a task
+        # started on the phone stays near the top of terminal dtd too.
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "did"))
+            import dtd_started
+            dtd_started.record(task_id)
+        except Exception as e:  # noqa: BLE001
+            print("WARN started record:", e, file=sys.stderr)
+    return jsonify(res)
 
 @app.route("/api/delay-day", methods=["POST"])
 def api_delay_day():
@@ -2122,7 +2214,7 @@ function makeRow(t){
   line.style.color = t.color;
   const ttl = document.createElement('span');
   ttl.className = 'ttl';
-  ttl.textContent = (t.agentDone?'✅ ':'') + (t.agent?(t.agentPane||'')+'😈 ':'') + (t.groupChild?'└ ':(t.groupParent?'📦 ':'')) + (t.owner==='agent'?'🤖 ':'') + (t.owner==='waiting'?'🔔 ':'') + (t.recurring?'↻ ':'') + t.title;
+  ttl.textContent = (t.agentDone?'✅ ':'') + (t.agent?(t.agentPane||'')+'😈 ':'') + (t.groupChild?'└ ':(t.groupParent?'📦 ':'')) + (t.owner==='agent'?'🤖 ':'') + (t.owner==='waiting'?'🔔 ':'') + (t.recurring?'↻ ':'') + (t.ctx?t.ctx+' ':'') + t.title;
   if (t.owner==='agent') ttl.style.opacity = '0.5';
   if (t.groupChild) ttl.style.paddingLeft = '1.2em';
   const est = document.createElement('span');

@@ -559,3 +559,49 @@ def test_set_bonus_replaces_or_appends():
     mod = _load()
     assert mod.set_bonus("a (5) [10] {20}", 7) == "a (5) [10] {7}"
     assert mod.set_bonus("a (5) [10]", 7) == "a (5) [10] {7}"
+
+
+# ── bug 1605 (2026-12-04): dtd iOS "can't edit tasks" ──
+# The phone drew a row from the cache, a write-triggered refresh briefly
+# dropped it, and edit-get 404'd ("no task matched") so the sheet never
+# opened. A cache miss must fall back to the live Todoist row.
+
+def _fake_todoist(monkeypatch, rows):
+    import types
+    fake = types.ModuleType("todoist")
+    fake.get_task = lambda tid: rows.get(tid)
+    monkeypatch.setitem(sys.modules, "todoist", fake)
+
+
+def test_load_task_falls_back_to_live_todoist_on_cache_miss(tmp_path, monkeypatch):
+    mod = _load()
+    _fake_todoist(monkeypatch, {"T1": {"id": "T1", "content": "stalled groups (5) [5]",
+                                       "labels": ["g245"], "due": {"date": "2026-12-04"},
+                                       "checked": False}})
+    cf = tmp_path / "q.json"
+    cf.write_text(json.dumps({"today": [{"id": "OTHER", "content": "x", "labels": []}]}))
+    _cache, task = mod._load_task("T1", str(cf))
+    assert task is not None and task["content"] == "stalled groups (5) [5]"
+    assert mod.current_fields(task, "")["points"] == "5"
+    assert mod.current_fields(task, "")["domain"] == "g245"
+
+
+def test_current_prints_fields_for_uncached_open_task(tmp_path, monkeypatch, capsys):
+    mod = _load()
+    _fake_todoist(monkeypatch, {"T1": {"id": "T1", "content": "buy kale [15]", "labels": [],
+                                       "due": {"date": "2026-11-26"}, "description": "bay leaf"}})
+    cf = tmp_path / "q.json"
+    cf.write_text(json.dumps({"today": []}))
+    assert mod._main_current(["--id", "T1", str(cf)]) == 0
+    out = capsys.readouterr().out
+    assert "cur_name='buy kale'" in out and "cur_points=15" in out
+
+
+def test_load_task_still_misses_closed_or_deleted(tmp_path, monkeypatch, capsys):
+    mod = _load()
+    _fake_todoist(monkeypatch, {"DONE": {"id": "DONE", "content": "x", "checked": True}})
+    cf = tmp_path / "q.json"
+    cf.write_text(json.dumps({"today": []}))
+    assert mod._load_task("DONE", str(cf))[1] is None
+    assert mod._load_task("GONE", str(cf))[1] is None
+    assert "no task matched" in capsys.readouterr().out

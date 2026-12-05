@@ -84,6 +84,21 @@ Infer from the task content using domain mappings:
 - Infrastructure/admin/tooling → `i447`
 - Home/cooking/cleaning/errands → `家`
 
+### Context `📱` `🖐️` `🚶` (2026-12-05)
+What the task physically needs, so dtd can put what fits JM's state first.
+Untagged means 💻 (keyboard and big screen), the default. Unless JM typed one of
+the three emoji himself (`@📱`, `@🖐️`, `@🚶`), ask the router and add its
+answer as one more label; no output means 💻, add nothing:
+
+```bash
+python3 ~/i446-monorepo/lib/task_context.py infer "<task text>"
+```
+
+`📱` one thumb under 5 min (texts, calls, invites, quick replies), `🖐️` hands
+at home (chores, cooking, packing, fixing things), `🚶` being somewhere
+(errands, store, pickups). Override the router when the task obviously needs
+another context it missed (e.g. a call that needs the deck on screen is 💻).
+
 ## Creating the Task
 
 Use the Todoist MCP `add-tasks` tool with:

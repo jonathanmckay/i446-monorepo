@@ -200,7 +200,11 @@ final class DtdStore: ObservableObject {
             // Hide tasks deferred to later today (scheduledTime still in the
             // future, same day) before ordering — they reappear once their time
             // passes on the next refresh. Bug 2026-10-22: these leaked through.
-            tasks = overlay(activeFirst(DtdTask.visible(Parsers.tasks(j))))
+            // Server order as is: since 2026-12-05 it is terminal dtd's order
+            // (running, started today, agent claims, then the rest), so the top
+            // row matches on both. Re-sorting here would put claims above
+            // started tasks and break that.
+            tasks = overlay(DtdTask.visible(Parsers.tasks(j)))
             summary = Parsers.summary(j)
             PayloadCache.save("dtd", j)
             // A task that went active since the last load (e.g. claimed from
@@ -223,6 +227,7 @@ final class DtdStore: ObservableObject {
         removeRow(at: pos)
         summary.points += t.points ?? 0
         summary.done += 1
+        tasks = DtdTask.payParent(tasks, child: t, by: t.points ?? 0)   // 📦 outcome's [N] drops at once
         Platform.haptic(.commit)
         // A task added offline has no Todoist id yet: its done carries a
         // "$ref:" the outbox swaps for the id its queued add gets back.
@@ -246,6 +251,7 @@ final class DtdStore: ObservableObject {
             case .error(let m):
                 summary.points -= t.points ?? 0
                 summary.done -= 1
+                tasks = DtdTask.payParent(tasks, child: t, by: -(t.points ?? 0))
                 restoreRow(t, at: pos)
                 Platform.haptic(.failure)
                 toast.show("not completed: \(m)", retry: { [weak self] in self?.complete(t, value: value) })
@@ -282,12 +288,6 @@ final class DtdStore: ObservableObject {
         }
     }
 
-    /// Partition active rows (▶ live timer / 😈 claimed) to the front, keeping
-    /// each group's existing relative order. Mirrors the web page's row order.
-    private func activeFirst(_ list: [DtdTask]) -> [DtdTask] {
-        list.filter { $0.isActive } + list.filter { !$0.isActive }
-    }
-
     /// Record which row is active now; if it changed to a new task, ask the
     /// list to scroll to the top.
     private func noteActive(scrollIfChanged: Bool) {
@@ -300,9 +300,12 @@ final class DtdStore: ObservableObject {
     /// other ▶), then trigger a scroll to the top.
     private func promoteToTop(_ t: DtdTask, running: Bool) {
         guard let i = index(of: t) else { return }
-        tasks.remove(at: i)
+        // A 📦 outcome brings its └ inputs along (the server's order does too).
+        let r = DtdTask.blockRange(tasks, at: i)
+        let inputs = Array(tasks[r].dropFirst())
+        tasks.removeSubrange(r)
         if running { tasks = tasks.map { $0.running ? $0.withRunning(false) : $0 } }
-        tasks.insert(t.withRunning(running), at: 0)
+        tasks.insert(contentsOf: [t.withRunning(running)] + inputs, at: 0)
         activeId = t.id
         scrollTick &+= 1
     }
@@ -375,12 +378,19 @@ final class DtdStore: ObservableObject {
 // ── edit / split / survey forms (round 3 #5 and #1, 2026-10-22) ─────────
 extension DtdStore {
     /// ctrl-g prefill: name/domain/points/notes plus the allowed domain list.
-    func editFields(_ t: DtdTask) async -> DtdEditFields? {
+    /// `.failure` carries the server's reason so the toast says why the sheet
+    /// didn't open (bug 1605: a bare "couldn't load" hid a cache-miss 404).
+    func editFields(_ t: DtdTask) async -> Result<DtdEditFields, EditLoadError> {
         let q = t.id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? t.id
-        guard case .ok(let j) = await Api().get(InkwellConfig.dtdBase + "/api/edit-get?id=" + q) else { return nil }
-        return DtdEditFields(name: j.string("name"), domain: j.string("domain"), points: j.string("points"),
-                             desc: j.string("desc"), domains: j.strings("domains"))
+        switch await Api().get(InkwellConfig.dtdBase + "/api/edit-get?id=" + q) {
+        case .ok(let j):
+            return .success(DtdEditFields(name: j.string("name"), domain: j.string("domain"), points: j.string("points"),
+                                          desc: j.string("desc"), domains: j.strings("domains")))
+        case .error(let m):
+            return .failure(EditLoadError(message: m))
+        }
     }
+    struct EditLoadError: Error { let message: String }
 
     /// Same contract as terminal dtd's ctrl-g: edit-fast applies only what changed.
     func applyEdit(_ t: DtdTask, _ f: DtdEditFields) {

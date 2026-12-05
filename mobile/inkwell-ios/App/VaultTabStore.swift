@@ -218,7 +218,7 @@ final class VaultTabStore: ObservableObject {
     /// embed for the caller to insert, or nil after a toast.
     func attachImage(_ raw: Data) async -> String? {
         guard VaultConfig.hasToken else { Toaster.shared.show("⚠ no vault token"); return nil }
-        guard let jpeg = VaultTabStore.jpeg(raw) else { Toaster.shared.show("⚠ not an image"); return nil }
+        guard let jpeg = await Task.detached(priority: .userInitiated, operation: { VaultTabStore.jpeg(raw) }).value else { Toaster.shared.show("⚠ not an image"); return nil }
         let r = await Platform.keepAlive {
             await api.image(jpeg, id: UUID().uuidString, createdAt: Capture.stamp.string(from: Date()))
         }

@@ -116,6 +116,7 @@ targets:
       properties:
         <<: *info
         CFBundleDisplayName: Inkwell
+        NSCameraUsageDescription: Take a photo to attach to a vault note.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mckay.inkwell

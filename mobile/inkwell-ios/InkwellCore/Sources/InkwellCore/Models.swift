@@ -19,16 +19,24 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
     public let variableLabel: String  // the server's prompt text ("CPAP quality (1-3)"), "" if none (2026-10-25)
     public let runningSince: Double   // start epoch of its live timer when the value prompt should open prefilled, else 0 (2026-11-22)
     public let prefillBaseSecs: Int   // seconds already on today's finished entries (hiit: the cell is the day's total)
+    // Task groups ("bundling", lib/dtd_groups.py, 2026-11-23): the server lays a
+    // group out as one block, the outcome (📦) then its due inputs (└) beneath it.
+    public let groupParent: Bool      // this row is an outcome with inputs → 📦
+    public let groupChild: Bool       // an input listed under its outcome → └, indented
+    public let parentId: String       // the outcome's Todoist id for an input, else ""
+    public let owner: String          // "agent" (🤖, an agent works this input) / "waiting" (🔔) / ""
 
     public init(id: String, raw: String, title: String, est: Int?, points: Int?, color: String,
                 domain: String, recurring: Bool, variablePrompt: Bool, scheduledTime: Date? = nil,
                 agent: Bool = false, running: Bool = false, form: String = "", agentDone: Bool = false,
-                variableLabel: String = "", runningSince: Double = 0, prefillBaseSecs: Int = 0) {
+                variableLabel: String = "", runningSince: Double = 0, prefillBaseSecs: Int = 0,
+                groupParent: Bool = false, groupChild: Bool = false, parentId: String = "", owner: String = "") {
         self.id = id; self.raw = raw; self.title = title; self.est = est; self.points = points
         self.color = color; self.domain = domain; self.recurring = recurring; self.variablePrompt = variablePrompt
         self.scheduledTime = scheduledTime; self.agent = agent; self.running = running; self.form = form
         self.agentDone = agentDone; self.variableLabel = variableLabel
         self.runningSince = runningSince; self.prefillBaseSecs = prefillBaseSecs
+        self.groupParent = groupParent; self.groupChild = groupChild; self.parentId = parentId; self.owner = owner
     }
 
     /// What the value prompt opens with: the running timer's minutes so far
@@ -49,11 +57,43 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
 
     /// Copy with a flipped `running` flag — fields are `let`, so optimistic
     /// "this is now the live timer" updates rebuild the row.
-    public func withRunning(_ v: Bool) -> DtdTask {
-        DtdTask(id: id, raw: raw, title: title, est: est, points: points, color: color,
+    public func withRunning(_ v: Bool) -> DtdTask { copy(running: v) }
+
+    /// Copy with a new [N] (an outcome's points drop as its inputs are paid).
+    public func withPoints(_ p: Int?) -> DtdTask { copy(points: .some(p)) }
+
+    private func copy(running: Bool? = nil, points: Int?? = nil) -> DtdTask {
+        DtdTask(id: id, raw: raw, title: title, est: est, points: points ?? self.points, color: color,
                 domain: domain, recurring: recurring, variablePrompt: variablePrompt,
-                scheduledTime: scheduledTime, agent: agent, running: v, form: form, agentDone: agentDone,
-                variableLabel: variableLabel)
+                scheduledTime: scheduledTime, agent: agent, running: running ?? self.running, form: form,
+                agentDone: agentDone, variableLabel: variableLabel, runningSince: runningSince,
+                prefillBaseSecs: prefillBaseSecs, groupParent: groupParent, groupChild: groupChild,
+                parentId: parentId, owner: owner)
+    }
+
+    /// The rows that move with row `i`: an outcome (groupParent) takes the
+    /// groupChild rows right after it, as terminal dtd's _follow does when an
+    /// outcome leaves for the running/started tier (JM 2026-11-24: a group
+    /// moves as one block); any other row moves alone.
+    public static func blockRange(_ list: [DtdTask], at i: Int) -> Range<Int> {
+        guard list.indices.contains(i) else { return i..<i }
+        var j = i + 1
+        if list[i].groupParent {
+            while j < list.count, list[j].groupChild, !list[j].groupParent { j += 1 }
+        }
+        return i..<j
+    }
+
+    /// Ticking an input lowers its outcome's [N] at once (terminal dtd's
+    /// apply_pending_pays, 2026-12-03: "it takes like 10s for the points to
+    /// come off the main task"); the server's own decrement lands on the next
+    /// load. `by` < 0 puts the points back (the done failed).
+    public static func payParent(_ list: [DtdTask], child: DtdTask, by paid: Int) -> [DtdTask] {
+        guard !child.parentId.isEmpty, paid != 0 else { return list }
+        return list.map { t in
+            guard t.id == child.parentId, let p = t.points else { return t }
+            return t.withPoints(max(0, p - paid))
+        }
     }
 
     /// True when the task is deferred to later TODAY: it has a time-of-day and
@@ -139,9 +179,13 @@ extension DtdTask {
         return nil
     }
 
-    /// Row prefix, same order as the web page: ▶ running · 😈 agent · ↻ recurring.
+    /// Row prefix, same order as the web page: ✅ · ▶ running · 😈 agent ·
+    /// └ input / 📦 outcome · 🤖 agent-owned · 🔔 waiting · ↻ recurring.
     public var prefix: String {
-        (agentDone ? "✅ " : "") + (running ? "▶ " : "") + (agent ? "😈 " : "") + (recurring ? "↻ " : "")
+        (agentDone ? "✅ " : "") + (running ? "▶ " : "") + (agent ? "😈 " : "")
+            + (groupChild ? "└ " : (groupParent ? "📦 " : ""))
+            + (owner == "agent" ? "🤖 " : "") + (owner == "waiting" ? "🔔 " : "")
+            + (recurring ? "↻ " : "")
     }
 
     /// Right-justified "(time) [value]" like the terminal and the web.

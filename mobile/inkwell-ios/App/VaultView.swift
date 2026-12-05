@@ -1,4 +1,8 @@
 import SwiftUI
+import PhotosUI
+#if os(iOS)
+import UIKit
+#endif
 import VaultCore
 
 /// Vault tab: an offline copy of the phone subset (z_meta/phone-subset.md)
@@ -198,6 +202,7 @@ struct CaptureSheet: View {
     @ObservedObject var store: VaultTabStore
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
+    @State private var uploading = false
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -209,24 +214,34 @@ struct CaptureSheet: View {
                     .background(Theme.bg)
                     .focused($focused)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Text("first line = title · `Name d359`, `… d358`, `o314` route it (see /notes)")
-                    .font(Theme.monoSmall).foregroundStyle(Theme.dim)
+                HStack {
+                    Text("first line = title · `Name d359`, `… d358`, `o314` route it (see /notes)")
+                        .font(Theme.monoSmall).foregroundStyle(Theme.dim)
+                    Spacer()
+                    // Embed goes below the text; an empty capture gets a
+                    // "photo" first line so the title is not the filename.
+                    PhotoAttach(store: store, busy: $uploading) { e in
+                        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        text = (t.isEmpty ? "photo" : t) + "\n" + e + "\n"
+                    }
+                }
                 recentCaptures
             }
             .padding(14)
             .background(Theme.bg)
             .navigationTitle("capture")
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("cancel") { dismiss() }.disabled(uploading) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("save") {
                         if store.capture(text) { Platform.haptic(.success); dismiss() } else { Platform.haptic(.failure) }
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(uploading || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .onAppear { focused = true }
         }
+        .interactiveDismissDisabled(uploading)
         .preferredColorScheme(.dark)
     }
 
@@ -263,6 +278,7 @@ struct NoteEditor: View {
     @State private var baseSha = ""
     @State private var loaded = false
     @State private var refreshing = false
+    @State private var uploading = false
     @State private var debounce: Task<Void, Never>? = nil
 
     var body: some View {
@@ -293,6 +309,12 @@ struct NoteEditor: View {
                     .disabled(store.syncing)
                     .padding(.leading, 10)
                 }
+                // Photo -> z_asts/ on ix, embed appended on its own line at
+                // the end; the debounced save sends it like any typed text.
+                PhotoAttach(store: store, busy: $uploading) { e in
+                    text += (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + e + "\n"
+                }
+                .padding(.leading, 10)
             }
             .padding(.horizontal, 14).padding(.vertical, 6)
         }
@@ -329,3 +351,96 @@ struct NoteEditor: View {
         refreshing = false
     }
 }
+
+
+/// Photo in (2026-12-05: "inkwell should be able to accept photos"): library,
+/// camera, or the clipboard. PasteButton reads the clipboard without iOS's
+/// "allow paste" prompt. The upload is online-only; `onEmbed` gets
+/// `![[z_ibx--phone--….jpg]]` once the file is on ix.
+struct PhotoAttach: View {
+    @ObservedObject var store: VaultTabStore
+    @Binding var busy: Bool
+    var onEmbed: (String) -> Void
+    @State private var item: PhotosPickerItem? = nil
+    @State private var camera = false
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if busy { ProgressView().controlSize(.small).tint(Theme.accent) }
+            PhotosPicker(selection: $item, matching: .images) {
+                Image(systemName: "photo").font(Theme.mono).foregroundStyle(Theme.accent)
+            }
+            #if os(iOS)
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button { camera = true } label: {
+                    Image(systemName: "camera").font(Theme.mono).foregroundStyle(Theme.accent)
+                }
+            }
+            #endif
+            PasteButton(payloadType: PickedImage.self) { items in
+                guard let d = items.first?.data else { return }
+                Task { @MainActor in upload(d) }
+            }
+            .labelStyle(.iconOnly).buttonBorderShape(.capsule).controlSize(.mini).tint(Theme.accent)
+        }
+        .disabled(busy)
+        .onChange(of: item) { _, new in
+            guard let new else { return }
+            item = nil
+            busy = true
+            Task {
+                if let d = try? await new.loadTransferable(type: Data.self) { upload(d) }
+                else { busy = false; Toaster.shared.show("⚠ photo: could not load") }
+            }
+        }
+        #if os(iOS)
+        .fullScreenCover(isPresented: $camera) {
+            CameraPicker(onImage: { upload($0) }, onDone: { camera = false }).ignoresSafeArea()
+        }
+        #endif
+    }
+
+    private func upload(_ data: Data) {
+        busy = true
+        Task {
+            if let e = await store.attachImage(data) { onEmbed(e) }
+            busy = false
+        }
+    }
+}
+
+/// Any image off the clipboard, as raw bytes (VaultTabStore.jpeg re-encodes).
+struct PickedImage: Transferable {
+    let data: Data
+    static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation(importedContentType: .image) { PickedImage(data: $0) }
+    }
+}
+
+#if os(iOS)
+/// UIImagePickerController camera; PhotosPicker has no capture mode.
+struct CameraPicker: UIViewControllerRepresentable {
+    var onImage: (Data) -> Void
+    var onDone: () -> Void
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let p = UIImagePickerController()
+        p.sourceType = .camera
+        p.delegate = context.coordinator
+        return p
+    }
+    func updateUIViewController(_ vc: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: CameraPicker
+        init(_ parent: CameraPicker) { self.parent = parent }
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let img = info[.originalImage] as? UIImage, let d = img.jpegData(compressionQuality: 0.9) { parent.onImage(d) }
+            parent.onDone()
+        }
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.onDone() }
+    }
+}
+#endif

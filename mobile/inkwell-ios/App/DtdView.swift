@@ -184,8 +184,13 @@ struct DtdView: View {
 
     private func openEdit(_ t: DtdTask) {
         Task {
-            if let f = await store.editFields(t) { editing = (t, f) }
-            else { Toaster.shared.show("couldn't load \(t.title) for editing") }
+            switch await store.editFields(t) {
+            case .success(let f): editing = (t, f)
+            case .failure(let e):
+                Toaster.shared.show("couldn't load \(t.title) for editing: \(e.message)",
+                                    retry: { openEdit(t) })
+                store.reload()   // the row may be gone (closed elsewhere): redraw the truth
+            }
         }
     }
 
@@ -288,12 +293,15 @@ struct TaskRow: View {
     var body: some View {
         // Agent-claimed rows go grey with 😈 (web: .row.agent); the task whose
         // timer is live gets ▶ and a brighter bar (2026-10-20 phone request).
-        let color: Color = task.agent ? Theme.dim : Color(hex: task.color)
+        // An input an agent owns (🤖) is dimmed too, as in terminal dtd.
+        let color: Color = (task.agent || task.owner == "agent") ? Theme.dim : Color(hex: task.color)
         HStack(spacing: 10) {
             RoundedRectangle(cornerRadius: 2).fill(Color(hex: task.color))
                 .frame(width: task.running ? 6 : 4, height: 22)
             Text(task.prefix + task.title)
                 .font(Theme.mono).foregroundStyle(color).lineLimit(2)
+                // A group input sits under its 📦 outcome, indented with └ (web: 1.2em).
+                .padding(.leading, task.groupChild ? 14 : 0)
             Spacer(minLength: 8)
             if task.running { Abacus().foregroundStyle(Theme.accent) }
             // Time/value meta at the task-text size (wave 2 #2, 2026-10-22):

@@ -490,6 +490,27 @@ do {
     eq(DtdSort.time.next, .standard, "cycle wraps")
 }
 
+// dtd bundling on the phone (2026-12-05): group fields parse, draw 📦/└/🤖/🔔,
+// an outcome moves with its inputs, ticking an input lowers the outcome's [N].
+do {
+    let j = JSON.parse(#"{"tasks":[{"id":"P","raw":"purchase l912 (240) [1360]","title":"purchase l912","points":1360,"groupParent":true,"groupChild":false,"parentId":"","owner":""},{"id":"A","raw":"agree funding (10) [30]","title":"agree funding","points":30,"groupChild":true,"parentId":"P","owner":"agent"},{"id":"B","raw":"ping Ticor (5) [40]","title":"ping Ticor","points":40,"groupChild":true,"parentId":"P","owner":"waiting"},{"id":"X","raw":"plain [5]","title":"plain","points":5}]}"#)!
+    let ts = Parsers.tasks(j)
+    eq(ts.map(\.groupParent), [true, false, false, false], "groupParent parsed")
+    eq(ts.map(\.groupChild), [false, true, true, false], "groupChild parsed")
+    eq(ts[1].parentId, "P", "parentId parsed")
+    eq(ts.map(\.prefix), ["📦 ", "└ 🤖 ", "└ 🔔 ", ""], "group/owner glyphs as on the web")
+    eq(DtdTask.blockRange(ts, at: 0), 0..<3, "an outcome moves with its inputs")
+    eq(DtdTask.blockRange(ts, at: 1), 1..<2, "an input moves alone")
+    eq(DtdTask.blockRange(ts, at: 3), 3..<4, "a plain row moves alone")
+    let paid = DtdTask.payParent(ts, child: ts[1], by: 30)
+    eq(paid[0].points, 1330, "ticking an input lowers its outcome at once")
+    eq(DtdTask.payParent(paid, child: ts[1], by: -30)[0].points, 1360, "a failed done puts it back")
+    eq(DtdTask.payParent(ts, child: ts[3], by: 5).map(\.points), ts.map(\.points), "no parent, no change")
+    let r = ts[1].withRunning(true)
+    check(r.running && r.groupChild && r.parentId == "P" && r.owner == "agent", "withRunning keeps the group fields")
+    eq(Bodies.start(ts[3])["id"] as? String, "X", "start carries the id for the shared started tier")
+}
+
 // janus habit strip (2026-11-10): habits.line1/line2 -> Timeline.habits; absent
 // (lite pass, past day) -> []; the lite carry-over keeps the prior strip.
 do {

@@ -25,7 +25,11 @@ public enum Parsers {
                 agentDone: t.bool("agentDone"),
                 variableLabel: variableLabel(t),
                 runningSince: Double(t.intOrNil("runningSince") ?? 0),
-                prefillBaseSecs: t.intOrNil("prefillBaseSecs") ?? 0)
+                prefillBaseSecs: t.intOrNil("prefillBaseSecs") ?? 0,
+                groupParent: t.bool("groupParent"),
+                groupChild: t.bool("groupChild"),
+                parentId: t.string("parentId"),
+                owner: t.string("owner"))
         }
     }
 

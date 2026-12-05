@@ -794,6 +794,9 @@ printf '%s\t%s\t%s\t%s\n' "\$clean" "\$(date +%s)" "\$1" "\$project" > "\$TIMER"
 _sd="\${XDG_STATE_HOME:-\$HOME/.local/state}/jm"
 mkdir -p "\$_sd" 2>/dev/null
 printf '%s\t%s\t%s\n' "\$(date +%Y-%m-%d)" "\$1" "\$(date +%s)" >> "\$_sd/dtd-started" 2>/dev/null
+# ...and to this host's file in ~/files/i447/dtd-started (2026-12-05), so the
+# phone list (dtd.py on Ix) puts the same started task on top.
+( python3 "\$HOME/i446-monorepo/tools/did/dtd_started.py" record "\$1" >/dev/null 2>&1 & )
 # DTD_FORM runs this in the BACKGROUND while a prompt_toolkit form owns the
 # tty (2026-10-18: Enter on -1g "flashes through a bunch of screens and is
 # not fast" -- the two Toggl calls sat on the form's critical path). Skip
@@ -2183,6 +2186,15 @@ try:
         elif len(_p) >= 3 and _p[0] == today and _p[2].isdigit():
             started_at[_p[1]] = max(started_at.get(_p[1], 0), int(_p[2]))
 except Exception: pass
+# Every host's starts, phone included (tools/did/dtd_started.py, 2026-12-05:
+# one started tier for terminal and phone dtd). Replaces the local read above
+# when it loads; the local read stays as the fallback.
+try:
+    _sys_s = __import__('sys')
+    _sys_s.path.insert(0, _os_s.path.expanduser('~/i446-monorepo/tools/did'))
+    import dtd_started as _dst
+    started_at = _dst.started_at(today)
+except Exception: pass
 
 # Neon color palette (label → ANSI 256-color)
 COLORS = {
@@ -2567,7 +2579,18 @@ rest = sorted([t for t in today_tasks if not _placed(t)],
 # Plain tasks (critical path + everything uncategorized): p1 (API priority 4)
 # rises to the top of this area, so dtd's alt-up bump actually moves a task
 # (2026-10-04). Stable sort, so everything else keeps its order.
-plain = sorted(critical + rest, key=lambda t: (not _woke(t), t.get('priority') != 4))
+# Task context (lib/task_context.py, JM 2026-12-05): within a priority tier,
+# tasks that fit his current state (ctx home/out/phone/desk; this terminal
+# means desk by default) sort before the rest. After p1, so a bump still wins.
+# Reorders only, never hides. No double quotes in here (zsh -c string).
+try:
+    import task_context as _tc
+    _ctx_state = _tc.current('tui')
+    _unfit = lambda t: _tc.unfit(t, _ctx_state)
+except Exception:
+    _tc, _ctx_state = None, ''
+    _unfit = lambda t: False
+plain = sorted(critical + rest, key=lambda t: (not _woke(t), t.get('priority') != 4, _unfit(t)))
 all_tasks = (_float(rituals) + _float(neg1g) + _float(zeroneon)
              + _float(oneneon) + _float(zerog) + plain)
 
@@ -2871,6 +2894,10 @@ for t in unique:
         color = DIM
     elif _dg_ok and _dg.WAITING_LABEL in t.get('labels', []):
         repeat = repeat + '\U0001F514 '
+    # Task context glyph (2026-12-05), appended after the group markers so
+    # they never overwrite it. 💻 is the default and shows nothing.
+    if _tc is not None and _tc.context_of(t) != _tc.DESK:
+        repeat = repeat + _tc.context_of(t) + ' '
     # Project/time views group by color alone — no project-name prefix (the user
     # knows the domain from the color; the names just add clutter).
     dom_tag = ''
@@ -3299,16 +3326,15 @@ for _t in "\$@"; do [[ -n "\$_t" && "\$_t" != BLOCK:* ]] && ids+=("\$_t"); done
 _sf="\${XDG_STATE_HOME:-\$HOME/.local/state}/jm/dtd-started"
 _day=\$(date +%Y-%m-%d); _now=\$(date +%s)
 # Ids with a live start today: same file-order rule as the list generator.
+# Every host's starts count (dtd_started.py, 2026-12-05): a task started on
+# the phone sits in this list's started tier too, and ⌥↓ must move it back.
 typeset -A live
-while IFS=\$'\t' read -r _d _i _e _rest; do
-  [[ "\$_d" == "\$_day" ]] || continue
-  if [[ "\$_e" == x ]]; then unset "live[\$_i]"
-  elif [[ "\$_e" == <-> ]]; then live[\$_i]=1; fi
-done < "\$_sf" 2>/dev/null
+while read -r _i; do [[ -n "\$_i" ]] && live[\$_i]=1; done < <(python3 "\$HOME/i446-monorepo/tools/did/dtd_started.py" live 2>/dev/null)
 _n=0
 for _t in "\${ids[@]}"; do
   (( \${+live[\$_t]} )) || continue
   printf '%s\t%s\tx\t%s\n' "\$_day" "\$_t" "\$_now" >> "\$_sf" && (( _n++ ))
+  python3 "\$HOME/i446-monorepo/tools/did/dtd_started.py" record "\$_t" x >/dev/null 2>&1
 done
 # Claims: one row can hold both a start and a claim, so count rows, not writes.
 typeset -A moved
@@ -4391,6 +4417,17 @@ TALLY_PID=$!
     if [[ -n "$cur_ic" && "$cur_ic" != "${last_ic:-}" ]]; then
       [[ -n "${last_ic:-}" ]] && ac_reload=1
       last_ic="$cur_ic"
+    fi
+    # Task context (lib/task_context.py, 2026-12-05): `ctx home` rewrites the
+    # state file, and its expiry flips the order back, so re-render on either.
+    _cxf="$HOME/files/i447/jm-context.json"
+    _cx_exp=0
+    [[ -n "${cx_until:-}" ]] && (( EPOCHSECONDS >= cx_until )) && _cx_exp=1
+    cur_cx="$(stat -f %m "$_cxf" 2>/dev/null):$_cx_exp"
+    if [[ "$cur_cx" != "${last_cx:-}" ]]; then
+      [[ -n "${last_cx:-}" ]] && ac_reload=1
+      last_cx="$cur_cx"
+      cx_until=$(grep -o '"until": *[0-9]*' "$_cxf" 2>/dev/null | grep -o '[0-9]*$')
     fi
     cur_ac=$(stat -f %Fm "$HOME"/vault/z_ibx/agent-claims{,/remote/*(N/)} 2>/dev/null)
     if [[ -n "$cur_ac" && "$cur_ac" != "${last_ac:-}" ]]; then
