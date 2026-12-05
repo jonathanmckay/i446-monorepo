@@ -1040,12 +1040,25 @@ if [[ -n "\$_ip" && -r /dev/tty ]]; then
   # to home so the question is the only thing visible, and force sane tty modes
   # so Enter always terminates the read.
   stty sane susp undef < /dev/tty 2>/dev/null
-  printf '\033[2J\033[H→ %s: ' "\$_ip" > /dev/tty
+  # Minute prompts default to the running timer when it is this task
+  # (2026-12-05, "prefill the number of minutes with the time on the timer"):
+  # shown as [N], Enter takes it, typing a number overrides it.
+  _def=""
+  case "\$clean_base" in
+    cpap|i444) ;;
+    *) _def="\$(python3 "$HOME/i446-monorepo/tools/did/timer_minutes.py" "\$1" "\$clean_base" 2>/dev/null)";;
+  esac
+  if [[ -n "\$_def" ]]; then
+    printf '\033[2J\033[H→ %s [%s on timer, ⏎ = %s]: ' "\$_ip" "\$_def" "\$_def" > /dev/tty
+  else
+    printf '\033[2J\033[H→ %s: ' "\$_ip" > /dev/tty
+  fi
   read _iv < /dev/tty
   # Digits only: a blind ⌃⏎ (ESC CR) lands a literal ESC byte in the answer,
   # which would ride into the completion name ("CPAP ␛") and break did-fast's
   # task match. Any garbage → empty → completes with no score, as documented.
   _iv=\${_iv//[^0-9]/}
+  [[ -z "\$_iv" && -n "\$_def" ]] && _iv="\$_def"
   # No-base rate habits (family: "1/m") need a number — re-ask on blank.
   case "\$clean_base" in
     ${DTD_VAR1N_NOBASE_PAT})
