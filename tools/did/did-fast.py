@@ -880,6 +880,8 @@ class ParsedItem:
 
 def parse_input(raw: str) -> list[ParsedItem]:
     """Split on comma/semicolon, parse each item."""
+    # A once-only value ("{30}!", see ONCE_VALUE_RE) reads as the plain value.
+    raw = re.sub(r"(\{\d+\}|\[\d+\])!", r"\1", raw or "")
     today = _daytime.today()
     today_md = f"{today.month}/{today.day}"
 
@@ -3458,7 +3460,39 @@ def close_todoist_task(task_id: str, _retry: bool = True,
         return task_id, False, msg
 
     ok, verr = _verify_closed(task_id)
+    if ok:
+        _strip_once_bonus(task_id)
     return task_id, ok, verr
+
+
+# "{30}!" / "[30]!" (JM 2026-12-04: "giving {30} to each of the tasks, this
+# time but not on the repeat"): a value that belongs to one occurrence of a
+# recurring task. It is credited like any {N} / [N]; once the close has moved
+# the task to its next occurrence, the marked value is taken off the name.
+ONCE_VALUE_RE = re.compile(r"\s*(?:\{\d+\}|\[\d+\])!")
+
+
+def strip_once_values(content: str) -> str:
+    return " ".join(ONCE_VALUE_RE.sub("", content or "").split())
+
+
+def _strip_once_bonus(task_id: str) -> None:
+    """Best effort, after a close that landed: never fails the close."""
+    try:
+        _status, body = _todoist_request(f"{TODOIST_BASE}/tasks/{task_id}", "GET")
+        data = json.loads(body)
+        content = data.get("content") or ""
+        if data.get("checked") or not ONCE_VALUE_RE.search(content):
+            return
+        req = urllib.request.Request(
+            f"{TODOIST_BASE}/tasks/{task_id}", method="POST",
+            data=json.dumps({"content": strip_once_values(content)}).encode(),
+            headers={"Authorization": f"Bearer {TODOIST_TOKEN}",
+                     "Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=15).read()
+    except Exception as e:  # noqa: BLE001
+        print(f"did-fast: could not strip once-only value from {task_id}: {e}",
+              file=sys.stderr)
 
 
 def close_todoist_tasks(task_ids: list[str],
