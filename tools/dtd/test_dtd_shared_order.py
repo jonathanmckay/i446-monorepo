@@ -121,3 +121,21 @@ def test_build_tasks_puts_started_task_on_top(tmp_path, monkeypatch):
             for i, c in (("F", "fast (5) [50]"), ("S", "slow (60) [5]"))]
     dtd.CACHE.write_text(json.dumps({"updated": "t", "today": rows}))
     assert [r["id"] for r in dtd.build_tasks()] == ["S", "F"]
+
+
+def test_same_tier_rows_follow_id_order_like_terminal(tmp_path, monkeypatch):
+    """Terminal dtd id-sorts every cache bucket on load; the server must too,
+    or habits in one tier come out in Todoist's fetch order (2026-12-05: the
+    1neon rows were shuffled between phone and terminal)."""
+    monkeypatch.setattr(dtd, "CACHE", tmp_path / "task-queue.json")
+    monkeypatch.setattr(dtd, "_refresh_cache_if_stale", lambda force=False: None)
+    monkeypatch.setattr(dtd, "_completed_ids", lambda: set())
+    monkeypatch.setattr(dtd, "_snoozed_ids", lambda: set())
+    monkeypatch.setattr(dtd, "_deferred_habit_ids", lambda: set())
+    monkeypatch.setattr(dtd, "_running_task", lambda now=None: ("", ""))
+    monkeypatch.setattr(dtd, "_started_at", lambda: {})
+    today = dtd._today().isoformat()
+    rows = [{"id": i, "content": f"habit {i} (10) [10]", "due": today, "labels": ["1neon", "hcm"],
+             "priority": 1, "recurring": True} for i in ("6z", "6b", "6m")]
+    dtd.CACHE.write_text(json.dumps({"updated": "t", "1neon": rows, "today": []}))
+    assert [r["id"] for r in dtd.build_tasks()] == ["6b", "6m", "6z"]

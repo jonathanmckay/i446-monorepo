@@ -529,6 +529,14 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
         print("WARN read cache:", e, file=sys.stderr)
         return []
 
+    # Every bucket in id order first, exactly as terminal dtd does on load:
+    # Todoist's return order is not stable between fetches, and without this
+    # same-tier rows (the 1neon habits) sat in a different order on the phone
+    # than in the terminal (shared order, 2026-12-05).
+    for _k, _v in list(d.items()):
+        if isinstance(_v, list):
+            d[_k] = sorted(_v, key=lambda t: str(t.get("id", "")) if isinstance(t, dict) else "")
+
     today = _today().isoformat()
     try:
         ibx_badges = _inbox_counts.read_badges(prefer_host=_host_slug())
@@ -613,10 +621,11 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
         return sorted(tier, key=lambda t: not is_woke(t))
 
     # Task context (lib/task_context.py, JM 2026-12-05): within a priority
-    # tier, tasks that fit his state sort first; the phone means 📱 unless
-    # `ctx home|out|desk` says otherwise. Same key as terminal dtd, p1 first.
-    # ORDER_SURFACE (2026-12-05): "tui", so the phone list is the terminal's
-    # list, top row for top row (JM: "keep order state between cli and ios").
+    # tier, tasks that fit his state sort first. Same key as terminal dtd, p1
+    # first. The surface default is ORDER_SURFACE, "tui" (💻) rather than the
+    # phone's 📱, so the phone list is the terminal's list, top row for top
+    # row (JM: "keep order state between cli and ios"); a `ctx home|out|phone`
+    # override still moves both lists together.
     try:
         ctx_state = _tc.current(ORDER_SURFACE)
     except Exception:

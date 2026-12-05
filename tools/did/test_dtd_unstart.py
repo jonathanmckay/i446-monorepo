@@ -92,7 +92,8 @@ def test_unstart_script_tombstones_only_live_starts():
                        + "\n".join(LINES[s:e + 2]) + "\n")
         subprocess.run(["zsh", str(gen)], check=True)
         script = Path("/tmp/dtd-tunstartt.unstart.sh")
-        env = {**os.environ, "XDG_STATE_HOME": str(tmp), "AGENT_CLAIMS_DIR": str(tmp / "claims")}
+        env = {**os.environ, "XDG_STATE_HOME": str(tmp), "AGENT_CLAIMS_DIR": str(tmp / "claims"),
+               "DTD_STARTED_SHARED": str(tmp / "shared")}   # never the real synced folder
         env.pop("DTD_WARM", None)
         try:
             before = log.read_text()
@@ -103,6 +104,9 @@ def test_unstart_script_tombstones_only_live_starts():
             added = log.read_text()[len(before):].splitlines()
             assert len(added) == 1 and added[0].split("\t")[:3] == [today, "A", "x"], added
             assert "back in line: 1 task" in (tmp / "hdr").read_text()
+            # mirrored for the phone's list (tools/did/dtd_started.py, 2026-12-05)
+            shared = "".join(f.read_text() for f in (tmp / "shared").glob("*.tsv"))
+            assert f"{today}\tA\tx\t" in shared and "\tB\t" not in shared, shared
             assert "\tunstart\tA,B,C,Z,BLOCK:戌" in (tmp / "events").read_text()
 
             r = subprocess.run(["zsh", str(script), "A"], capture_output=True, text=True, env=env)
