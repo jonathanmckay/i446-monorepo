@@ -600,18 +600,6 @@
     "rent": "931.00"
   },
   {
-    "unit_id": 911,
-    "property_name": "kn47 K1",
-    "unit": "G101",
-    "tenant_name": "Lopez-Gallego, Francisco",
-    "status": "Eligible",
-    "lease_sign_date": null,
-    "move_in": "2024-03-21",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-07-01",
-    "rent": "1304.00"
-  },
-  {
     "unit_id": 918,
     "property_name": "kn47 K1",
     "unit": "G204",
@@ -802,18 +790,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": "2026-02-01",
     "rent": "1425.00"
-  },
-  {
-    "unit_id": 743,
-    "property_name": "c313",
-    "unit": "35",
-    "tenant_name": "Stewart, William S.",
-    "status": "Pending",
-    "lease_sign_date": "2026-02-05",
-    "move_in": "2026-02-22",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1220.00"
   },
   {
     "unit_id": 744,
@@ -1260,18 +1236,6 @@
     "rent": "1304.00"
   },
   {
-    "unit_id": 874,
-    "property_name": "kn47 K1",
-    "unit": "D204",
-    "tenant_name": "Huizar, Sierra",
-    "status": "Pending",
-    "lease_sign_date": null,
-    "move_in": "2018-01-03",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-03-01",
-    "rent": "1089.00"
-  },
-  {
     "unit_id": 876,
     "property_name": "kn47 K1",
     "unit": "D206",
@@ -1390,18 +1354,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1225.00"
-  },
-  {
-    "unit_id": 1116,
-    "property_name": "o155-Oak",
-    "unit": "C4",
-    "tenant_name": "Rash, Tyler",
-    "status": "Pending",
-    "lease_sign_date": null,
-    "move_in": "2022-08-29",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-03-01",
-    "rent": "1275.00"
   },
   {
     "unit_id": 1120,
@@ -2554,18 +2506,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1194.00"
-  },
-  {
-    "unit_id": 752,
-    "property_name": "k308",
-    "unit": "312-B",
-    "tenant_name": "Martin, Kristina D.",
-    "status": "Eligible",
-    "lease_sign_date": "2026-04-22",
-    "move_in": "2026-05-01",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "2095.00"
   },
   {
     "unit_id": 960,

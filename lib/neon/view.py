@@ -170,6 +170,9 @@ def _sum_cells(book, sheet: str, cols, row: Optional[int]) -> Optional[float]:
 
 WATCH_KCAL = ("hcbi", ("U",))                 # calories eaten
 WATCH_HCB = ("hcbi", ("Y", "AA"))             # hcbp + hcbc, the day's score
+# hcbi Z (from 2026-12-10) is hcbp capped per Thu-Wed week, what 0分!W counts;
+# rows without Z fall back to Y.
+WATCH_HCBP_CAPPED = "Z"
 WATCH_SALAT = ("0n", ("AP",))                 # ص
 WATCH_HCMP = ("0n", ("AQ", "AR", "AS"))       # o314 + 冥想 + 其他人, minutes
 
@@ -208,7 +211,10 @@ def watch_view(date_iso: str, conn=None) -> Optional[dict]:
             rows = {s: _sheet_row(c, s, date_iso) for s in ("hcbi", "0n")}
             kcal = _sum_cells(book, WATCH_KCAL[0], WATCH_KCAL[1], rows["hcbi"])
             out["calories"] = kcal if kcal is not None and kcal > 0 else None
-            out["hcbp_hcbc"] = _sum_cells(book, WATCH_HCB[0], WATCH_HCB[1], rows["hcbi"])
+            cols = WATCH_HCB[1]
+            if rows["hcbi"] is not None and _cell(book, "hcbi", WATCH_HCBP_CAPPED, rows["hcbi"]) is not None:
+                cols = tuple(WATCH_HCBP_CAPPED if c == "Y" else c for c in cols)
+            out["hcbp_hcbc"] = _sum_cells(book, WATCH_HCB[0], cols, rows["hcbi"])
             out["prayers"] = _sum_cells(book, WATCH_SALAT[0], WATCH_SALAT[1], rows["0n"])
             hcmp = _sum_cells(book, WATCH_HCMP[0], WATCH_HCMP[1], rows["0n"])
             out["hcmp_minutes"] = hcmp if hcmp is not None else (0.0 if rows["0n"] is not None else None)

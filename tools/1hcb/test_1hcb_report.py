@@ -158,3 +158,25 @@ def test_report_runs_before_survey_and_never_blocks_it():
     main = src[src.index("def main("):]
     assert main.index("for ln in report") < main.index("1. What was your lowest weight")
     assert "report unavailable" in main
+
+
+def test_counted_hcbp_prefers_capped_z():
+    """From 2026-12-10 hcbi Z holds the weekly-capped hcbp; 0分 and the
+    ledger count Z, and the report says how much the cap cut."""
+    r = _row("12/10", "Th", (0,) * 11, 0, 0, 10, 400, 10)
+    assert hcb.counted_hcbp(r) == 400                # no Z yet: raw Y
+    r[hcb._Z] = "315"
+    assert hcb.counted_hcbp(r) == 315
+    week = [list(r)] + [_row("x", d, (0,) * 11, 0, 0, 10, 0, 10) for d in "F S S M T W".split()]
+    line = ANSI.sub("", hcb.build_report(week, 346)[0])
+    assert line.startswith("hcbp   315分 / 315") and "did 400, capped" in line, line
+
+
+def test_ledger_charges_every_elapsed_day_and_counts_0fen_extras():
+    """JM 2026-12-05: a zero-hcbp day is charged 45 like any other elapsed
+    day, today only once active; hcb credits typed onto 0分!W (W - AA - hcbp)
+    count in the ledger."""
+    r = _row("12/10", "Th", (0,) * 11, 0, 0, 10, 0, 10)
+    assert hcb.ledger_contrib(r, 346) == 10 - 86                     # old rule: Y=0 not charged
+    assert hcb.ledger_contrib(r, 346, charged=True) == 10 - 86 - 45
+    assert hcb.ledger_contrib(r, 346, charged=True, w=40) == 10 - 86 - 45 + 30

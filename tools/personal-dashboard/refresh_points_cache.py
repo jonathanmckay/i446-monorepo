@@ -63,6 +63,9 @@ FEN_LAST_COL = "Z"  # covers FEN_COLS/BLOCK_COLS (max col 25) + TOTAL_COL (D)
 # "=hcbi!AA{row}+hcbi!Y{row}" is the actual per-day figure to use.
 KCAL_COL = ci("U")
 HCBP_HCBC_COLS = (ci("Y"), ci("AA"))
+# hcbi Z (from 2026-12-10): hcbp capped per Thu-Wed week, what 0分!W counts.
+# A row with a number in Z uses it in place of Y.
+HCBP_CAPPED_COL = ci("Z")
 HCBI_LAST_COL = "AC"  # covers U (21) and AA (27) with margin
 
 # 0n: prayer count (صلاة) + hcmp minutes (o314+冥想+其他人), per day, for
@@ -163,7 +166,11 @@ def build_hcbi_days(ws, today: date, cutoff: date, result: dict) -> None:
         kcal = row[KCAL_COL - 1]
         if isinstance(kcal, (int, float)) and kcal > 0:
             day_data["__hcb_kcal__"] = int(round(float(kcal)))
-        hcbp_hcbc = sum(row[c - 1] for c in HCBP_HCBC_COLS if isinstance(row[c - 1], (int, float)))
+        z = row[HCBP_CAPPED_COL - 1] if len(row) >= HCBP_CAPPED_COL else None
+        cols = HCBP_HCBC_COLS
+        if isinstance(z, (int, float)) and not isinstance(z, bool):
+            cols = tuple(HCBP_CAPPED_COL if c == ci("Y") else c for c in cols)
+        hcbp_hcbc = sum(row[c - 1] for c in cols if isinstance(row[c - 1], (int, float)))
         day_data["__hcbp_hcbc__"] = int(round(float(hcbp_hcbc)))
 
 

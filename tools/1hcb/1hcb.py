@@ -84,7 +84,10 @@ KEY_FILES = (Path.home() / "vault" / ".env", Path.home() / ".zshrc")
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 WEEKDAYS = {"M", "T", "W", "Th", "F", "S"}
 # Offsets inside a B:AA read_range row.
-_B, _C, _E, _P, _U, _X, _Y, _AA = 0, 1, 3, 14, 19, 22, 23, 25
+_B, _C, _E, _P, _U, _X, _Y, _Z, _AA = 0, 1, 3, 14, 19, 22, 23, 24, 25
+# hcbi Z (2026-12-10 on) is the hcbp that counts: Y capped at HCBP_TARGET*7
+# per Thu-Wed week (JM 2026-12-05: "a weekly cap for how much counts"). 0分!W
+# and the ledger read Z from that row on; earlier rows have no Z, so Y.
 _BULLET = re.compile(r"^\s*[•*\-]\s*")
 
 
@@ -146,22 +149,43 @@ def _food_raw(row: list, abs_row: int):
     return row[_AA] if abs_row >= FOOD_AA_FROM_ROW else row[_X]
 
 
-def ledger_contrib(row: list, abs_row: int) -> float:
+def counted_hcbp(row: list) -> float:
+    """The day's hcbp as 0分 and the ledger count it: capped Z, else raw Y."""
+    z = num(row[_Z]) if len(row) > _Z else None
+    return z if z is not None else (num(row[_Y]) or 0)
+
+
+def ledger_contrib(row: list, abs_row: int, *, charged: bool | None = None,
+                   w: float | None = None) -> float:
     """One day row's share of the year ledger, with Excel's semantics: COUNTIF
-    "<>-50" / "<>0" also counts text and blanks, which SUM/SUMIF skip."""
-    food, hcbp = _food_raw(row, abs_row), row[_Y]
+    "<>-50" also counts text and blanks, which SUMIF skips.
+
+    hcbp: the counted figure less 45 on every charged day. Since 2026-12-05
+    the sheet charges every elapsed day, and today once it is active
+    (`charged`; None keeps the old "Y <> 0" rule). `w` is the day's 0分!W:
+    hcb credits typed there outside hcbi (W - AA - counted hcbp) count in the
+    ledger too (JM 2026-12-05)."""
+    food = _food_raw(row, abs_row)
+    hcbp = counted_hcbp(row)
     t = 0.0
     if num(food) != -50:
         t += (num(food) or 0) - FOOD_TARGET
-    if num(hcbp) != 0:
-        t += (num(hcbp) or 0) - HCBP_TARGET
+    if charged is None:
+        charged = num(row[_Y]) != 0
+    t += hcbp - (HCBP_TARGET if charged else 0)
+    if w is not None:
+        t += w - (num(row[_AA]) or 0) - hcbp
     return t
 
 
-def build_report(rows: list, first_row: int, social: dict | None = None) -> list[str]:
+def build_report(rows: list, first_row: int, social: dict | None = None,
+                 first_date: _dt.date | None = None, today: _dt.date | None = None,
+                 w: list | None = None) -> list[str]:
     """Report lines for the 7 day rows starting at rows[0] (sheet row
     `first_row`). `rows` is a B:AA read_range that runs on past the day rows
-    to the year-ledger row. `social` maps a 1n+ week label to its s+hcbp."""
+    to the year-ledger row. `social` maps a 1n+ week label to its s+hcbp.
+    `first_date` (rows[0]'s date) and `today` give the ledger's charged days;
+    `w` is 0分!W aligned with `rows` (the credits typed outside hcbi)."""
     def pad(r):
         return list(r) + [""] * (_AA + 1 - len(r))
     rows = [pad(r) for r in rows]
@@ -175,9 +199,11 @@ def build_report(rows: list, first_row: int, social: dict | None = None) -> list
         return (GREEN if ok else RED) + text + RESET
 
     hcbp = [num(r[_Y]) or 0 for r in week]
+    counted = sum(counted_hcbp(r) for r in week)
     moved = sum(1 for v in hcbp if v > 0)
-    line = (f"hcbp   {mark(sum(hcbp) >= HCBP_TARGET * 7, f'{sum(hcbp):.0f}分')} / "
-            f"{HCBP_TARGET * 7} ({HCBP_TARGET}/day) · moved {mark(moved == 7, f'{moved}/7')} days")
+    raw = f" (did {sum(hcbp):.0f}, capped)" if sum(hcbp) > counted + 0.5 else ""
+    line = (f"hcbp   {mark(counted >= HCBP_TARGET * 7, f'{counted:.0f}分')} / "
+            f"{HCBP_TARGET * 7} ({HCBP_TARGET}/day){raw} · moved {mark(moved == 7, f'{moved}/7')} days")
     if social:
         line += " · social " + " ".join(
             f"{wk} {mark((num(v) or 0) >= SOCIAL_TARGET, f'{num(v) or 0:g}')}/{SOCIAL_TARGET}"
@@ -217,7 +243,14 @@ def build_report(rows: list, first_row: int, social: dict | None = None) -> list
     total = next((num(r[_X]) for r in rows[len(day_idx):]
                   if (num(r[_B]) or 0) >= 2000 and num(r[_X]) is not None), None)
     if total is not None:
-        tail = lambda k: sum(ledger_contrib(rows[i], first_row + i) for i in day_idx if i >= k)
+        def contrib(i):
+            charged = None
+            if first_date is not None and today is not None:
+                d = first_date + _dt.timedelta(days=i)
+                charged = d < today or (d == today and num(rows[i][_Y]) != 0)
+            wi = num(w[i]) if w is not None and i < len(w) else None
+            return ledger_contrib(rows[i], first_row + i, charged=charged, w=wi)
+        tail = lambda k: sum(contrib(i) for i in day_idx if i >= k)
         start, end = total - tail(0), total - tail(7)
         out.append(f"ledger {start:,.0f} → {mark(end >= start, f'{end:,.0f}')} "
                    f"({end - start:+,.0f} this week; year now {total:,.0f})")
@@ -239,8 +272,15 @@ def week_report(thu: _dt.date) -> list[str]:
     for wk in dict.fromkeys((fiscal_week_label(prev), fiscal_week_label(wed))):
         s = excel.read("1n+", "F", date=wk)
         social[wk] = _clean(s.get("value")) if s.get("ok") else "?"
+    # 0分 row = hcbi row - 4; its W carries hcb credits typed outside hcbi.
+    w = None
+    last = max(REPORT_LAST_ROW, row + 30)
+    wr = excel.read_range("0分", f"W{row - 4}:W{last - 4}")
+    if wr.get("ok"):
+        w = [(x[0] if x else "") for x in wr["rows"]]
     head = f"{BOLD}week {prev:%a %-m/%-d} – {wed:%a %-m/%-d}{RESET}"
-    return [head] + build_report(r["rows"], row, social)
+    return [head] + build_report(r["rows"], row, social, first_date=prev,
+                                 today=_dt.date.today(), w=w)
 
 
 def _api_key() -> str | None:

@@ -860,6 +860,10 @@ HCBI_HCBP = "Y"
 # physical-activity share too (JM 2026-12-03: "the hurdle for every day ...
 # should be +131 not just 86 (that includes physical activity)").
 HCBI_NET = ("AA", HCBI_HCBP)
+# hcbi Z (from 2026-12-10): hcbp capped at 315 per Thu-Wed week, what 0分 W
+# reads in Y's place (JM 2026-12-05). The net and the week sum use it on rows
+# that have it; the hcbp column itself still shows what was done (Y).
+HCBI_HCBP_CAPPED = "Z"
 HCBI_NET_TARGET = 131
 HCBI_NET_FILL = "bg:#f81d78 #ffffff bold"     # janus PROJECT_COLORS["hcb"]
 HCBI_TOTAL = (388, "X")         # the sheet's combined hcbc+hcbp cell (janus.HCBI_HCB_TOTAL_CELL)
@@ -970,14 +974,22 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
             if v is not None:
                 bits.append("hcbp %s %+d" % (quarter, round(v)))
             break
-    bits.append("week %+d" % round(sum(_num(rows[r][y][0]) or 0 for r in week)))
+    def counted(r):                                     # capped Z, else Y
+        z = (_num(rows[r][ci(HCBI_HCBP_CAPPED)][0])
+             if HCBI_HCBP_CAPPED in sh["cols"] else None)
+        return z if z is not None else _num(rows[r][y][0])
+
+    def net_vals(r):
+        return [counted(r) if c == HCBI_HCBP else _num(rows[r][ci(c)][0]) for c in HCBI_NET]
+
+    bits.append("week %+d" % round(sum(counted(r) or 0 for r in week)))
     head = " " + MEAL_SEP.join(bits)
     out = [[("bold", _clip(head, cols)), ("", "\n")]]
     # Under "week": the week's net hcb 分, ∑(AA + Y) over the hcb week so far
     # less HCBI_NET_TARGET for every day of it, today included (JM 2026-12-04:
     # "total points - 131 daily average expected pace").
     if all(c in sh["cols"] for c in HCBI_NET):
-        got = sum(_num(rows[r][ci(c)][0]) or 0 for r in week for c in HCBI_NET)
+        got = sum(v or 0 for r in week for v in net_vals(r))
         v = round(got - HCBI_NET_TARGET * len(week))
         pad = neon_grid.cwidth(head) - neon_grid.cwidth(bits[-1])
         out.append([("", _clip(" " * pad, cols)),
@@ -1037,7 +1049,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     net, net_sum, nw = None, None, 0
     if all(c in sh["cols"] for c in HCBI_NET):
         def day_net(r):
-            vals = [_num(rows[r][ci(c)][0]) for c in HCBI_NET]
+            vals = net_vals(r)
             return (None if r > today or all(v is None for v in vals)
                     else sum(v or 0 for v in vals) - HCBI_NET_TARGET)
         def cell(v):
