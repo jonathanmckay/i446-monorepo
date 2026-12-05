@@ -32,7 +32,7 @@ the previous Thursday through Wednesday, read in one `excel.read_range` call
 - **hcbp**: week total vs 45分/day (315), days with any hcbp out of 7, and
   s+hcbp (social, `1n+!F`) vs 60 for each fiscal week the hcb week touches.
   Last week's goals (BJ) print just above it for the specific-goal check.
-- **cal**: average over logged days vs 1800, days over 1800, protein vs 100g.
+- **cal**: average over logged days vs 1800, days over 1800, protein vs 140g (100g before 2026-12-10).
 - **food**: food 分/day vs 86, Daily Dozen servings vs 21/day, then one aligned
   row per group against its goal, worst first. Grains have no goal, so no row.
 - **ledger**: the year hcb ledger (hcbi `X384`) at the start and end of the

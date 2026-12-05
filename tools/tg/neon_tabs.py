@@ -844,7 +844,7 @@ HCBI_DOZEN = ("E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O")   # bn br f
 # test_neon_tabs holds the two in step. Grains and caffeine have no goal.
 HCBI_DOZEN_TARGETS = (3, 1, 3, 1, 2, 2, 1, None, 1, 1, 3)
 # protein g, kcal (a ceiling), caf, hcbp 分 (JM 2026-11-26: "can you show the hcbp column?")
-HCBI_EXTRA = (("P", 100, ">="), ("U", 1800, "<="), ("W", None, None), ("Y", 45, ">="))
+HCBI_EXTRA = (("P", 140, ">="), ("U", 1800, "<="), ("W", None, None), ("Y", 45, ">="))
 HCBI_MET = "bg:#5fd75f #000000"     # on pace / reached, in a column the sheet left unfilled all week
 HCBI_BLOCKS = "卯辰巳午未申戌"     # header glyphs of the meal triads: name, kcal, protein g
 HCBI_HCBP = "Y"
@@ -902,6 +902,36 @@ def _cell_style(sh: dict, cell: list) -> str:
     return " ".join(x for x in (("bg:" + bg) if bg else "", fg or "", "bold" if bold else "") if x)
 
 
+_DOW = ("M", "Tu", "W", "Th", "F", "S", "Su")
+
+
+def _hcbi_dow(sh: dict, r: int) -> str:
+    """Row r's weekday as the sheet used to spell it in column C (Th, F, S..).
+    Column C held that label until 2026-12-05, when it became the day's hcb:io
+    net (header "d"); then the weekday comes from the date in B instead (m/d,
+    the year that puts it nearest today). Without this the Th-W week lost its
+    anchor and janus fell back to the last 7 days."""
+    c = sh["cols"].index("C")
+    lab = sh["rows"][r][c][0].strip()
+    if lab and _num(lab) is None:
+        return lab                       # a weekday label (the sheet before 2026-12-05, test sheets)
+    import datetime as _dt
+    try:
+        m, d = (int(x) for x in sh["rows"][r][sh["cols"].index("B")][0].strip().split("/")[:2])
+    except ValueError:
+        return ""
+    today = _dt.date.today()
+    best = None
+    for y in (today.year - 1, today.year, today.year + 1):
+        try:
+            cand = _dt.date(y, m, d)
+        except ValueError:
+            continue
+        if best is None or abs((cand - today).days) < abs((best - today).days):
+            best = cand
+    return _DOW[best.weekday()] if best else ""
+
+
 def _hcbi_window(sh: dict) -> tuple:
     """(rows shown, rows summed), oldest first. Summed: the hcb week so far,
     from the last Thursday BEFORE today (HCBI_WEEK_STARTS; column A's Sunday
@@ -915,11 +945,11 @@ def _hcbi_window(sh: dict) -> tuple:
     start = today
     for r in range(today - 1, max(hdr, today - HCBI_WEEK) - 1, -1):
         start = r
-        if sh["rows"][r][c][0].strip() == HCBI_WEEK_STARTS:
+        if _hcbi_dow(sh, r) == HCBI_WEEK_STARTS:
             break
     summed = list(range(start, today + 1))
     shown = list(summed)
-    if sh["rows"][start][c][0].strip() == HCBI_WEEK_STARTS:
+    if _hcbi_dow(sh, start) == HCBI_WEEK_STARTS:
         for r in range(today + 1, min(len(sh["rows"]), start + HCBI_WEEK)):
             if "/" not in sh["rows"][r][b][0]:
                 break                                   # past the day rows (a quarter label)
@@ -954,7 +984,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     rows, ci = sh["rows"], sh["cols"].index
     days, week = _hcbi_window(sh)
     b, c_, y = ci("B"), ci("C"), ci(HCBI_HCBP)
-    labels = [_rpad(rows[r][b][0].strip(), 5) + " " + rows[r][c_][0].strip().ljust(2) + " " for r in days]
+    labels = [_rpad(rows[r][b][0].strip(), 5) + " " + _hcbi_dow(sh, r).ljust(2) + " " for r in days]
     gutter = 9
 
     def date(i, r):                                         # days still to come sit back

@@ -177,15 +177,16 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     assert [ln[:9] for ln in lines[3:6]] == ["11/22 Th ", "11/23 F  ", "11/24 S  "]   # the hcb week, from Thursday
     assert lines[3] == "11/22 Th " + "   3   1 0.5" + " " * 8 + "  12" + " " * 20 + " 120   1810  60"
     assert lines[6] == "∑        " + "  10   4 1.5   0   0  12" + "   0" * 5 + " 310   4210   0"
-    assert lines[7] == "target   " + "  21   7  21   7  14  14   7       7   7  21" + " 700 ≤12.6k    "
+    assert lines[7] == "target   " + "  21   7  21   7  14  14   7       7   7  21" + " 980 ≤12.6k    "
     assert (nt.DATE_STYLE, "11/22 Th ") in frags and "11/21 W" not in "".join(lines[:9])   # last week is not shown
     assert (nt.TODAY_STYLE, "11/24 S  ") in frags
     assert ("bg:#660200 #ffffff", "   3") in frags          # the sheet's own fill
     assert ("bg:#f13df5 #000000", "   1810") in frags       # kcal coloured as the sheet colours it
-    # three days in: beans 10 >= 9 wears its best day's fill; berries, vegetables and protein are on pace in
-    # columns the sheet left bare; fruit 1.5 < 9 and water 0 < 9 are plain; kcal 4210 is under 3 x 1800
+    # three days in: beans 10 >= 9 wears its best day's fill; berries and vegetables are on pace in
+    # columns the sheet left bare; protein 310 < 3 x 140 (target 140 from 2026-12-10), fruit 1.5 < 9 and
+    # water 0 < 9 are plain; kcal 4210 is under 3 x 1800
     assert ("bg:#ffc7ce #000000 bold", "  10") in frags and (nt.HCBI_MET + " bold", "   4") in frags
-    assert (nt.HCBI_MET + " bold", "  12") in frags and (nt.HCBI_MET + " bold", " 310") in frags
+    assert (nt.HCBI_MET + " bold", "  12") in frags and ("bold", " 310") in frags
     assert ("bold", " 1.5") in frags and ("bold", "   0") in frags
     assert ("bg:#f13df5 #000000 bold", "   4210") in frags
     assert (nt._DIM, "  21") in frags and (nt._DIM, " ≤12.6k") in frags      # no weekly target reached yet
@@ -246,7 +247,7 @@ def test_hcbi_thursday_sums_thursday_through_thursday_and_shows_hcbp():
     assert lines[2] == "11/19 Th   3  1" + " " * 28 + "100   1800    45"       # last Thursday: summed too
     assert lines[9] == "11/26 Th         3" + " " * 31 + "1800      "
     assert lines[10] == "∑         21  6  3" + "  0" * 8 + " 600  14.4k 0 315"
-    assert lines[11] == "target    21  7 21  7 14 14  7     7  7 21 700 ≤14.4k   315"       # the ceiling: eight days', and big numbers in k
+    assert lines[11] == "target    21  7 21  7 14 14  7     7  7 21 980 ≤14.4k   315"       # the ceiling: eight days', and big numbers in k
     assert (nt.DATE_STYLE, "11/19 Th ") in frags and (nt.TODAY_STYLE, "11/26 Th ") in frags
     assert ("bg:#660200 #ffffff bold", " 21") in frags and ("bg:#660200 #ffffff", " 21") in frags        # beans: met
     assert ("bg:#ffc7ce #000000 bold", " 315") in frags and ("bg:#ffc7ce #000000", " 315") in frags      # hcbp: met

@@ -72,7 +72,7 @@ def test_social_hcbp_per_fiscal_week():
 def test_calories_vs_1800():
     cal = next(l for l in _report() if l.startswith("cal"))
     assert "avg 1907 (7 days logged)" in cal and "over 1800 on 3" in cal, cal
-    assert "protein 100g/100" in cal, cal
+    assert "protein 100g/140" in cal, cal   # target 140 from 2026-12-10
 
 
 def test_food_groups_vs_daily_dozen():

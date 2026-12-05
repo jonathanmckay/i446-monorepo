@@ -15,7 +15,7 @@ documents it, this module implements it):
   W (hcb)  hcbi!AA<r> + hcbi!Y<r> (refs read from the cell's own formula)
            + credits. The hcbi row is recomputed with formula.py from its
            cells: AA = SUM(E:O)/21*75 + IF(AL,-MAX((U-1800)/10,-40)) + T + S
-           + (P-100)/2 + AI + W, Y = '0n'!AE<r'>*2 + tail, U/P = band sums;
+           + (P-140)/2 + AI + W (P-100 before row 346, 2026-12-10), Y = '0n'!AE<r'>*2 + tail, U/P = band sums;
            each cell's formula is the one the ledger saw, not assumed.
   Y (社)   credits only
   D (Σ)    Σ P..Y

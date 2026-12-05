@@ -66,8 +66,8 @@ GREEN, RED = "\033[32m", "\033[31m"
 # SUMIF(food,"<>-50") - COUNTIF(food,"<>-50")*86 + SUM(hcbp) -
 # COUNTIF(hcbp,"<>0")*45. Food 分 is col X through Q2 and AA from Q3 (row
 # 188); -50 is an unlogged day. AA's score penalizes calories over 1800 and
-# scores servings out of 21 a day, and protein out of 100g.
-FOOD_TARGET, HCBP_TARGET, CAL_CEILING, PROTEIN_TARGET = 86, 45, 1800, 100
+# scores servings out of 21 a day, and protein against 140g (100g before 2026-12-10).
+FOOD_TARGET, HCBP_TARGET, CAL_CEILING, PROTEIN_TARGET = 86, 45, 1800, 140  # protein 100 -> 140 from 2026-12-10 (hcbi AA rows 346+)
 SOCIAL_TARGET = 60          # 1n+ s+hcbp weekly target (the /1s reviews' x/60)
 FOOD_AA_FROM_ROW = 188
 # From this day the ledger charges hcbp's 45 on every elapsed day; before it
