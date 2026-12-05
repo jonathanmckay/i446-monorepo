@@ -143,7 +143,8 @@ def test_bindings_have_no_result_transform_and_pickers_end_at_clear_query():
     assert '"result:' not in SRC
     for key in ("ctrl-d", "ctrl-v", "ctrl-k"):
         line = next(l for l in LINES if f'--bind "{key}:' in l)
-        assert line.rstrip(" \\").endswith('+reload-sync($DTD_RELOAD)+clear-query"'), line
+        # +$DTD_MOUSE_ON (2026-12-05): mouse back on after fzf resumes, test_dtd_no_mouse_leak.py
+        assert line.rstrip(" \\").endswith('+reload-sync($DTD_RELOAD)+clear-query+$DTD_MOUSE_ON"'), line
     load = next(l for l in LINES if '--bind "load:' in l)
     assert "transform-header($DTD_HDRGEN)+transform-footer($DTD_HDRGEN footer)" in load
 
