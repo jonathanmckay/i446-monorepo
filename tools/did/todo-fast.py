@@ -73,6 +73,53 @@ def domain_labels(labels) -> list:
     return [l for l in (labels or []) if l and not (l[0].isdigit() or l[0] == "-")]
 
 
+def _cached_parent_labels(parent: str):
+    try:
+        if str(LIB) not in sys.path:
+            sys.path.insert(0, str(LIB))
+        import recent_adds
+        return recent_adds.parent_labels(parent)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def row_for(task: dict, p: dict, parent: str | None) -> dict:
+    """The cache row for a just-created task, in the refreshers' shape."""
+    due = task.get("due") or {}
+    row = {"id": str(task.get("id")), "content": task.get("content") or p["content"],
+           "labels": task.get("labels") or p["labels"], "priority": task.get("priority", 1),
+           "due": (due.get("date") or "")[:10], "due_datetime": "",
+           "due_string": due.get("string", "") or "today", "recurring": False}
+    pid = task.get("parent_id") or parent
+    if pid:
+        row["parent_id"] = str(pid)
+    try:
+        sys.path.insert(0, str(HERE))
+        from dtd_link import task_link
+        row.update(task_link(task))
+    except Exception:  # noqa: BLE001
+        pass
+    return row
+
+
+def _show_now(task: dict, p: dict, parent: str | None) -> None:
+    if not task or not task.get("id"):
+        return
+    try:
+        if str(LIB) not in sys.path:
+            sys.path.insert(0, str(LIB))
+        import recent_adds
+        recent_adds.record(str(task["id"]))
+        if not (task.get("due") or {}).get("date"):
+            return
+        import daytime
+        if task["due"]["date"][:10] > daytime.today().isoformat():
+            return
+        recent_adds.insert_row(row_for(task, p, parent))
+    except Exception:  # noqa: BLE001 — the full refresh still brings it in
+        pass
+
+
 def create(text: str, parent: str | None = None, api=None) -> dict:
     p = parse(text)
     if not p["content"]:
@@ -82,10 +129,15 @@ def create(text: str, parent: str | None = None, api=None) -> dict:
             sys.path.insert(0, str(LIB))
         import todoist as api  # noqa: E402
     if parent and not p["labels"]:
-        par = api.get_task(parent) or {}
-        p["labels"] = domain_labels(par.get("labels"))
+        cached = _cached_parent_labels(parent)          # skip a GET when dtd has it
+        if cached is None:
+            cached = (api.get_task(parent) or {}).get("labels")
+        p["labels"] = domain_labels(cached)
     task = api.create_task(p["content"], labels=p["labels"] or None, due_string="today",
                            **({"parent_id": parent} if parent else {}))
+    # Into the cache now, BEFORE the refresh below takes its lock for seconds
+    # (2026-12-06: "it should show under the task way faster").
+    _show_now(task, p, parent)
     try:
         subprocess.Popen([sys.executable, str(HERE / "did-fast.py"), "--refresh-cache"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

@@ -342,7 +342,7 @@ DONE_NAMES=$(jq -c --arg today "$LOCAL_TODAY" \
   'if .date == $today then [.names[] | ascii_downcase] else [] end' "$DONE" 2>/dev/null || echo '[]')
 
 # ── SNAPSHOT the cache into a variable. Never read the file again. ──
-DTD_SNAP_M=$(stat -f %m "$CACHE" 2>/dev/null)
+DTD_SNAP_M=$(stat -f %Fm "$CACHE" 2>/dev/null)
 CACHE_SNAPSHOT=$(cat "$CACHE")
 
 # Invariant check on the snapshot
@@ -360,7 +360,7 @@ if [[ -z "$_dtd_refresh_sync_done" && $due_today -lt 30 ]]; then
   echo "⚠ Only $due_today tasks due today (expected ~80+). Refreshing..."
   _dtd_refresh_sync
   _dtd_refresh_sync_done=1
-  DTD_SNAP_M=$(stat -f %m "$CACHE" 2>/dev/null)
+  DTD_SNAP_M=$(stat -f %Fm "$CACHE" 2>/dev/null)
   CACHE_SNAPSHOT=$(cat "$CACHE")
   due_today=$(echo "$CACHE_SNAPSHOT" | jq --arg today "$LOCAL_TODAY" '
     (
@@ -1723,10 +1723,12 @@ zmodload zsh/datetime 2>/dev/null
 print -- "\$EPOCHREALTIME\tpickenter\t\$1" >> "${DTD_TIMING:-/dev/null}" 2>/dev/null
 id="\$1"
 q="\${2// /}"
-# ⌥N subtask mode (2026-12-06): while $DTD_SUBPARENT holds a parent, Enter
-# adds the query as its subtask and stays in the mode for the next one; an
-# empty Enter (or a mode idle 30 min) ends it. Search is disabled in the mode,
-# so {2} is just the highlighted row and is ignored here.
+# Subtask mode (ctrl-n, 2026-12-06): while $DTD_SUBPARENT holds a parent, Enter
+# adds the query as its subtask and ends the mode (JM: "then we can exit
+# subtask mode"); an empty Enter (or a mode idle 30 min) ends it without one.
+# todo-fast puts the row straight into the cache, so it shows under its parent
+# on the watcher's next 0.5s tick. Search is disabled in the mode, so {2} is
+# just the highlighted row and is ignored here.
 if [[ -s "$DTD_SUBPARENT" ]]; then
   _sp=("\${(@f)\$(<"$DTD_SUBPARENT")}")
   if [[ -z "\$q" ]] || (( EPOCHSECONDS - \${_sp[2]:-0} > 1800 )); then
@@ -1735,9 +1737,10 @@ if [[ -s "$DTD_SUBPARENT" ]]; then
     print -rn -- "enable-search+change-prompt(> )"
     exit 0
   fi
-  print -r -- "\$_sp[1]"\$'\n'"\$EPOCHSECONDS"\$'\n'"\$_sp[3]" > "$DTD_SUBPARENT"
+  rm -f "$DTD_SUBPARENT"
   echo "＋ subtask of \$_sp[3]: \$2" > "$DTD_HDR"
-  ( _out=\$(python3 "$DTD_TODO" --parent "\$_sp[1]" "\$2" 2>&1) && echo "\$_out · subtask mode: type the next, empty Enter ends" > "$DTD_HDR" || echo "✗ subtask failed: \${_out:-?}" > "$DTD_HDR" ) </dev/null >/dev/null 2>&1 &!
+  ( _out=\$(python3 "$DTD_TODO" --parent "\$_sp[1]" "\$2" 2>&1) && echo "\$_out" > "$DTD_HDR" || echo "✗ subtask failed: \${_out:-?}" > "$DTD_HDR" ) </dev/null >/dev/null 2>&1 &!
+  print -rn -- "enable-search+change-prompt(> )"
   exit 0
 fi
 # Pick record (2026-10-17): action, row id, the query it was found under,
@@ -1873,7 +1876,8 @@ chmod +x "$DTD_BACK"
 # hotkey then use the textbox to fill the task name". Writes the parent to
 # $DTD_SUBPARENT (id, armed-at, short name), freezes the list (disable-search)
 # so typing the name does not filter it away, and puts the parent in the
-# prompt. Enter ($DTD_PICKENTER) creates; esc ($DTD_BACK) or an empty Enter ends.
+# prompt. Enter ($DTD_PICKENTER) creates one and ends the mode; esc ($DTD_BACK)
+# or an empty Enter cancels.
 cat > "$DTD_SUBARM" << SUBARMEOF
 #!/bin/zsh
 [[ -n "\${DTD_WARM:-}" ]] && exit 0
@@ -1888,7 +1892,7 @@ name=\$(python3 "$DTD_RESOLVE" "$DTD_CACHE_FILE" "\$id" 2>/dev/null)
 name=\$(print -r -- "\$name" | sed -E 's/ *\\([0-9]*\\)//g; s/ *\\[[0-9]*\\]//g; s/ *\\{[0-9]*\\}//g; s/ *@[^ ]+//g; s/[()]//g; s/  +/ /g; s/^ +| +\$//g')
 (( \${#name} > 28 )) && name="\${name[1,27]}…"
 print -r -- "\$id"\$'\n'"\$EPOCHSECONDS"\$'\n'"\$name" > "$DTD_SUBPARENT"
-echo "↳ new subtask of \$name · type its name, Enter adds (stays for more) · empty Enter / esc ends" > "$DTD_HDR"
+echo "↳ new subtask of \$name · type its name, Enter adds · esc cancels" > "$DTD_HDR"
 print -rn -- "disable-search+clear-query+transform-header(\$DTD_HDRGEN)+change-prompt:↳ \$name > "
 SUBARMEOF
 chmod +x "$DTD_SUBARM"
@@ -4414,7 +4418,7 @@ TALLY_PID=$!
     [[ -f "$DTD_PORT" ]] && break
     sleep 0.2
   done
-  last_m=${DTD_SNAP_M:-$(stat -f %m "$CACHE" 2>/dev/null)}
+  last_m=${DTD_SNAP_M:-$(stat -f %Fm "$CACHE" 2>/dev/null)}
   last_blk="$(date +%Y%m%d)-$(( ( $(date +%H) - 4 ) / 2 ))"
   last_day="$(date +%Y-%m-%d)"
   typeset -A _acq_tried   # claim ids already checked against the cache (see below)
@@ -4431,6 +4435,10 @@ TALLY_PID=$!
       (( ${#_acs} )) && grep -qs '^working' "${_acs[@]}" </dev/null && break
       # JM's own timer running: 1s cadence so the top row's glyph moves (2026-10-16).
       (( _acw >= 2 )) && [[ -s "$DTD_TIMER" ]] && break
+      # The cache moved (a subtask's instant row, 2026-12-06: "show under the
+      # task way faster"): reload on this tick, not the 2s one. Not while the
+      # schedule screen holds reloads (last_m stays stale then).
+      [[ ! -s "$DTD_BLOCKPICK" && "$(stat -f %Fm "$CACHE" 2>/dev/null)" != "$last_m" ]] && break
     done
     # tty guard (bug 2026-11-19, "dtd froze"): fzf alive and idle, but the tty
     # was back in cooked mode (icanon isig -echo, intr undef: the edit script's
@@ -4615,7 +4623,9 @@ TALLY_PID=$!
     # cache change that lands meanwhile is picked up on the first cycle after
     # the picker closes.
     [[ -s "$DTD_BLOCKPICK" ]] && continue
-    cur_m=$(stat -f %m "$CACHE" 2>/dev/null)
+    # Fractional mtime (2026-12-06): two writes in one second (a subtask's
+    # instant row, then the refresh) both reload.
+    cur_m=$(stat -f %Fm "$CACHE" 2>/dev/null)
     [[ -z "$cur_m" ]] && continue
     [[ "$cur_m" == "$last_m" && -z "$ac_reload" ]] && continue
     last_m="$cur_m"

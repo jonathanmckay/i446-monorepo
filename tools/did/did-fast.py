@@ -1348,7 +1348,7 @@ def _link(t: dict) -> dict:
 
 
 def union_claimed_tasks(today: list, known_ids: set, today_iso: str,
-                        root: Path | None = None, get=None) -> list:
+                        root: Path | None = None, get=None, extra_ids=None) -> list:
     """Append to `today` every task a session is working on that the fetch did
     not return, read straight from /tasks/{id}. Returns what was added.
 
@@ -1358,10 +1358,20 @@ def union_claimed_tasks(today: list, known_ids: set, today_iso: str,
     Straylight nothing refetched `today` at all. The claim record names the id,
     and the single-task endpoint is fresh at once. Only open tasks due today or
     earlier join: a claimed backlog task stays out of today's list."""
+    live = root is None
     root = root or CLAIMS_ROOT
     get = get or _todoist_request
     added = []
-    for tid in [i for i in _live_claim_ids(root) if i not in known_ids][:CLAIM_UNION_MAX]:
+    # Just-created tasks (lib/recent_adds.py, dtd subtask mode 2026-12-06) go
+    # first, before the cap, so a claim storm cannot crowd them out.
+    try:
+        import recent_adds
+        # Live file only on the real path (root unset); tests pass extra_ids.
+        _recent = list(extra_ids) if extra_ids is not None else (recent_adds.ids() if live else [])
+    except Exception:  # noqa: BLE001
+        _recent = []
+    _ids = list(dict.fromkeys(_recent + _live_claim_ids(root)))
+    for tid in [i for i in _ids if i not in known_ids][:CLAIM_UNION_MAX]:
         try:
             status, body = get(f"{TODOIST_BASE}/tasks/{tid}", "GET")
             t = json.loads(body) if status == 200 else {}

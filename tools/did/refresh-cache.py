@@ -243,6 +243,16 @@ def main() -> int:
     except Exception as e:  # noqa: BLE001 — never fail a refresh over grouping
         print(f"groups skipped: {e}", file=sys.stderr)
 
+    # A task created while this ran (dtd subtask mode writes its row straight
+    # into the cache, lib/recent_adds.py) is not in the "today" read at the
+    # top; carry it over from the file as it is now (2026-12-06).
+    try:
+        import recent_adds  # noqa: E402
+        _now = json.loads(CACHE.read_text()) if CACHE.exists() else {}
+        recent_adds.carry(data.setdefault("today", []), _now.get("today") or [])
+    except Exception as e:  # noqa: BLE001
+        print(f"recent adds skipped: {e}", file=sys.stderr)
+
     CACHE.parent.mkdir(parents=True, exist_ok=True)
     # Atomic write (tmp + rename): dtd's auto-reload watcher polls this file's
     # mtime every 2s and its list-generator does an unguarded json.load() with
