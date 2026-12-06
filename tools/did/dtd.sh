@@ -3059,10 +3059,10 @@ try:
             # Cross-host copy (2026-12-05, shared order with the phone): the top
             # 20 ids to ~/vault/z_ibx/dtd-order-<host>.json (Syncthing, gitignored)
             # so tools/dtd/order_parity.py on Ix can hold the phone list against
-            # this one. Default view, unscoped only: ctrl-t views and a domain
+            # this one. Default view, unscoped, non-empty (not the startup smoke render) only: ctrl-t views and a domain
             # scope are this pane's lens, not the shared order. Written on change,
             # else every 10 min as a heartbeat (a stale file = no dtd open).
-            if not view and not domain_filter:
+            if view in ('', 'default') and not domain_filter and _order:
                 try:
                     _hs = _dc.host_slug()
                 except Exception:

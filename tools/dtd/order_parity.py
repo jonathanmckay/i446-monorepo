@@ -5,7 +5,8 @@ Shared list order (2026-12-05, JM: "the tasks at the top are the same between
 iOS and CLI"). Terminal dtd publishes its top 20 ids to
 ~/vault/z_ibx/dtd-order-<host>.json on every change (heartbeat 10 min, default
 view and no domain scope only); this holds GET /api/tasks (what the phone
-draws) against the freshest one from another host.
+draws) against the freshest one (any host: JM's terminal dtd runs on Ix, in
+the mosh/tmux `dtd` session, next to the server).
 
     order_parity.py [-n 8] [--host straylight] [--url http://localhost:5560]
     order_parity.py --watch            re-check every 3 s, print only changes
@@ -17,7 +18,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import socket
 import sys
 import time
 import urllib.request
@@ -28,7 +28,9 @@ STALE_S = 15 * 60
 
 
 def terminal_order(host: str = "") -> dict | None:
-    me = socket.gethostname().split(".")[0].lower()
+    """Freshest published order. Not ~/.local/state/jm/dtd-order.json: that
+    one is written in every ctrl-t view too, and a project/time view is the
+    pane's lens, not the shared order (2026-12-05: a false DIFFER)."""
     best = None
     for p in ORDER_GLOB.glob("dtd-order-*.json"):
         try:
@@ -38,9 +40,7 @@ def terminal_order(host: str = "") -> dict | None:
         h = str(d.get("host", ""))
         if host and host not in h:
             continue
-        if not host and h.startswith(me):
-            continue
-        if time.time() - float(d.get("ts", 0)) > STALE_S:
+        if not d.get("ids") or time.time() - float(d.get("ts", 0)) > STALE_S:
             continue
         if best is None or d["ts"] > best["ts"]:
             best = d
@@ -55,7 +55,7 @@ def phone_order(url: str) -> list[dict]:
 def compare(n: int, host: str, url: str) -> tuple[int, str]:
     term = terminal_order(host)
     if not term:
-        return 2, "no fresh dtd-order-*.json from another host (is terminal dtd open, default view?)"
+        return 2, "no fresh dtd-order-*.json (terminal dtd closed, or in a ctrl-t project/time view for 10+ min)"
     rows = phone_order(url)
     title = {str(r["id"]): r.get("title", "") for r in rows}
     phone_ids = [str(r["id"]) for r in rows]
