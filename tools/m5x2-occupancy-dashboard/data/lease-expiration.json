@@ -1128,18 +1128,6 @@
     "rent": "922.00"
   },
   {
-    "unit_id": 468,
-    "property_name": "c302",
-    "unit": "14",
-    "tenant_name": "Kane, Ruth A.",
-    "status": "Pending",
-    "lease_sign_date": "2023-08-10",
-    "move_in": "2023-08-26",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-09-01",
-    "rent": "1725.00"
-  },
-  {
     "unit_id": 723,
     "property_name": "c313",
     "unit": "15",
@@ -1342,18 +1330,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": "2026-03-01",
     "rent": "1250.00"
-  },
-  {
-    "unit_id": 1105,
-    "property_name": "o155-Oak",
-    "unit": "B1",
-    "tenant_name": "McGee, Taylor M.",
-    "status": "Pending",
-    "lease_sign_date": "2026-03-17",
-    "move_in": "2026-03-25",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1225.00"
   },
   {
     "unit_id": 1120,

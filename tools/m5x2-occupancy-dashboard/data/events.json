@@ -10018,5 +10018,25 @@
     "unit": "C77",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-06",
+    "effective": "2026-12-27",
+    "kind": "leased",
+    "unit_id": "347",
+    "prop": "k104- LeFevre",
+    "unit": "101-3",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-06",
+    "effective": "2026-12-08",
+    "kind": "leased",
+    "unit_id": "658",
+    "prop": "s129",
+    "unit": "7",
+    "tenant": null,
+    "baseline": false
   }
 ]
