@@ -922,8 +922,13 @@ def _hcbi_dow(sh: dict, r: int) -> str:
     anchor and janus fell back to the last 7 days."""
     c = sh["cols"].index("C")
     lab = sh["rows"][r][c][0].strip()
-    if lab and _num(lab) is None:
-        return _DOW_OLD.get(lab, lab)    # a weekday label (the sheet before 2026-12-05, test sheets)
+    # a weekday label (the sheet before 2026-12-05, test sheets), or the net
+    # displayed with its weekday after it ("-81 Th", the cell's number format
+    # since 2026-12-05: matching the whole text lost the Thursday anchor and
+    # the panel fell back to the last 8 days)
+    tok = lab.split()[-1] if lab else ""
+    if tok.isalpha():
+        return _DOW_OLD.get(tok, tok)
     import datetime as _dt
     try:
         m, d = (int(x) for x in sh["rows"][r][sh["cols"].index("B")][0].strip().split("/")[:2])

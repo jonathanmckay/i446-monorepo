@@ -1103,3 +1103,17 @@ def test_hcbi_thursday_is_k_and_a_day_on_target_is_pink_without_a_sign():
     assert all(nt._DOW_OLD[k] in nt._DOW for k in ("Th", "Tu", "Su"))
     src = Path(nt.__file__).read_text()
     assert '("%d" % round(v), HCBI_NET_FILL if round(v) >= 0 else "bold")' in src
+
+
+def test_hcbi_week_anchors_on_thursday_when_c_shows_net_and_weekday():
+    """Bug 2026-12-05: column C displays "-81 Th" (net + weekday). The
+    weekday must still anchor the Thursday-Wednesday hcbp week, not a
+    7-day lookback."""
+    sh = _hcbi()
+    c = sh["cols"].index("C")
+    for row in sh["rows"][sh["header_rows"]:]:
+        if row[c][0].strip():
+            row[c][0] = "-12 " + row[c][0].strip()
+    shown, summed = nt._hcbi_window(sh)
+    assert nt._hcbi_dow(sh, summed[0]) == "K"
+    assert all(nt._hcbi_dow(sh, r) != "K" for r in summed[1:-1])
