@@ -1112,7 +1112,9 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         out.append(cells_line(date(i, r), [(texts[k][i], _cell_style(sh, rows[r][ci(plan[k][0])]) if r <= today else "")
                                            for k in range(len(plan))],
                               net[i] if net else ("", "")))
-    out.append(cells_line((_DIM, "∑".ljust(gutter)), sums, net_sum or ("", "")))
+    # no net on the ∑ row: the "net" line under the header already has the
+    # week's sum (JM 2026-12-05: "the sums appear twice")
+    out.append(cells_line((_DIM, "∑".ljust(gutter)), sums))
     out.append(cells_line((_DIM, "target".ljust(gutter)), goals))
     if year:
         out.append(cells_line((_DIM, year.ljust(gutter)), annual))

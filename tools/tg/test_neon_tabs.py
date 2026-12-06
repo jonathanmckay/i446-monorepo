@@ -1001,7 +1001,7 @@ def test_hcbi_week_shows_the_days_net_between_weekday_and_beans():
     assert lines[2].startswith("11/22 K     31   3")         # 161.7 - 131 → 31 (no sign), then beans
     assert lines[3].startswith("11/23 F   -151   7")
     assert lines[4].startswith("11/24 S    -67")            # only hcbp that day: 64 - 131
-    assert lines[5].startswith("∑         -187")            # 30.7 - 151 - 67, rounded once
+    assert lines[5].startswith("∑               10")        # no week net here: the "net" line has it (2026-12-05)
     assert (nt.HCBI_NET_FILL, "   31") in frags              # above target: the hcb fill
     assert ("bold", " -151") in frags and ("bold", " -187") in frags
     assert lines[6].startswith("target        ")
