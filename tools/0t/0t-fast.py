@@ -6,6 +6,8 @@ so the Points/Day and Time/Day charts stay current.
 
 Usage:
     python3 0t-fast.py [YYYY-MM-DD]   # date = yesterday (default)
+    python3 0t-fast.py --kid-time [YYYY-MM-DD] [--days N] [--dry-run]
+    python3 0t-fast.py --weekly-time [YYYY-MM-DD] [--days N] [--dry-run]
 """
 from __future__ import annotations
 
@@ -68,6 +70,13 @@ kid_time_mod = importlib.util.module_from_spec(_KT_SPEC)
 sys.modules["kid_time"] = kid_time_mod
 _KT_SPEC.loader.exec_module(kid_time_mod)
 
+# Weekly per-minute 1n+ cells (s897 / family / relax / 业写) backstop from Toggl
+_WT_PATH = Path(__file__).parent / "weekly_time.py"
+_WT_SPEC = importlib.util.spec_from_file_location("weekly_time", _WT_PATH)
+weekly_time_mod = importlib.util.module_from_spec(_WT_SPEC)
+sys.modules["weekly_time"] = weekly_time_mod
+_WT_SPEC.loader.exec_module(weekly_time_mod)
+
 
 def _load_toggl_key() -> str:
     """Load Toggl API key from env or ~/.claude.json MCP config."""
@@ -115,7 +124,7 @@ NEON_XLSX = Path.home() / "OneDrive/vault-excel/Neon分v12.2.xlsx"
 SLEEP_PROJECT = "睡觉"
 
 
-@functools.lru_cache(maxsize=8)
+@functools.lru_cache(maxsize=16)
 def get_toggl_entries(d: date) -> list[dict]:
     """Fetch raw Toggl entries for a date via API.
 
@@ -125,8 +134,8 @@ def get_toggl_entries(d: date) -> list[dict]:
     fetch the SAME date up to 4x without this. Safe: every caller only reads
     entries (grepped for in-place `e[...] = ` mutation across this file --
     none), and all reads happen before any Toggl-mutating action within the
-    same process. Small, cheap to be generous with (maxsize=8) since a run
-    only ever touches 2-3 distinct dates."""
+    same process. 16, not 8: weekly_time reads back to the week's Sunday,
+    up to 9 distinct dates with kid_time's sweep."""
     return _toggl_api().get_entries(d.isoformat(), (d + timedelta(days=1)).isoformat())
 
 
@@ -634,11 +643,10 @@ def kid_time_sweep(last: date, days: int, dry: bool = False) -> dict:
     return out
 
 
-def run_kid_time(argv: list[str], local_today: date) -> None:
-    """--kid-time [YYYY-MM-DD] [--days N] [--dry-run]: the reconcile alone, for
-    a rerun after tagging an entry or a backfill of older days."""
+def _sweep_args(argv: list[str], flag: str, local_today: date) -> tuple[date, int, bool]:
+    """[YYYY-MM-DD] [--days N] [--dry-run] after `flag`: (last day, days, dry)."""
     dry = "--dry-run" in argv
-    days, rest, it = 1, [], iter(a for a in argv if a not in ("--kid-time", "--dry-run"))
+    days, rest, it = 1, [], iter(a for a in argv if a not in (flag, "--dry-run"))
     for a in it:
         if a == "--days":
             try:
@@ -657,9 +665,43 @@ def run_kid_time(argv: list[str], local_today: date) -> None:
             usage_exit(f"{last} isn't over yet")
     if not 1 <= days <= 60:
         usage_exit("--days must be 1..60")
+    return last, days, dry
+
+
+def run_kid_time(argv: list[str], local_today: date) -> None:
+    """--kid-time [YYYY-MM-DD] [--days N] [--dry-run]: the reconcile alone, for
+    a rerun after tagging an entry or a backfill of older days."""
+    last, days, dry = _sweep_args(argv, "--kid-time", local_today)
     out = kid_time_sweep(last, days, dry=dry)
     print(json.dumps({"kid_time": out}, ensure_ascii=False, indent=2))
     if any("error" in v for v in out.values()):
+        sys.exit(1)
+
+
+def weekly_time_sweep(last: date, days: int, dry: bool = False) -> dict:
+    """weekly_time.run over every week `last` and the days before it touch."""
+    try:
+        # Seed TOGGL_API_KEY first: run() imports mcp.toggl_server.config,
+        # which freezes the key at import, before its first live fetch.
+        _toggl_api()
+        return weekly_time_mod.run(last, days, day_entries, dry=dry)
+    except Exception as e:   # noqa: BLE001
+        return {"error": str(e)}
+
+
+def _has_error(tree) -> bool:
+    if isinstance(tree, dict):
+        return "error" in tree or any(_has_error(v) for v in tree.values())
+    return False
+
+
+def run_weekly_time(argv: list[str], local_today: date) -> None:
+    """--weekly-time [YYYY-MM-DD] [--days N] [--dry-run]: the 1n+ week-cell
+    backstop alone."""
+    last, days, dry = _sweep_args(argv, "--weekly-time", local_today)
+    out = weekly_time_sweep(last, days, dry=dry)
+    print(json.dumps({"weekly_time": out}, ensure_ascii=False, indent=2))
+    if _has_error(out):
         sys.exit(1)
 
 
@@ -702,6 +744,9 @@ def main():
 
     if "--kid-time" in sys.argv[1:]:
         run_kid_time(sys.argv[1:], daytime.today())
+        return
+    if "--weekly-time" in sys.argv[1:]:
+        run_weekly_time(sys.argv[1:], daytime.today())
         return
 
     # Optional date arg; --check = checksum only; --session = the /0t skill
@@ -779,6 +824,14 @@ def main():
     kt = kid_time_sweep(yesterday, kid_time_mod.SWEEP_DAYS)
     output["kid_time"] = kt
     if any("error" in v for v in kt.values()):
+        failed = True
+
+    # 4f. Weekly per-minute 1n+ cells (s897/family/relax/业写): a backstop for
+    # what janus / did-fast missed. After 4e, so entries kid_time paid are
+    # already in entry_points and count as logged here.
+    wt = weekly_time_sweep(yesterday, kid_time_mod.SWEEP_DAYS)
+    output["weekly_time"] = wt
+    if _has_error(wt):
         failed = True
 
     # 4d. Neon ledger cutover gate (2026-10-30): yesterday's strict check —
