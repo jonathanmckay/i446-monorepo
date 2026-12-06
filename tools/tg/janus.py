@@ -747,6 +747,12 @@ class State:
         # consumer is mid-job; tells ticker_points to skip a beat so it
         # doesn't read Neon mid-write.
         self.conversion_in_flight = False
+        # Post-write re-reads, coalesced (2026-12-06): queued jobs mark what
+        # went stale here and return as soon as their write lands; one
+        # refresher task (_refresher) does the reads. See _request_refresh.
+        self.refresh_dirty: set = set()
+        self.refresh_evt = None
+        self.refresh_busy = False
         # Serial FIFO queue for did/tg jobs (user request 2026-07-30: "I want
         # it to be able to enqueue tasks" — pressing ⌥↵ on a second row used
         # to bounce with "still converting the last one"). Jobs still run one
@@ -6787,9 +6793,7 @@ def _enqueue_points_adjust(app, pe: dict, delta: int) -> None:
                 _entry_pts_add(day, {pe["ids"][0]: delta}, add=True)
         flash(res, 8.0)
         app.invalidate()
-        await asyncio.to_thread(fetch_today, True)
-        await asyncio.to_thread(fetch_points)
-        app.invalidate()
+        _request_refresh(app, "today", "points")
 
     _enqueue_work(app, f"did {cmd}", _run_adjust, key=cmd)
 
@@ -7184,6 +7188,60 @@ def _event_to_did_command(ev: dict) -> str:
     return f"{title} {ev['start_dt']:%H%M}-{ev['end_dt']:%H%M}{suffix}{pts}"
 
 
+# JM 2026-12-06: "writes block further actions". Every queued job used to
+# await its own re-reads (a forced fetch_today, fetch_points = Excel over ssh,
+# 4-15 s on Straylight) before the queue moved on, so the next ⌥↵ waited on
+# the previous one's READS. Jobs now call _request_refresh and return; one
+# refresher reads. It never overlaps itself (an older fetch_points can't land
+# after a newer one), runs a burst of jobs as one pass, and reads Neon only
+# while no write is in flight (the job's end wakes it again).
+_REFRESH_FNS = {
+    "current": (fetch_current,),
+    "today": (fetch_today, True),
+    "points": (fetch_points,),
+    "habits": (fetch_habits_today,),
+}
+_NEON_READS = {"points", "habits"}
+
+
+def _request_refresh(app, *what: str) -> None:
+    STATE.refresh_dirty.update(what)
+    if STATE.refresh_evt is None:
+        STATE.refresh_evt = asyncio.Event()
+        app.create_background_task(_refresher(app))
+    STATE.refresh_evt.set()
+
+
+def _refresh_batch() -> set:
+    """What the refresher reads now: everything dirty, except Neon reads
+    while a queued write is mid-flight (left dirty for after it)."""
+    take = set(STATE.refresh_dirty)
+    if STATE.conversion_in_flight:
+        take -= _NEON_READS
+    STATE.refresh_dirty -= take
+    return take
+
+
+async def _refresher(app):
+    while True:
+        await STATE.refresh_evt.wait()
+        STATE.refresh_evt.clear()
+        take = _refresh_batch()
+        if not take:
+            continue
+        STATE.refresh_busy = True
+        try:
+            async with _own_writes(app, quiet=False):
+                await _refresh_parallel(*(_REFRESH_FNS[k] for k in sorted(take)))
+        except Exception:  # noqa: BLE001 — a failed read must not kill the refresher
+            pass
+        finally:
+            STATE.refresh_busy = False
+            app.invalidate()
+        if STATE.refresh_dirty and not STATE.conversion_in_flight:
+            STATE.refresh_evt.set()
+
+
 def _enqueue_work(app, label: str, job, key: str | None = None) -> bool:
     """Add a did/tg job to the serial work queue (user request 2026-07-30:
     enqueue instead of the old "still converting the last one…" rejection).
@@ -7230,6 +7288,8 @@ async def _work_consumer(app):
             STATE.conversion_in_flight = False
             STATE.queued_cmds.discard(key)
             STATE.work_q.task_done()
+            if STATE.refresh_dirty and STATE.refresh_evt is not None:
+                STATE.refresh_evt.set()  # Neon reads held for this write
             app.invalidate()
 
 
@@ -7466,9 +7526,39 @@ async def _finalize_recording(app) -> None:
     if did_cmd:
         res = await asyncio.to_thread(run_did_fast, did_cmd)
         flash(res, 8.0)
-        await asyncio.to_thread(fetch_today, True)
-        await asyncio.to_thread(fetch_points)
+        _request_refresh(app, "today", "points")
     app.invalidate()
+
+
+# A meeting's /done is worth 1分 a minute without asking (JM 2026-12-06: "if
+# it's a meeting and I do enter on the meeting entry or the currently running
+# timer I want the rate to be 1分 / minute"). Same as answering the prompt
+# "1/m"; speedy 25/50-min meetings still take their 30/60 slot first.
+MEETING_RATE = "1/m"
+
+
+def _done_with_answer(app, dtgt: dict, text: str) -> None:
+    """Finish a /done whose points came from the prompt's answer (a total
+    "40", a rate ".5/m", blank = 0), or from MEETING_RATE for a meeting."""
+    end = dtgt.get("end_dt") or dt.datetime.now(_tz())
+    minutes = int((end - dtgt["start_dt"]).total_seconds() // 60)
+    pts = _points_from_answer(text, minutes)
+    if pts is None:
+        flash(f"not a number or rate: {text!r} — done cancelled", 4.0)
+        return
+    cmd = f"{dtgt['desc']} {dtgt['start_dt']:%H%M}-{end:%H%M}"
+    if dtgt.get("code"):
+        cmd += f" @{dtgt['code']}"
+    cmd += f" [{pts}]" + dtgt.get("suffix", "")
+    # A rate answer (".5/m") is still a per-minute credit: --rate lets
+    # did-fast split a long entry per block (lib/janus_done.py
+    # SPLIT_MIN_POINTS), the same as an inferred minutes credit.
+    flags = _did_flags() + (("--rate",) if janus_done.is_rate_answer(text) else ())
+    if dtgt.get("row_key"):
+        _run_row_did(app, cmd, dtgt["row_key"], flags,
+                     entry_ids=dtgt.get("entry_ids"), day=dtgt["start_dt"].date())
+    else:
+        _run_done_command(app, cmd, flags)
 
 
 def _run_current_timer_done(app) -> None:
@@ -7525,6 +7615,11 @@ def _run_current_timer_done(app) -> None:
         input_buffer.text = ""
         ask(f'"{raw_desc}": {janus_done.KID_PROMPT}')
         return
+    if path == "ask" and _matches_calendar_event(raw_desc, start, now):
+        STATE.event_sel = None
+        _done_with_answer(app, {"desc": raw_desc, "start_dt": start, "code": code},
+                          MEETING_RATE)
+        return
     if path == "ask":
         # Not a task with [N] and not a time-based habit/category: janus is
         # the interactive points-conversion interface (user request
@@ -7557,8 +7652,7 @@ async def _stop_only(app, desc: str) -> None:
     res = await asyncio.to_thread(run_tg_fast, "stop")
     flash(f"{res}  ({desc}: already credited)", 6.0)
     app.invalidate()
-    await _refresh_parallel(fetch_current, (fetch_today, True), fetch_points)
-    app.invalidate()
+    _request_refresh(app, "current", "today", "points")
 
 
 def _run_done_command(app, cmd: str, flags: tuple[str, ...] | None = None) -> None:
@@ -7573,8 +7667,7 @@ def _run_done_command(app, cmd: str, flags: tuple[str, ...] | None = None) -> No
         JE.emit("outcome", "done", (), f"{time.monotonic() - t0:.1f}s {cmd} -> {res}")
         flash(res, 8.0)
         app.invalidate()
-        await _refresh_parallel(fetch_current, (fetch_today, True), fetch_points)
-        app.invalidate()
+        _request_refresh(app, "current", "today", "points")
 
     # Timer row clears NOW; did-fast (Todoist + Excel + Toggl trim) runs in
     # the background queue and the re-reads reconcile afterwards.
@@ -7618,8 +7711,7 @@ def _convert_selected_event(ev: dict, app) -> None:
             # landed by the time the subprocess returns — no need for
             # tg-fast's tight (0.4, 0.8, 1.5) poll against Toggl's
             # propagation lag, just one forced re-read of both.
-            await _refresh_parallel((fetch_today, True), fetch_points)
-            app.invalidate()
+            _request_refresh(app, "today", "points")
         else:
             # Kick off the recording; the wrapper reports its audio verdict.
             args = _d357_argv("start", title)
@@ -7635,7 +7727,8 @@ def _convert_selected_event(ev: dict, app) -> None:
             else:
                 flash(f"⚠ d357 did NOT start: {line or 'no output'}", 10.0)
             app.invalidate()
-            await _confirm_after_tg(app)
+            # Toggl reads only (lock-serialized, newest wins): off the queue.
+            app.create_background_task(_confirm_after_tg(app))
 
     if not is_past:
         _optimistic_start(title)   # the meeting timer shows at once
@@ -7680,7 +7773,6 @@ def _on_enter(event):
         input_buffer.reset()
         # A finished row carries its own end; the running timer ends now.
         end = dtgt.get("end_dt") or dt.datetime.now(_tz())
-        minutes = int((end - dtgt["start_dt"]).total_seconds() // 60)
         if dtgt.get("kid_ask"):
             kid = janus_done.kid_from_answer(text)
             if kid is None:
@@ -7699,23 +7791,7 @@ def _on_enter(event):
             else:
                 _run_done_command(event.app, cmd)
             return
-        pts = _points_from_answer(text, minutes)
-        if pts is None:
-            flash(f"not a number or rate: {text!r} — done cancelled", 4.0)
-            return
-        cmd = f"{dtgt['desc']} {dtgt['start_dt']:%H%M}-{end:%H%M}"
-        if dtgt.get("code"):
-            cmd += f" @{dtgt['code']}"
-        cmd += f" [{pts}]" + dtgt.get("suffix", "")
-        # A rate answer (".5/m") is still a per-minute credit: --rate lets
-        # did-fast split a long entry per block (lib/janus_done.py
-        # SPLIT_MIN_POINTS), the same as an inferred minutes credit.
-        flags = _did_flags() + (("--rate",) if janus_done.is_rate_answer(text) else ())
-        if dtgt.get("row_key"):
-            _run_row_did(event.app, cmd, dtgt["row_key"], flags,
-                         entry_ids=dtgt.get("entry_ids"), day=dtgt["start_dt"].date())
-        else:
-            _run_done_command(event.app, cmd, flags)
+        _done_with_answer(event.app, dtgt, text)
         return
     if STATE.points_edit_target is not None:
         pe = STATE.points_edit_target
@@ -8181,8 +8257,7 @@ def _on_enter(event):
         async def _s_run():
             flash(await asyncio.to_thread(run_salat_fast, s_count), 6.0)
             event.app.invalidate()
-            await _refresh_parallel(fetch_habits_today)
-            event.app.invalidate()
+            _request_refresh(event.app, "habits")
 
         _enqueue_work(event.app, "/s" + (f" {s_count}" if s_count else ""), _s_run)
         return
@@ -8207,8 +8282,7 @@ def _on_enter(event):
             r = await asyncio.to_thread(neon_hand_edit.apply, edit)
             flash(r.get("msg") or r.get("error") or "", 8.0)
             event.app.invalidate()
-            await _refresh_parallel(fetch_points, fetch_habits_today)
-            event.app.invalidate()
+            _request_refresh(event.app, "points", "habits")
 
         _enqueue_work(event.app, label, _hand_edit)
         return
@@ -8603,6 +8677,12 @@ def _(event):
         _mark_cmd_done_today(cmd)
         flash(f'"{desc}" already crossed off today — no extra 分 for the entry', 6.0)
         return
+    if path == "ask" and _matches_calendar_event(desc, start, end):
+        _done_with_answer(event.app, {"desc": desc, "start_dt": start, "end_dt": end,
+                                      "code": code, "suffix": suffix, "row_key": cmd,
+                                      "entry_ids": item.get("entry_ids") or []},
+                          MEETING_RATE)
+        return
     if path == "ask":
         STATE.done_target = {"desc": desc, "start_dt": start, "end_dt": end,
                              "code": code, "suffix": suffix, "row_key": cmd,
@@ -8656,9 +8736,7 @@ def _run_row_did(app, cmd: str, key: str, flags: tuple[str, ...] | None = None,
             entry_points.move_parts(day, entry_ids or [], next(iter(by_id), None), "janus")
         flash(res, 8.0)
         app.invalidate()
-        await asyncio.to_thread(fetch_today, True)
-        await asyncio.to_thread(fetch_points)
-        app.invalidate()
+        _request_refresh(app, "today", "points")
 
     _enqueue_work(app, f"did {cmd}", _run_did_and_refresh, key=key)
 
@@ -9433,7 +9511,7 @@ async def ticker_gcal(app):
 async def ticker_points(app):
     while True:
         await asyncio.sleep(120)
-        if STATE.conversion_in_flight:
+        if STATE.conversion_in_flight or STATE.refresh_busy:
             # A did-fast conversion is mid-write to the same Neon sheet this
             # ticker reads — skip this beat rather than risk reading it torn.
             continue
@@ -9477,7 +9555,7 @@ async def ticker_ledger(app):
                 shown = prev = key          # boot: the initial fetches cover it
                 continue
             stable, prev = key == prev, key
-            if key == shown or not stable or STATE.conversion_in_flight:
+            if key == shown or not stable or STATE.conversion_in_flight or STATE.refresh_busy:
                 continue
             await asyncio.to_thread(_ledger_refresh)
             app.invalidate()
