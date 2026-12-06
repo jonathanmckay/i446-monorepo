@@ -2610,6 +2610,7 @@ def _build_api_data():
 
     return {
         "dates": [d[5:] for d in dates],  # MM-DD for display
+        "window": _window_meta(date.fromisoformat(dates[0]), date.fromisoformat(dates[-1]), 0),
         "cache": cache_payload,
         "points": {"datasets": points_datasets},
         "time": {"datasets": time_datasets},
@@ -2776,19 +2777,20 @@ h2 { font-size: 13px; color: var(--h2); margin-bottom: 12px; letter-spacing: 1px
 .cache-value.pos { color: #00e676; }
 .cache-value.zero { color: var(--badge-text); }
 /* 媒 reads card on / (2026-11-12: JM "jm dash should have a good hcmc (ie jm
-   reads"): the hcmc Deep Sea colour as the card itself, whole card → /jmreads. */
-.reads-card { display: block; background: #0d3b66; color: #eee; text-decoration: none; }
-.reads-card h2 { color: #9db4cc; }
-.reads-card h2 .chal { float: right; text-transform: none; letter-spacing: 0; color: #cfe0f0; font-variant-numeric: tabular-nums; }
-.reads-bar { height: 4px; background: rgba(255,255,255,.15); border-radius: 2px; overflow: hidden; margin-bottom: 14px; }
-.reads-bar div { height: 100%; width: 0; background: #cfe0f0; border-radius: 2px; }
+   reads"); whole card → /jmreads. Standard card background since 2026-12-06;
+   hcmc Deep Sea survives only as the challenge-bar fill. */
+.reads-card { display: block; color: var(--text); text-decoration: none; }
+.reads-card:hover h2 { color: var(--h1); }
+.reads-card h2 .chal { float: right; text-transform: none; letter-spacing: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.reads-bar { height: 4px; background: var(--grid); border-radius: 2px; overflow: hidden; margin-bottom: 14px; }
+.reads-bar div { height: 100%; width: 0; background: #3d7cc9; border-radius: 2px; }
 .reads-now { display: flex; flex-wrap: wrap; gap: 12px 28px; }
 .reads-book { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 220px; }
-.reads-book img, .reads-book .nocover { width: 30px; height: 45px; object-fit: cover; border-radius: 2px; background: rgba(255,255,255,.12); flex: none; }
+.reads-book img, .reads-book .nocover { width: 30px; height: 45px; object-fit: cover; border-radius: 2px; background: var(--grid); flex: none; }
 .reads-book .t { font-size: 13px; line-height: 1.25; }
-.reads-book .a { font-size: 11px; color: #9db4cc; margin-top: 2px; }
-.reads-last { margin-top: 14px; font-size: 12px; color: #9db4cc; }
-.reads-last b { color: #eee; font-weight: 500; }
+.reads-book .a { font-size: 11px; color: var(--h2); margin-top: 2px; }
+.reads-last { margin-top: 14px; font-size: 12px; color: var(--h2); }
+.reads-last b { color: var(--text); font-weight: 500; }
 .reads-last .stars { color: #ffd166; letter-spacing: 1px; }
 .reads-last .stars .off { opacity: .3; }
 </style>
@@ -2839,7 +2841,7 @@ HTML = """<!DOCTYPE html>
 </div>
 <div class="grid">
   <div class="card">
-    <h2>Cache</h2>
+    <h2>2026 Cache</h2>
     <div id="cacheBars" class="cache-bars"></div>
   </div>
   <a class="card reads-card" id="readsCard" href="/jmreads">
@@ -2848,11 +2850,6 @@ HTML = """<!DOCTYPE html>
     <div class="reads-now" id="readsNow"></div>
     <div class="reads-last" id="readsLast"></div>
   </a>
-  <div class="card">
-    <h2>Project Bocking — Comms Response Time<span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
-    <div class="chart-wrap sm"><canvas id="emailChart"></canvas></div>
-    <div class="summary" id="emailSummary"></div>
-  </div>
   <div class="card">
     <h2><span id="tasksEntriesLabel">Tasks &amp; Entries / Day</span><span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
     <div class="chart-wrap xs"><canvas id="tasksChart"></canvas></div>
@@ -2882,9 +2879,15 @@ HTML = """<!DOCTYPE html>
     <iframe id="sliceFrame" src="/slice?embed=1" title="slice" scrolling="no"
             style="width:100%; height:900px; border:0; display:block; background:transparent;"></iframe>
   </div>
+  <div class="card">
+    <h2>Project Bocking — Comms Response Time<span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
+    <div class="chart-wrap sm"><canvas id="emailChart"></canvas></div>
+    <div class="summary" id="emailSummary"></div>
+  </div>
 </div>
 <script>
 window.addEventListener('message', e => {
+  if (e.data && e.data.sliceReady && typeof postSliceWindow === 'function') postSliceWindow();
   if (e.data && e.data.sliceHeight) {
     document.getElementById('sliceFrame').style.height = e.data.sliceHeight + 'px';
   }
@@ -3065,7 +3068,14 @@ function renderFourCharts(data, granularity) {
 // offset) pair fetches /api/chart-granular, which serves daily too.
 const _granularCache = {};
 let windowOffset = 0;
+let _sliceWin = null;
+function postSliceWindow() {
+  const f = document.getElementById('sliceFrame');
+  if (_sliceWin && f && f.contentWindow) f.contentWindow.postMessage({sliceWindow: _sliceWin}, '*');
+}
+document.getElementById('sliceFrame').addEventListener('load', postSliceWindow);
 function renderWindow(d, g) {
+  if (d.window) { _sliceWin = {granularity: g, start: d.window.start, end: d.window.end}; postSliceWindow(); }
   renderFourCharts(d, g);
   renderEmailChart(d);
   renderNeonEditsChart(d, g);
@@ -3102,7 +3112,7 @@ cachedJSON('/api/data').then(data => {
   dailyPayload = data;
   const labels = data.dates;
 
-  // Cache bars (2026 cumulative + or - 分 by area; each row carries its period)
+  // Cache bars (2026 cumulative + or - 分 by area; the year lives in the card title)
   // Bar width is normalized to ±200; values beyond that pin to full width
   // while the numeric label still shows the true value.
   const cache = data.cache || [];
@@ -3121,7 +3131,7 @@ cachedJSON('/api/data').then(data => {
     const posBar = (v != null && v > 0)
       ? `<div class="cache-bar pos" style="width:${pct}%;background:${c.color}"></div>` : '';
     row.innerHTML = `
-      <div class="cache-label">${c.label}<span class="period">${c.period||''}</span></div>
+      <div class="cache-label">${c.label}</div>
       <div class="cache-track-l">${negBar}</div>
       <div class="cache-track-r">${posBar}</div>
       <div class="cache-value ${cls}">${display}</div>
@@ -3270,7 +3280,7 @@ SLICE_HTML = """<!DOCTYPE html>
   <a class="nav-link" href="/">← DASH</a>
 </div>
 {% else %}
-<style>body { margin: 0; padding: 0; background: transparent; } body > .card { margin: 0; }</style>
+<style>body { margin: 0; padding: 0; background: transparent; } body > .card { margin: 0; } .standalone-only { display: none; }</style>
 <script>
 // Embedded in the main dash: report height so the parent sizes the iframe.
 new ResizeObserver(() => parent.postMessage({sliceHeight: document.documentElement.scrollHeight}, '*'))
@@ -3281,8 +3291,8 @@ new ResizeObserver(() => parent.postMessage({sliceHeight: document.documentEleme
   <div class="controls">
     <span><span class="ctl-label">METRIC</span><span class="seg" data-key="metric"><button data-v="points" class="on">POINTS</button><button data-v="time">TIME</button></span></span>
     <span><span class="ctl-label">GROUP</span><span class="seg" data-key="group_by"><button data-v="project" class="on">PROJECT</button><button data-v="source">SOURCE</button><button data-v="tool">TOOL</button></span></span>
-    <span><span class="ctl-label">GRAIN</span><span class="seg" data-key="grain"><button data-v="block">BLOCK</button><button data-v="day" class="on">DAY</button><button data-v="week">WEEK</button><button data-v="month">MONTH</button></span></span>
-    <span><span class="ctl-label">DAYS</span><span class="seg" data-key="days"><button data-v="7">7</button><button data-v="14" class="on">14</button><button data-v="30">30</button><button data-v="90">90</button></span></span>
+    <span class="standalone-only"><span class="ctl-label">GRAIN</span><span class="seg" data-key="grain"><button data-v="block">BLOCK</button><button data-v="day" class="on">DAY</button><button data-v="week">WEEK</button><button data-v="month">MONTH</button></span></span>
+    <span class="standalone-only"><span class="ctl-label">DAYS</span><span class="seg" data-key="days"><button data-v="7">7</button><button data-v="14" class="on">14</button><button data-v="30">30</button><button data-v="90">90</button></span></span>
   </div>
   <div><span class="ctl-label">PROJECT</span><div class="chips" id="projectChips"></div></div>
   <div><span class="ctl-label">SOURCE</span><div class="chips" id="sourceChips"></div></div>
@@ -3330,8 +3340,24 @@ function chips(el, key, values, colors) {
   });
 }
 
+// Embedded: the main dash posts {sliceWindow: {granularity, start, end}} on
+// every selector/pager change, so this chart shares the other cards' grain
+// and span. Standalone /slice keeps its own GRAIN/DAYS controls.
+const EMBED = window !== window.top;
+const GRAIN_OF = {block: 'block', daily: 'day', weekly: 'week', monthly: 'month'};
+let parentWin = null;
+window.addEventListener('message', e => {
+  const w = e.data && e.data.sliceWindow;
+  if (!w || !GRAIN_OF[w.granularity]) return;
+  parentWin = {grain: GRAIN_OF[w.granularity], start: w.start, end: w.end};
+  load();
+});
+if (EMBED) parent.postMessage({sliceReady: true}, '*');   // ask for the window (load-event race)
 async function load() {
-  const q = new URLSearchParams({metric: state.metric, group_by: state.group_by, grain: state.grain, days: state.days,
+  if (EMBED && !parentWin) return;
+  const span = parentWin ? {grain: parentWin.grain, start: parentWin.start, end: parentWin.end}
+                         : {grain: state.grain, days: state.days};
+  const q = new URLSearchParams({metric: state.metric, group_by: state.group_by, ...span,
     project: [...state.project].join(','), source: [...state.source].join(',')});
   const d = await cachedJSON('/api/slice?' + q);
   chips(document.getElementById('projectChips'), 'project', d.dims.project, d.colors);
@@ -3755,13 +3781,26 @@ def api_slice():
     if metric not in ("points", "time") or grain not in ("day", "week", "month", "block") \
             or group_by not in ("project", "source", "tool"):
         return jsonify({"error": "bad metric, grain, or group_by"}), 400
-    if grain == "block":
-        days = min(days, 7)
+    # start/end (ISO) = the main dash's current window, posted into the
+    # embedded frame so the slice uses the same grain AND span as every other
+    # card (2026-12-06, JM: "they should all be aligned"). Rows still load
+    # trailing-from-today, so `days` reaches back to `start`.
+    end = date.today()
+    try:
+        win_start = date.fromisoformat(request.args["start"])
+        win_end = min(date.fromisoformat(request.args.get("end") or end.isoformat()), end)
+    except (KeyError, ValueError):
+        win_start = win_end = None
+    if win_start and win_start <= win_end:
+        days = max(1, min((end - win_start).days + 1, 400))
+        start, end = end - timedelta(days=days - 1), win_end
+    else:
+        if grain == "block":
+            days = min(days, 7)
+        start = end - timedelta(days=days - 1)
     filters = {k: [v for v in request.args.get(k, "").split(",") if v]
                for k in ("project", "source")}
     rows = _slice_rows(days)
-    end = date.today()
-    start = end - timedelta(days=days - 1)
     out = events.query(rows, metric, start, end, grain, filters, group_by)
     out["count"] = events.query(rows, metric, start, end, grain, filters, group_by,
                                 measure="count")

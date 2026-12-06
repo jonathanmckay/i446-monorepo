@@ -43,14 +43,16 @@ def test_every_page_fetches_through_the_offline_helper(d):
         assert not re.search(r"""fetch\(['"`]/jmreads""", body), f"{name}: bare /jmreads fetch ignores the mount prefix"
 
 
-def test_index_has_the_reads_card_in_hcmc_colour(d):
+def test_index_has_the_reads_card_on_the_standard_background(d):
     with d.app.test_request_context("/"):
         html = d.index()
     assert d.POINTS_COLS[21] == {"label": "媒", "domain": "hcmc", "color": "#0d3b66"}
-    assert ".reads-card { display: block; background: #0d3b66;" in html
+    # Same background as every other card since 2026-12-06 (JM).
+    assert ".reads-card { display: block; color: var(--text);" in html
     assert '<a class="card reads-card" id="readsCard" href="/jmreads">' in html
-    # Sits right after the Cache card, before the comms chart.
-    assert html.index('id="cacheBars"') < html.index('id="readsCard"') < html.index('id="emailChart"')
+    # Right after the 2026 Cache card; Project Bocking sits at the bottom.
+    assert "<h2>2026 Cache</h2>" in html
+    assert html.index('id="cacheBars"') < html.index('id="readsCard"') < html.index('id="sliceFrame"') < html.index('id="emailChart"')
     for el in ("readsChallenge", "readsBarFill", "readsNow", "readsLast", "offlineBadge"):
         assert f'id="{el}"' in html, el
     assert "cachedJSON('/api/reads')" in html
@@ -127,3 +129,12 @@ def test_shim_prefix_and_offline_fallback_under_node(d, tmp_path):
     assert out["http503"] == {"a": 3}                     # non-2xx → stored copy
     assert out["nocopy"] == "rejected: down"              # nothing stored → caller's own catch
     assert out["recover"] == {"stale": 0, "display": "none"}   # back online clears the badge
+
+
+def test_slice_follows_an_explicit_window(d):
+    """The embedded slice takes the main dash's grain + start/end, not its own days."""
+    d._slice_rows = lambda days: []
+    with d.app.test_request_context("/api/slice?grain=week&start=2026-06-14&end=2026-12-06"):
+        out = d.api_slice().get_json()
+    assert out["grain"] == "week"
+    assert out["labels"][0] == "2026-06-14"

@@ -26,6 +26,19 @@ When in doubt, restart — it's cheap.
 
 ## Execution
 
+0. **Tasks first, like `/inkwelltodo`** (2026-12-06, JM). Split the request
+   into one crisp item per change and file each as a Todoist task:
+   project `6Crfmq5Pqm2PFQFc` (i447 tools), label `i447`, `[2]`, duration
+   from `(N)`, JM's exact words in the description. Due today for what this
+   run does; no due date for things JM asks to "add a todo" for (those are
+   filed, not built). Claim the due-today ones so dtd shows them in progress:
+   `did-fast.py --refresh-cache`, then `agent_claims.py claim "<words>"` for
+   the first and `claim --also "<words>"` for the rest. Do the work
+   (dashboard.py is one file: do it yourself or in ONE lane; parallel agents
+   on it clobber each other; research-only items such as audits can go to a
+   background agent). Mark each finished task `agent_claims.py done <id>` and
+   leave it open: JM checks it off in dtd after verifying in the browser.
+
 1. **Make the edit.** Read `dashboard.py` (or whichever file the user named), apply the change with `Edit`. Confirm the diff is what the user asked for before moving on.
 
 2. **Restart the server.** Always via `ssh ix` so the command works whether Claude is running on Ix or Straylight:
@@ -76,7 +89,7 @@ When in doubt, restart — it's cheap.
    fi
    ```
 
-   If `ssh straylight-refit` fails (laptop closed / off-network), surface the error verbatim — don't retry locally on Ix; Chrome isn't there.
+   If `ssh straylight-refit` fails, surface the error verbatim and tell JM to refresh — don't retry locally on Ix; Chrome isn't there. Since 2026-10-28 Straylight blocks inbound ssh, so from Ix this step normally fails.
 
 5. **Verify** (optional but cheap). If the change was a constant the API exposes — e.g. a card color — curl `/api/data` and confirm the new value is present. Useful when the user explicitly wants confirmation.
 
