@@ -11,7 +11,7 @@ final class DtdStore: ObservableObject {
     @Published private(set) var lastError: String? = nil
     @Published private(set) var loadedOnce = false
     @Published private(set) var loading = false
-    @Published private(set) var inFlight: Set<String> = []   // ids with a POST outstanding — no double swipes
+    @Published private(set) var inFlight: Set<String> = [] { didSet { writeGen &+= 1 } }   // ids with a POST outstanding — no double swipes
     @Published private(set) var scrollTick = 0               // bumps whenever the list should jump to the top
     @Published var filter = ""                               // fuzzy filter box text (wave 2 #1)
     @Published private(set) var sort = DtdSort.standard      // ctrl-t view (2026-11-08); resets each launch
@@ -24,6 +24,13 @@ final class DtdStore: ObservableObject {
     @Published private(set) var pending = 0
     private var activeId: String? = nil                      // id of the current top/active row — detects a new claim
     private var loadedAt: Date? = nil
+    /// Shared order (2026-12-05): bumped by every optimistic write (start, done,
+    /// delay, ...). A background poll whose GET went out before a write began
+    /// or ended carries the server's order from before it, so it is dropped
+    /// rather than undoing the optimistic move (rubber-duck: a 15 s tick landing
+    /// between promoteToTop and /api/start's reply put the row back down).
+    private var writeGen = 0
+    private var startsPending = 0
     private var cachedAt: Date? = nil
     private var base: String { InkwellConfig.dtdBase }
     private let toast = Toaster.shared
@@ -155,11 +162,22 @@ final class DtdStore: ObservableObject {
 
     /// Foreground refresh: retry at once if the last load failed or never
     /// happened (app opened on a plane, tailnet came up later — 2026-10-19),
-    /// otherwise only if the list is older than the server's own cache TTL.
+    /// otherwise whenever it is more than a few seconds old: terminal dtd may
+    /// have reordered the list (start, ⌥↓, ctrl-k, a claim) since, and the
+    /// top rows must match (2026-12-05; was 180 s). The GET is served from the
+    /// server's cache, so this is cheap.
     func refreshIfStale() {
         if lastError != nil || !loadedOnce { Task { await load(refresh: false) }; return }
-        guard let at = loadedAt, Date().timeIntervalSince(at) > 180 else { return }
+        guard let at = loadedAt, Date().timeIntervalSince(at) > 5 else { return }
         Task { await load(refresh: false) }
+    }
+
+    /// Background tick while the list is on screen (DtdView, every 15 s), so a
+    /// reorder made in terminal dtd shows here without a pull. Skips while a
+    /// write is outstanding; load(quiet:) drops a reply a write overtook.
+    func poll() async {
+        guard loadedOnce, !loading, inFlight.isEmpty, startsPending == 0, outbox.count == 0 else { return }
+        await load(refresh: false, quiet: true)
     }
 
     /// Replay offline writes (completions, delays, adds) in order. Called on
@@ -185,15 +203,17 @@ final class DtdStore: ObservableObject {
         return true
     }
 
-    func load(refresh: Bool, reveal newId: String? = nil) async {
+    func load(refresh: Bool, reveal newId: String? = nil, quiet: Bool = false) async {
         await flushOutbox()
         loading = true
+        let gen = writeGen
         // Say so at once instead of an empty list for the 45 s the request
         // takes to time out; the request still goes, and a success clears it.
         if Tailnet.missing(for: base) { lastError = Tailnet.message }
         let url = base + "/api/tasks" + (refresh ? "?refresh=1" : "")
         switch await api.get(url) {
         case .ok(let j):
+            if quiet && (gen != writeGen || startsPending > 0) { loading = false; return }
             loadedOnce = true
             lastError = nil
             loadedAt = Date()
@@ -213,7 +233,8 @@ final class DtdStore: ObservableObject {
             noteActive(scrollIfChanged: newId == nil)
             if let newId { reveal(newId) }
         case .error(let m):
-            lastError = Tailnet.missing(for: base) ? Tailnet.message : m
+            // A background poll that misses stays quiet; the list on screen stands.
+            if !quiet { lastError = Tailnet.missing(for: base) ? Tailnet.message : m }
         }
         loading = false
     }
@@ -275,8 +296,11 @@ final class DtdStore: ObservableObject {
         guard !t.isLocal else { toast.show("added offline: start it once it syncs"); return }
         Platform.haptic(.commit)   // medium impact the instant the timer starts
         promoteToTop(t, running: true)
+        startsPending += 1; writeGen &+= 1
         Task {
-            switch await api.post(base + "/api/start", Bodies.start(t)) {
+            let r = await api.post(base + "/api/start", Bodies.start(t))
+            startsPending -= 1; writeGen &+= 1
+            switch r {
             case .ok(let j):
                 let clean = j.string("clean", t.title)
                 let proj = j.string("project")

@@ -19,6 +19,12 @@ sys.path.insert(0, str(HERE.parent / "did"))
 import dtd_started  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _isolated_skips(tmp_path, monkeypatch):
+    """Never read or write the real Syncthing skip folder."""
+    monkeypatch.setattr(dtd_started, "SKIP_DIR", tmp_path / "dtd-skipped")
+
+
 def _row(i, **kw):
     r = {"id": i, "running": False, "agent": False, "groupChild": False}
     r.update(kw)
@@ -139,3 +145,27 @@ def test_same_tier_rows_follow_id_order_like_terminal(tmp_path, monkeypatch):
              "priority": 1, "recurring": True} for i in ("6z", "6b", "6m")]
     dtd.CACHE.write_text(json.dumps({"updated": "t", "1neon": rows, "today": []}))
     assert [r["id"] for r in dtd.build_tasks()] == ["6b", "6m", "6z"]
+
+
+def test_skipped_rows_sink_below_the_rest_like_terminal():
+    """ctrl-k in terminal dtd sends a row to the bottom; the phone must too
+    (2026-12-05: "changing the order in one triggers a change in the other")."""
+    rows = [_row("a", raw="Alpha (5) [5]"), _row("b", raw="Beta (5) [5]"), _row("c", raw="Gamma [2]")]
+    out = dtd.cli_tiers(rows, {}, set(), set(), skipped={"alpha"})
+    assert _ids(out) == ["b", "c", "a"]
+
+
+def test_started_or_claimed_beats_skipped():
+    rows = [_row("a", raw="Alpha"), _row("b", raw="Beta"), _row("c", raw="Gamma")]
+    out = dtd.cli_tiers(rows, {"a": 1}, {"b"}, set(), skipped={"alpha", "beta", "gamma"})
+    assert _ids(out) == ["a", "b", "c"]
+
+
+def test_skip_shared_across_hosts(monkeypatch):
+    monkeypatch.setenv("DTD_HOSTSLUG", "straylight")
+    dtd_started.record_skip("  Pay   Rent ")
+    monkeypatch.setenv("DTD_HOSTSLUG", "ix-local")
+    dtd_started.record_skip("call bank")
+    today = dtd_started.date.today().isoformat()
+    assert dtd_started.skipped(today) == {"pay rent", "call bank"}
+    assert dtd_started.skipped("2000-01-01") == set()

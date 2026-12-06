@@ -2122,6 +2122,13 @@ try:
     with open(skipped_file) as f:
         skipped = [l.strip().lower() for l in f if l.strip()]
 except: skipped = []
+# Every host's ctrl-k skips (tools/did/dtd_started.py SKIP_DIR, 2026-12-05),
+# so a skip on another dtd moves the row here as it does on the phone.
+try:
+    _sys_k = __import__('sys')
+    _sys_k.path.insert(0, __import__('os').path.expanduser('~/i446-monorepo/tools/did'))
+    skipped = list(set(skipped) | __import__('dtd_started').skipped(today))
+except Exception: pass
 
 # Load running timer hint written by dtd's Enter/ctrl-s start path.
 # 3rd field (id) is preferred when present: two tasks can share the same
@@ -3049,6 +3056,25 @@ try:
             _so = _os.path.join(_os.environ.get('XDG_STATE_HOME') or _os.path.expanduser('~/.local/state'), 'jm', 'dtd-order.json')
             open(_so + '.tmp', 'w').write(json.dumps({'ts': time.time(), 'dtd_id': _sid, 'ids': _order}))
             _os.replace(_so + '.tmp', _so)
+            # Cross-host copy (2026-12-05, shared order with the phone): the top
+            # 20 ids to ~/vault/z_ibx/dtd-order-<host>.json (Syncthing, gitignored)
+            # so tools/dtd/order_parity.py on Ix can hold the phone list against
+            # this one. Default view, unscoped only: ctrl-t views and a domain
+            # scope are this pane's lens, not the shared order. Written on change,
+            # else every 10 min as a heartbeat (a stale file = no dtd open).
+            if not view and not domain_filter:
+                try:
+                    _hs = _dc.host_slug()
+                except Exception:
+                    _hs = __import__('socket').gethostname().split('.')[0].lower()
+                _xp = _os.path.expanduser('~/vault/z_ibx/dtd-order-' + _hs + '.json')
+                try:
+                    _xo = json.load(open(_xp))
+                except Exception:
+                    _xo = {}
+                if _xo.get('ids') != _order[:20] or time.time() - float(_xo.get('ts', 0)) > 600:
+                    open(_xp + '.tmp', 'w').write(json.dumps({'ts': time.time(), 'host': _hs, 'ids': _order[:20]}))
+                    _os.replace(_xp + '.tmp', _xp)
         _top = ','.join(_order[:15])
         _lr = '/tmp/dtd-' + _sid + '.lastrender'
         try:
@@ -3372,6 +3398,8 @@ task="\$1"
 task=\$(python3 "$DTD_RESOLVE" "$DTD_CACHE_FILE" "\$1")  # id (field 2) -> canonical content
 clean=\$(echo "\$task" | sed -E 's/ *\\([0-9]*\\)//g; s/ *\\[[0-9]*\\]//g; s/ *\\[[0-9.+]*\\/m\\]//g; s/ *\\{[0-9]*\\}//g; s/ *@[^ ]+//g; s/  +/ /g; s/ *\$//')
 echo "\$clean" | tr '[:upper:]' '[:lower:]' >> "\$SKIPPED"
+# ...and to the shared skip list the phone's order reads (dtd_started.py SKIP_DIR, 2026-12-05).
+( python3 "\$HOME/i446-monorepo/tools/did/dtd_started.py" skip "\$clean" >/dev/null 2>&1 & )
 echo "⏭ \$clean" > "\$HDR"
 SKIPEOF
 chmod +x "$DTD_SKIP"
@@ -4428,6 +4456,15 @@ TALLY_PID=$!
       [[ -n "${last_cx:-}" ]] && ac_reload=1
       last_cx="$cur_cx"
       cx_until=$(grep -o '"until": *[0-9]*' "$_cxf" 2>/dev/null | grep -o '[0-9]*$')
+    fi
+    # Shared order state (2026-12-05, "changing the order in one triggers a
+    # change in the other"): a start, ⌥↓ or ctrl-k on the phone or another
+    # dtd lands in ~/files/i447/dtd-{started,skipped}/<host>.tsv via Syncthing.
+    # Re-render on any change so the top rows follow. Not `touch $CACHE`.
+    cur_so=$(stat -f '%N %Fm' "$HOME"/files/i447/dtd-{started,skipped}/*.tsv(N) 2>/dev/null)
+    if [[ "$cur_so" != "${last_so-unset}" ]]; then
+      [[ "${last_so-unset}" != unset ]] && ac_reload=1
+      last_so="$cur_so"
     fi
     cur_ac=$(stat -f %Fm "$HOME"/vault/z_ibx/agent-claims{,/remote/*(N/)} 2>/dev/null)
     if [[ -n "$cur_ac" && "$cur_ac" != "${last_ac:-}" ]]; then

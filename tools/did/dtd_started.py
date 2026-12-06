@@ -16,6 +16,7 @@ write the same file), and every reader folds all of them in, ordered by epoch.
 CLI:
     dtd_started.py record <id> [x]   append a start (or a tombstone) here
     dtd_started.py live              ids with a live start today, one per line
+    dtd_started.py skip <name>       share a ctrl-k skip (see SKIP_DIR)
 """
 from __future__ import annotations
 
@@ -116,7 +117,53 @@ def record(task_id: str, tombstone: bool = False, now: int | None = None,
             pass
 
 
+# Skipped tier (ctrl-k, 2026-12-05): terminal dtd sends a skipped task to the
+# bottom for the rest of the day. That list lived only in the host's
+# dtd-skipped-today.txt, so the phone kept a task on top the terminal had
+# skipped. Same shape as the starts: one Syncthing file per host,
+# <date>\t<lowercased clean name>, folded together by every reader.
+SKIP_DIR = Path(os.environ.get("DTD_SKIPPED_SHARED") or SHARED_DIR.parent / "dtd-skipped")
+
+
+def record_skip(name: str) -> None:
+    name = " ".join((name or "").split()).lower()
+    if not name:
+        return
+    day = date.today().isoformat()
+    p = SKIP_DIR / f"{host_slug()}.tsv"
+    _prune(p, day)
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "a") as fh:
+            fh.write(f"{day}\t{name}\n")
+    except OSError:
+        pass
+
+
+def skipped(today: str | None = None) -> set[str]:
+    """Lowercased clean names skipped today on any host."""
+    today = today or date.today().isoformat()
+    out: set[str] = set()
+    try:
+        files = sorted(SKIP_DIR.glob("*.tsv"))
+    except OSError:
+        files = []
+    for p in files:
+        try:
+            lines = p.read_text().splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            f = line.split("\t", 1)
+            if len(f) == 2 and f[0] == today and f[1].strip():
+                out.add(f[1].strip())
+    return out
+
+
 def main(argv: list[str]) -> int:
+    if argv[:1] == ["skip"] and len(argv) >= 2:
+        record_skip(" ".join(argv[1:]))
+        return 0
     if argv[:1] == ["record"] and len(argv) >= 2:
         # dtd.sh already appended to the local file; mirror only.
         record(argv[1], tombstone=argv[2:3] == ["x"], local=False)

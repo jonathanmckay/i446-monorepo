@@ -30,7 +30,17 @@ struct DtdView: View {
             EntryBar(placeholder: "task (N) [pts] @code", text: $addText, focus: $addFocused,
                      onSubmit: { store.add($0) }, onPlus: { addFocused = true })
         }
-        .task { if !store.loadedOnce { await store.load(refresh: false) } }
+        .task {
+            if !store.loadedOnce { await store.load(refresh: false) }
+            // Follow terminal dtd's order while on screen (2026-12-05: "changing
+            // the order in one triggers a change in the other"). .task cancels
+            // this when the view goes away; iOS suspends it in the background.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                if Task.isCancelled { break }
+                await store.poll()
+            }
+        }
         .modifier(ValuePrompt(task: $valuePrompt, text: $valueText, store: store))
         .modifier(DelayDialog(task: $delayTarget, options: delayOptions, store: store))
         .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {

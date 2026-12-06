@@ -203,16 +203,20 @@ struct CaptureSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var uploading = false
-    @FocusState private var focused: Bool
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 8) {
-                TextEditor(text: $text)
-                    .font(Theme.mono)
-                    .scrollContentBackground(.hidden)
+                // UITextView, not TextEditor (2026-12-05): long-press → Paste
+                // takes a screenshot. An empty capture gets a "photo" title.
+                RefreshableTextEditor(text: $text, onPasteImage: { d in
+                    uploading = true
+                    defer { uploading = false }
+                    guard let e = await store.attachImage(d) else { return nil }
+                    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    return t.isEmpty ? "photo\n" + e + "\n" : e + "\n"
+                }, autofocus: true)
                     .background(Theme.bg)
-                    .focused($focused)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 HStack {
                     Text("first line = title · `Name d359`, `… d358`, `o314` route it (see /notes)")
@@ -239,7 +243,6 @@ struct CaptureSheet: View {
                     .disabled(uploading || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .onAppear { focused = true }
         }
         .interactiveDismissDisabled(uploading)
         .preferredColorScheme(.dark)
@@ -283,7 +286,11 @@ struct NoteEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            RefreshableTextEditor(text: $text, onRefresh: { await refresh() })
+            RefreshableTextEditor(text: $text, onRefresh: { await refresh() }, onPasteImage: { d in
+                uploading = true
+                defer { uploading = false }
+                return await store.attachImage(d).map { $0 + "\n" }
+            })
                 .padding(.horizontal, 8)
                 .onChange(of: text) { _, new in
                     guard loaded, new != saved else { return }
@@ -413,6 +420,11 @@ struct PhotoAttach: View {
 struct PickedImage: Transferable {
     let data: Data
     static var transferRepresentation: some TransferRepresentation {
+        // Concrete types first (2026-12-05): a screenshot's clipboard item
+        // is public.png; .image alone did not light the button up.
+        DataRepresentation(importedContentType: .png) { PickedImage(data: $0) }
+        DataRepresentation(importedContentType: .jpeg) { PickedImage(data: $0) }
+        DataRepresentation(importedContentType: .heic) { PickedImage(data: $0) }
         DataRepresentation(importedContentType: .image) { PickedImage(data: $0) }
     }
 }

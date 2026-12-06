@@ -10,9 +10,14 @@ import InkwellCore
 
 struct RefreshableTextEditor: UIViewRepresentable {
     @Binding var text: String
-    var onRefresh: () async -> Void
+    /// nil = no pull-to-refresh (the capture sheet).
+    var onRefresh: (() async -> Void)? = nil
+    /// Image on the clipboard -> upload, return the text to insert at the
+    /// caret (`![[…]]`), nil after a toast. nil = images can't be pasted.
+    var onPasteImage: ((Data) async -> String?)? = nil
+    var autofocus = false
 
-    func makeUIView(context: Context) -> UITextView {
+    func makeUIView(context: Context) -> ImagePasteTextView {
         // TextKit 1 with contiguous layout (2026-11-07). The default TextKit 2
         // view lays out only the viewport and ESTIMATES the rest, badly with
         // the 1.18-1.65x heading fonts below: contentSize came up short, so a
@@ -21,8 +26,19 @@ struct RefreshableTextEditor: UIViewRepresentable {
         // offset landed on another line ("can't scroll all the way to the
         // bottom", "the window refocuses to a different line"). Contiguous
         // layout keeps contentSize exact; notes are small enough to afford it.
-        let tv = UITextView(usingTextLayoutManager: false)
-        tv.layoutManager.allowsNonContiguousLayout = false
+        // Built by hand (2026-12-05) so the view can be the paste-aware
+        // subclass: the usingTextLayoutManager factory isn't guaranteed to
+        // return a subclass instance. Same TextKit 1 stack it would build.
+        let storage = NSTextStorage()
+        let lm = NSLayoutManager()
+        lm.allowsNonContiguousLayout = false
+        storage.addLayoutManager(lm)
+        let tc = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        tc.widthTracksTextView = true
+        lm.addTextContainer(tc)
+        let tv = ImagePasteTextView(frame: .zero, textContainer: tc)
+        tv.storage = storage   // nothing else holds the storage strongly
+        tv.onPasteImage = onPasteImage
         tv.delegate = context.coordinator
         tv.backgroundColor = .clear
         tv.font = Self.mono()
@@ -33,12 +49,14 @@ struct RefreshableTextEditor: UIViewRepresentable {
         tv.contentInsetAdjustmentBehavior = .never
         tv.keyboardDismissMode = .interactive
         tv.textContainerInset = UIEdgeInsets(top: 8, left: 4, bottom: 8, right: 4)
+        if onRefresh != nil {
         let rc = UIRefreshControl()
         rc.tintColor = UIColor(Theme.accent)
         rc.attributedTitle = NSAttributedString(string: "refreshing new-notes",
             attributes: [.foregroundColor: UIColor(Theme.accent), .font: UIFont.monospacedSystemFont(ofSize: 11, weight: .regular)])
         rc.addTarget(context.coordinator, action: #selector(Coordinator.pulled(_:)), for: .valueChanged)
         tv.refreshControl = rc
+        }
         // Coding keys = the shared KeyRow (2026-10-25: "janus and inkwell
         // extra keys should be the same, i like janus format better"), hosted
         // as the accessory so it rides the keyboard and interactive dismiss.
@@ -47,6 +65,7 @@ struct RefreshableTextEditor: UIViewRepresentable {
         tv.inputAccessoryView = KeyRowAccessory(markdown: true)
         tv.text = text
         Self.restyle(tv)
+        if autofocus { DispatchQueue.main.async { tv.becomeFirstResponder() } }
         return tv
     }
 
@@ -134,8 +153,9 @@ struct RefreshableTextEditor: UIViewRepresentable {
         tv.typingAttributes = attrs
     }
 
-    func updateUIView(_ tv: UITextView, context: Context) {
+    func updateUIView(_ tv: ImagePasteTextView, context: Context) {
         context.coordinator.parent = self
+        tv.onPasteImage = onPasteImage
         if tv.text != text { Self.replace(tv, with: text) }
     }
 
@@ -206,7 +226,7 @@ struct RefreshableTextEditor: UIViewRepresentable {
         @objc func pulled(_ rc: UIRefreshControl) {
             Task { @MainActor in
                 let started = Date()
-                await parent.onRefresh()
+                await parent.onRefresh?()
                 let remaining = 0.7 - Date().timeIntervalSince(started)
                 if remaining > 0 { try? await Task.sleep(for: .seconds(remaining)) }
                 rc.endRefreshing()
@@ -214,13 +234,52 @@ struct RefreshableTextEditor: UIViewRepresentable {
         }
     }
 }
+/// Long-press → Paste a screenshot (2026-12-05: "I want to be able to paste a
+/// picture from screenshot, that will be my primary use case"). A plain-text
+/// UITextView hides Paste when the clipboard holds only an image; this one
+/// offers it, hands the bytes to `onPasteImage` (upload to z_asts/) and
+/// inserts the returned embed at the caret as it stands when the upload
+/// lands. Image + text on the clipboard (e.g. an image copied from Safari,
+/// which carries its URL) pastes as text. No paste prompt: hasImages only
+/// detects, and the read happens inside a user-initiated paste.
+final class ImagePasteTextView: UITextView {
+    var onPasteImage: ((Data) async -> String?)? = nil
+    var storage: NSTextStorage? = nil
+
+    private var pastesImage: Bool {
+        let pb = UIPasteboard.general
+        return onPasteImage != nil && pb.hasImages && !pb.hasStrings
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)) && pastesImage { return isEditable }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    override func paste(_ sender: Any?) {
+        guard pastesImage, let handler = onPasteImage else { return super.paste(sender) }
+        let pb = UIPasteboard.general
+        // Original bytes when the clipboard has them (no main-thread PNG
+        // re-encode); VaultTabStore.jpeg downsizes either way.
+        let raw = ["public.png", "public.jpeg", "public.heic"].lazy.compactMap { pb.data(forPasteboardType: $0) }.first
+            ?? pb.image?.pngData()
+        guard let raw else { return super.paste(sender) }
+        Task { @MainActor in
+            guard let s = await handler(raw) else { return }
+            insertText(s)   // shouldChangeTextIn + textViewDidChange + undo
+        }
+    }
+}
+
 private extension Array {
     subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 #else
 struct RefreshableTextEditor: View {
     @Binding var text: String
-    var onRefresh: () async -> Void
+    var onRefresh: (() async -> Void)? = nil
+    var onPasteImage: ((Data) async -> String?)? = nil
+    var autofocus = false
     var body: some View { TextEditor(text: $text) }
 }
 #endif

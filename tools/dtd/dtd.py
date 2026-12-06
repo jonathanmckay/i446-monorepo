@@ -750,7 +750,7 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
             **value_prefill(raw, is_running, running_since, today_iso),
         })
     heads = {str(t.get("id")) for t in survivors if t.get("group_head")}
-    return cli_tiers(out, _started_at(), claim_ids, heads)
+    return cli_tiers(out, _started_at(), claim_ids, heads, _skipped_names())
 
 
 # Shared list order (JM 2026-12-05: "lets keep order state between cli and
@@ -769,6 +769,16 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
 ORDER_SURFACE = "tui"
 
 
+def _skipped_names() -> set:
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "did"))
+        import dtd_started
+        return dtd_started.skipped(_today().isoformat())
+    except Exception as e:  # noqa: BLE001 — never lose the list over a tier
+        print("WARN skipped tier:", e, file=sys.stderr)
+        return set()
+
+
 def _started_at() -> dict:
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "did"))
@@ -779,10 +789,13 @@ def _started_at() -> dict:
         return {}
 
 
-def cli_tiers(rows: list, started: dict, claim_ids: set, heads: set) -> list:
+def cli_tiers(rows: list, started: dict, claim_ids: set, heads: set,
+              skipped: set | None = None) -> list:
     """Terminal dtd's tiers over build_tasks' rows (tools/did/dtd.sh, the
-    running_lines / started_lines / working_lines / claimed_lines split)."""
-    running, started_rows, working, claimed, normal = [], [], [], [], []
+    running_lines / started_lines / working_lines / claimed_lines split, then
+    skipped_lines last: ctrl-k's names from every host, 2026-12-05)."""
+    skipped = skipped or set()
+    running, started_rows, working, claimed, normal, skipped_rows = [], [], [], [], [], []
     follow: dict = {}
     cur = None
     for r in rows:
@@ -799,6 +812,8 @@ def cli_tiers(rows: list, started: dict, claim_ids: set, heads: set) -> list:
             working.append(r)
         elif is_claim:
             claimed.append(r)
+        elif skipped and strip_ann(r.get("raw") or "").lower() in skipped:
+            skipped_rows.append(r)
         elif cur and r.get("groupChild"):
             follow.setdefault(cur, []).append(r)
         else:
@@ -809,7 +824,7 @@ def cli_tiers(rows: list, started: dict, claim_ids: set, heads: set) -> list:
             cur = None
     started_rows.sort(key=lambda r: -started[str(r.get("id"))])
     out = []
-    for r in running + started_rows + working + claimed + normal:
+    for r in running + started_rows + working + claimed + normal + skipped_rows:
         out.append(r)
         out.extend(follow.get(str(r.get("id")), []))
     return out
