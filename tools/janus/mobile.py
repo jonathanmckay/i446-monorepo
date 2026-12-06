@@ -1722,7 +1722,7 @@ def habit_tags(tags: list[str]) -> list[str]:
         return []
 
 
-def _run_did_fast(text: str, flags: tuple[str, ...] = ()) -> dict:
+def _run_did_fast(text: str, flags: tuple[str, ...] = (), task: str | None = None) -> dict:
     """Shell did-fast.py and parse its JSON-in-stdout result. Shared by
     log_entry, convert_event (past-event branch) and done_current — all
     three just build a different did-fast command string. `flags` go before
@@ -1731,7 +1731,7 @@ def _run_did_fast(text: str, flags: tuple[str, ...] = ()) -> dict:
     "credits" (2026-10-26) is where the 分 went, for the phone's toast."""
     try:
         proc = subprocess.run(["/usr/bin/python3", str(DID_FAST), *flags, text],
-                              capture_output=True, text=True, env=janus_done.did_env(),
+                              capture_output=True, text=True, env=janus_done.did_env(task),
                               timeout=janus_done.DID_TIMEOUT_SECS)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "did-fast timeout"}
@@ -1888,7 +1888,7 @@ def log_entry(entry_id: str, desc: str, minutes: int, project: str,
     if rate_answer:
         flags += ("--rate",)  # a rate-priced total is still per-minute: split-eligible
     flags += ("--no-credit",)  # this row is the task's entry: no credit to leave open
-    r = _run_did_fast(text, flags)
+    r = _run_did_fast(text, flags, task=janus_done.task_for_entries([entry_id]))
     if r["ok"]:
         note = f"{desc} {pts if pts is not None else minutes} → {r['step']}"
         if r["tag_steps"]:
@@ -2088,7 +2088,7 @@ def done_current(entry_id: str, desc: str, project: str, points: str | None = No
         if project:
             text += f" @{project}"
         text += _tag_tokens(e_tags)
-        r = _run_did_fast(text, flags)
+        r = _run_did_fast(text, flags, task=janus_done.task_for_entries([entry_id]))
         if r["ok"]:
             note = f"{desc} done {start:%H%M}-{now:%H%M} → {r['step']}"
             _ledger_add(_dt.datetime.now(_tz()).date(), entry_id, note)
@@ -2136,7 +2136,8 @@ def adjust_points(entry_id: str, desc: str, project: str, answer: str,
         if delta == 0:
             return {"ok": True, "unchanged": True, "points": new}
         cmd = janus_done.adjust_cmd(desc, project, delta, start, end, past_day=day is not None)
-        r = _run_did_fast(cmd, ("--past-ok",) if day is not None else ())
+        r = _run_did_fast(cmd, ("--past-ok",) if day is not None else (),
+                          task=janus_done.task_for_entries([entry_id]))
         if r["ok"]:
             _logged_points_add(today, entry_id, new, r.get("credits") or [])
             entry_points.record(      # `new` is the shown total: parts stay parts

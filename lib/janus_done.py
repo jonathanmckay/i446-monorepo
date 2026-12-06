@@ -132,9 +132,30 @@ DID_WATCHDOG_SECS = 300
 DID_TIMEOUT_SECS = DID_WATCHDOG_SECS + 10
 
 
-def did_env() -> dict:
-    """Environment for a did-fast run from a janus client."""
-    return {**os.environ, "DIDFAST_WATCHDOG_SECS": str(DID_WATCHDOG_SECS)}
+def did_env(task: str | None = None) -> dict:
+    """Environment for a did-fast run from a janus client. `task`: the Todoist
+    task the run is for (a row's linked task), journaled on its Neon writes
+    via $JMSOURCE_TASK (lib/jmsource.write_context, 2026-12-06). None drops
+    any inherited one: a row with no link must not take another's task."""
+    env = {**os.environ, "DIDFAST_WATCHDOG_SECS": str(DID_WATCHDOG_SECS)}
+    env.pop("JMSOURCE_TASK", None)
+    if task:
+        env["JMSOURCE_TASK"] = str(task)
+    return env
+
+
+def task_for_entries(entry_ids) -> str | None:
+    """The task a row's Toggl entries were started for (lib/task_entries),
+    newest link of the first linked id. Never raises."""
+    try:
+        import task_entries
+        for i in entry_ids or []:
+            t = task_entries.task_for(i)
+            if t:
+                return t
+    except Exception:  # noqa: BLE001 -- a tag, never a failure
+        pass
+    return None
 
 
 def refusal(did_fast_output: dict | None) -> str | None:

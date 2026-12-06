@@ -1,6 +1,6 @@
 ---
 name: "2s"
-description: "Monthly strategic review (the 5^2 s card): /1s at month scale over JM's month, the 4 Sun-Sat weeks of a 4-4-5 label-month (5 in months 3/6/9/12), weighted toward delegation and scaling. Scores the month's goals, rolls up the weekly 1s reviews, ranks causes in 分, classifies recurring work as own / agent / person / system / stop, writes g245/reviews/YYYY-MM-2s.md, then pastes the month's Neon sums into the 计分卡 scorecard. Usage: /2s [M | YYYY-MM] | /2s paste [month] [--dry-run]"
+description: "Monthly strategic review (the 5^2 s card): /1s at month scale over JM's month, the 4 Sun-Sat weeks of a 4-4-5 label-month (5 in months 3/6/9/12), weighted toward delegation and scaling. Opens the monthly qual survey (tools/2s/2s-qual.py, answers journal, shown at ix:5558/2s), scores the month's goals, rolls up the weekly 1s reviews, ranks causes in 分, classifies recurring work as own / agent / person / system / stop, writes g245/reviews/YYYY-MM-2s.md, then pastes the month's Neon sums into the 计分卡 scorecard. Usage: /2s [M | YYYY-MM] | /2s paste [month] [--dry-run]"
 user-invocable: true
 ---
 
@@ -40,6 +40,31 @@ corrections; 分/hr by domain and activity; zero-point time; ritual overhead;
 and **recurring work**, the same named work in 3+ of the month's weeks with
 its minutes per week now and before. Pass its stderr notes on (unsettled
 Toggl store, partial month).
+
+### 1b. Survey (the qual, off Excel since 2026-12-06)
+
+Open the month's survey for JM, then carry on with Step 2 while he fills it:
+
+```bash
+~/i446-monorepo/scripts/open-tui.sh 2s "python3 ~/i446-monorepo/tools/2s/2s-qual.py YYYY-MM"
+```
+
+A full-screen form, prefilled with whatever is already saved (the Excel
+import, or an earlier pass), so it doubles as the editor. ^S saves only the
+fields that changed. Before Step 7, read the answers back with
+`2s-qual.py --show YYYY-MM` and quote his title, highlight, lowlight and one
+thing to change at the top of the review; if they are still blank, say so and
+write the review without them.
+
+Where it lives: answers are journal lines in `~/vault/g245/answers/<host>-<YYYY>.jsonl`
+(`lib/answers.py`: one file per writing host, newest answer per question
+wins, history kept), indexed into `~/.local/share/neon/answers.db` on Ix
+by the dashboard, and rendered at **http://ix:5558/2s** (every month, every
+question, 分/d per label-month, a filter box). The `18-24 2s qual` sheet in
+计分卡 was imported once (2018-01 → 2026-12, 1,087 answers, parity checked
+cell for cell) and is retired: never write it again. Its Pic column (in-cell
+images) did not migrate. Retired questions stay in `answers.QUESTIONS` with
+`active=False`, so old answers keep a label.
 
 ### 2. Goals
 
@@ -216,8 +241,8 @@ values without writing.
   year). A bare month that hasn't started yet means last year's (so `12` in
   January is last December, 2026-12-06); still confirm the source row is
   really that month on a January run.
-- **Scope.** Quantitative row only. The qualitative sheet (`18-24 2s qual`)
-  stays manual, as does the 2s Meta reflection in
+- **Scope.** Quantitative row only. The qualitative half moved off Excel
+  (Step 1b); the 2s Meta reflection stays manual in
   `≥1 ₦ Neon 长期霓虹系统 (Rituals).md`. The quarterly tab (`16-26 3s` in
   `scorecard.xlsx`) is filled by `/3s`.
 - **Predecessor retired.** `copy2s.py` (2026-07-03, formerly in this folder)

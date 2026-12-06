@@ -1177,7 +1177,7 @@ def test_every_did_fast_run_lifts_the_watchdog():
     """did-fast's 60s watchdog would end the run whatever the timeout says."""
     src = (Path(__file__).parent / "mobile.py").read_text()
     runs = [ln for ln in src.splitlines() if "str(DID_FAST)" in ln and "subprocess.run" in ln]
-    assert runs and src.count("env=janus_done.did_env()") == len(runs)
+    assert runs and src.count("env=janus_done.did_env(") == len(runs)
 
 
 def test_log_entry_claims_a_task_closed_before_the_entry(jm, tmp_path, monkeypatch):

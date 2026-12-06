@@ -6332,7 +6332,7 @@ def dtd_task_for_desc(desc: str) -> dict | None:
         return None
 
 
-def mark_dtd_started(desc: str) -> None:
+def mark_dtd_started(desc: str) -> str | None:
     """A timer just started on `desc`. When it names a dtd task, tell dtd it is
     running (the shared hint) AND log it as started today, so the card leads
     with the spinner now and keeps its top slot once the timer moves on (bug 2026-10-19:
@@ -6343,9 +6343,10 @@ def mark_dtd_started(desc: str) -> None:
     task = dtd_task_for_desc(desc)
     if not task:
         clear_dtd_running_hint()
-        return
+        return None
     write_dtd_running_hint(task)
     record_dtd_started(str(task.get("id", "")))
+    return str(task.get("id") or "") or None   # -> the task id, for the timer link
 
 
 def record_dtd_started(task_id: str) -> None:
@@ -6947,10 +6948,10 @@ def _is_loggable_on_past_day(part: str) -> bool:
     return bool(_habit_tags([name]))
 
 
-def run_did_fast(text: str, flags: tuple[str, ...] | None = None) -> str:
+def run_did_fast(text: str, flags: tuple[str, ...] | None = None, task: str | None = None) -> str:
     global _LAST_AGENT_NEEDED
     _LAST_AGENT_NEEDED = []
-    return run_did_fast_data(text, flags)[0]
+    return run_did_fast_data(text, flags, task)[0]
 
 
 # ── Intent alerts (2026-12-02) ──────────────────────────────────────────────
@@ -6997,7 +6998,8 @@ def _file_intent_alert(typed: str, agent_needed: list) -> int:
     return n
 
 
-def run_did_fast_data(text: str, flags: tuple[str, ...] | None = None) -> tuple[str, dict | None]:
+def run_did_fast_data(text: str, flags: tuple[str, ...] | None = None,
+                      task: str | None = None) -> tuple[str, dict | None]:
     """run_did_fast's summary line plus did-fast's parsed JSON (None when it
     printed none), for callers that record per-entry points."""
     """Like run_tg_fast, but for did-fast.py — used to convert an ALREADY-
@@ -7012,7 +7014,7 @@ def run_did_fast_data(text: str, flags: tuple[str, ...] | None = None) -> tuple[
         flags = _did_flags()
     try:
         proc = subprocess.run(
-            _did_argv(text, flags), env=janus_done.did_env(),
+            _did_argv(text, flags), env=janus_done.did_env(task),  # task: the row's linked task
             capture_output=True, text=True, timeout=janus_done.DID_TIMEOUT_SECS,
             stdin=subprocess.DEVNULL,
         )
@@ -8020,7 +8022,9 @@ def _on_enter(event):
                     flash(f"$ did {done_cmd}  (points)")
                     event.app.invalidate()
                     t0 = time.monotonic()
-                    res = await asyncio.to_thread(run_did_fast, done_cmd)
+                    _tid = janus_done.task_for_entries(ids)  # Neon writes name the row's task
+                    res = await asyncio.to_thread(run_did_fast, done_cmd,
+                                                  **({"task": _tid} if _tid else {}))
                     JE.emit("outcome", "done", ids, f"{time.monotonic() - t0:.1f}s {done_cmd} -> {res}")
                     flash(res, 8.0)
                 if shown is not None:
@@ -8346,7 +8350,11 @@ def _on_enter(event):
             if desc:
                 # dtd: spinner + 🧮 on this card now, the old card loses its 🧮
                 # (clears the old hint when the name matches no dtd task).
-                mark_dtd_started(desc)
+                tid = mark_dtd_started(desc)
+                if tid and re.fullmatch(r"[A-Za-z0-9]{10,}", tid):
+                    # The timer is FOR that card: tg-fast --task links the
+                    # entry (agent_claims.link_timer -> task-entries, 2026-12-06).
+                    resolved_pairs[-1] = (f"{last_cmd} --task {tid}", last_did)
                 _optimistic_start(desc, raw=bare)
         event.app.invalidate()
     event.app.create_background_task(_guarded(event.app, _run_and_refresh(), quiet=False))
@@ -8603,7 +8611,8 @@ def _run_row_did(app, cmd: str, key: str, flags: tuple[str, ...] | None = None,
     async def _run_did_and_refresh():
         flash(f"$ did {cmd}")
         app.invalidate()
-        res, data = await asyncio.to_thread(run_did_fast_data, cmd, flags)
+        res, data = await asyncio.to_thread(run_did_fast_data, cmd, flags,
+                                            janus_done.task_for_entries(entry_ids))
         if _did_may_have_credited(res, data):
             _mark_cmd_done_today(key)
         # No local 分 record when a sheet write failed: did-fast itself skips
