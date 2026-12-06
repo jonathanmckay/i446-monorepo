@@ -1737,7 +1737,7 @@ if [[ -s "$DTD_SUBPARENT" ]]; then
   fi
   print -r -- "\$_sp[1]"\$'\n'"\$EPOCHSECONDS"\$'\n'"\$_sp[3]" > "$DTD_SUBPARENT"
   echo "＋ subtask of \$_sp[3]: \$2" > "$DTD_HDR"
-  ( _out=\$(python3 "$DTD_TODO" --parent "\$_sp[1]" "\$2" 2>&1) && echo "\$_out · ⌥N mode: type the next, empty Enter ends" > "$DTD_HDR" || echo "✗ subtask failed: \${_out:-?}" > "$DTD_HDR" ) </dev/null >/dev/null 2>&1 &!
+  ( _out=\$(python3 "$DTD_TODO" --parent "\$_sp[1]" "\$2" 2>&1) && echo "\$_out · subtask mode: type the next, empty Enter ends" > "$DTD_HDR" || echo "✗ subtask failed: \${_out:-?}" > "$DTD_HDR" ) </dev/null >/dev/null 2>&1 &!
   exit 0
 fi
 # Pick record (2026-10-17): action, row id, the query it was found under,
@@ -1864,7 +1864,11 @@ exit 0
 BACKEOF
 chmod +x "$DTD_BACK"
 
-# --- ⌥N: arm subtask mode on the highlighted row (2026-12-06) ---
+# --- ctrl-n (also alt-n): arm subtask mode on the highlighted row (2026-12-06) ---
+# ctrl-n is the one that works on the Mac: ⌥N there is a dead key (types "˜"
+# into the query, JM 2026-12-06: "just see a weird character"), so alt-n only
+# reaches fzf from terminals that send Option as Meta. ctrl-n's fzf default
+# (down) is redundant with ↓.
 # JM: "a hotkey that allows me to create a new subtask in dtd: I hit the
 # hotkey then use the textbox to fill the task name". Writes the parent to
 # $DTD_SUBPARENT (id, armed-at, short name), freezes the list (disable-search)
@@ -1876,7 +1880,7 @@ cat > "$DTD_SUBARM" << SUBARMEOF
 zmodload zsh/datetime 2>/dev/null
 id="\$1"
 if [[ -z "\$id" || "\$id" == BLOCK:* ]]; then
-  echo "⌥N: highlight a task first" > "$DTD_HDR"
+  echo "ctrl-n: highlight a task first" > "$DTD_HDR"
   print -rn -- "transform-header(\$DTD_HDRGEN)"
   exit 0
 fi
@@ -4211,7 +4215,7 @@ fzf --id-nth=2 --filter=x </dev/null >/dev/null 2>&1; (( $? == 2 )) && DTD_FZF_I
 # bindings (which run in fzf's child shell) can read it. With --header-first the
 # header renders BELOW the prompt (Claude-style status line): the live match
 # count ($FZF_MATCH_COUNT), any worker status ($DTD_HDR), and these keys.
-export DTD_KEYS="enter: start (0l 1s xk887 -1g 0g 1hcme 1i9 1hcb: form) or new task if no match + [N] | ⌥⏎: done | ctrl-s: timer | ctrl-d: 📅schedule | ctrl-p: ✂done-so-far | ⌥n: ↳subtask | ctrl-v/k: ⏰delay | esc: back | ⌥↑: p1 top | ⌥↓: back in line | ctrl-o/g: details+edit | ctrl-l: open link | ctrl-x: del | ctrl-z: undo | ctrl-r: refresh | ctrl-t: view | ctrl-f: focus domain | ⇧↑↓: mark multi"
+export DTD_KEYS="enter: start (0l 1s xk887 -1g 0g 1hcme 1i9 1hcb: form) or new task if no match + [N] | ⌥⏎: done | ctrl-s: timer | ctrl-d: 📅schedule | ctrl-p: ✂done-so-far | ctrl-n: ↳subtask | ctrl-v/k: ⏰delay | esc: back | ⌥↑: p1 top | ⌥↓: back in line | ctrl-o/g: details+edit | ctrl-l: open link | ctrl-x: del | ctrl-z: undo | ctrl-r: refresh | ctrl-t: view | ctrl-f: focus domain | ⇧↑↓: mark multi"
 
 # Status-line generator (the header, below the prompt): "<N left>   <worker
 # status>   <keys>". fzf exports $FZF_MATCH_COUNT to this child; $DTD_KEYS is
@@ -4787,6 +4791,7 @@ while true; do
       --bind "ctrl-q:transform($DTD_BACK {q})" \
       --bind "alt-enter:transform($DTD_DONE_ROUTER {2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "alt-n:transform($DTD_SUBARM {2})" \
+      --bind "ctrl-n:transform($DTD_SUBARM {2})" \
       --bind "ctrl-s:execute-silent($DTD_START {2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "ctrl-d:select+execute-silent(DTD_PICK_MODE=days $DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+$DTD_MOUSE_ON" \
       --bind "ctrl-x:select+execute-silent($DTD_DELETE {+2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
