@@ -64,7 +64,9 @@ QUESTIONS = {
         ("time_other", "Other time (Toggl)", "image", False),
         ("time_daily", "Time per day (Toggl)", "image", False),
         ("points_donut", "分 by domain", "image", False),
-        ("org_m5c7", "f693: m5c7 org chart", "image", False),
+        # Org chart: active again 2026-12-06 as its own column (JM); months
+        # through 2026-03 are the pasted f693 charts, later ones the hub's.
+        ("org_m5c7", "Org chart", "image", True),
     ],
 }
 
