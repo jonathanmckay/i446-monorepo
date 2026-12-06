@@ -8,6 +8,8 @@ user-invocable: true
 
 Compare what you planned (1g goals) vs what you spent time on (Toggl) vs what you achieved (0分 points) across all domains. Writes a review to vault, then marks the 1s task done.
 
+**First, open the retrospective** for the reviewed week in Chrome: `http://ix:5558/review?period=week&offset=N` (N = weeks back from the current Sun-Sat week; last week is `offset=1`). It lists the week's completed tasks under its goals with 分 and minutes, time vs the week before, balances, slips and the 0s answers.
+
 Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write a cell with raw AppleScript.
 
 **Where the goals live (since 2026-09):** the week's block in

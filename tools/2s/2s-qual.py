@@ -13,6 +13,7 @@ Usage:
   2s-qual.py --show [YYYY-MM]     print a month's answers (default: all months, titles)
   2s-qual.py --from-json F [YYYY-MM]   write answers from a JSON object, no form
   2s-qual.py --backfill-excel [--dry-run]   one-off import of the Excel sheet
+  2s-qual.py --backfill-images [--dry-run]  its in-cell pictures, into ~/vault/z_asts
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ KIND = "2s"
 XLSX = Path.home() / "OneDrive/vault-excel/计分卡  2s, 3s.xlsx"
 SHEET = "18-24 2s qual"
 # Excel column index → question key. 13 (Pic) holds in-cell images, which
-# openpyxl reads as #VALUE!; they are not migrated.
+# openpyxl reads as #VALUE!; --backfill-images reads them (lib/xlsx_images.py).
 EXCEL_COLS = {2: "title", 3: "f693_win", 4: "highlight", 5: "lowlight", 6: "change", 7: "h335",
               8: "xk87", 9: "world_better", 10: "world_worse", 11: "helped", 12: "culture",
               14: "high", 15: "low", 16: "avg", 17: "learnings", 18: "narrative", 23: "notes"}
@@ -130,7 +131,8 @@ def run_form(period: str, saved: dict) -> dict | None:
         area = TextArea(text=saved.get(key, ""), multiline=ml, height=(3 if ml else 1),
                         wrap_lines=True, style="class:input", scrollbar=ml)
         areas[key] = (area, kind, label)
-        lbl = Window(FormattedTextControl(label + (" #" if kind == "num" else "")), width=36,
+        tag = " #" if kind == "num" else (" (drag a file)" if kind == "image" else "")
+        lbl = Window(FormattedTextControl(label + tag), width=36,
                      style="class:label", dont_extend_width=True)
         rows.append(VSplit([lbl, Window(width=1, char=" "), area]))
     ordered = [(k, areas[k][0], areas[k][1]) for k, *_ in qs]
@@ -205,10 +207,98 @@ def _is_num(s: str) -> bool:
         return False
 
 
+def ingest_image(period: str, q: str, value: str) -> str:
+    """A form or JSON value for an image question → the stored vault path.
+    Already-stored paths pass through; anything else is a file path (dragged
+    into the terminal, so maybe shell-escaped or quoted) that is copied in."""
+    import shlex
+    value = value.strip()
+    if not value or answers.is_stored_image(value):
+        return value
+    try:
+        parts = shlex.split(value)
+    except ValueError:
+        parts = [value]
+    src = Path(" ".join(parts) if parts else value).expanduser()
+    if not src.is_file():
+        raise SystemExit(f"{q}: no such file {src}")
+    return answers.store_image(KIND, period, q, src.read_bytes(), src.suffix)
+
+
 def save(period: str, got: dict, saved: dict) -> list:
-    """Only fields that changed; a field emptied in the form is a clear."""
+    """Only fields that changed; a field emptied in the form is a clear.
+    Image fields are copied into z_asts first, so the journal never holds a
+    path outside the vault."""
+    types = {k: t for k, _l, t, _a in answers.questions(KIND)}
+    got = dict(got)
+    for q, v in list(got.items()):
+        if types.get(q) == "image" and answers.clean(v) != saved.get(q, ""):
+            got[q] = ingest_image(period, q, v)
     changed = {q: t for q, t in got.items() if answers.clean(t) != saved.get(q, "")}
     return answers.append(KIND, period, changed, "2s-qual", current=saved) if changed else []
+
+
+# Sheet, column → image question. The qual sheet wins; the quant sheet fills
+# empty slots (2024-12..2025-04 are in both, identical but for 2025-02, where
+# the quant sheet holds one image in both time columns).
+IMAGE_COLS = [("18-24 2s qual", {"N": "pic", "T": "time_overall", "U": "time_other", "V": "points_donut",
+                                 "W": "time_daily", "Y": "pic_notes"}),
+              ("18-26 2s", {"Q": "time_overall", "R": "time_other", "S": "points_donut", "V": "org_m5c7"})]
+
+
+def excel_images(path: Path = XLSX) -> list:
+    """[(period, q, media part)] in priority order, first per slot wins."""
+    import warnings
+    import zipfile
+    import openpyxl
+    import xlsx_images
+    z = zipfile.ZipFile(path)
+    parts = xlsx_images.sheet_parts(z)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    out, seen = [], set()
+    try:
+        for sheet, cols in IMAGE_COLS:
+            rows = {i + 1: r for i, r in enumerate(wb[sheet].iter_rows(max_col=2, values_only=True))}
+            for ref, media in sorted(xlsx_images.cell_images(z, parts[sheet]).items()):
+                col, row = xlsx_images.split_ref(ref)
+                q = cols.get(col)
+                ym = rows.get(row)
+                if not q or not ym:
+                    continue
+                try:
+                    period = f"{int(ym[0])}-{int(ym[1]):02d}"
+                except (TypeError, ValueError):
+                    continue
+                if (period, q) not in seen:
+                    seen.add((period, q))
+                    out.append((period, q, media))
+    finally:
+        wb.close()
+    return out
+
+
+def backfill_images(dry: bool) -> int:
+    """Idempotent: a slot with any journal entry is skipped, so a run that
+    died halfway is simply run again. File first, journal line second."""
+    import zipfile
+    have = answers.latest(KIND)
+    filled = {(p, q) for p, qs in have.items() for q in qs}
+    filled |= {(e["period"], e["q"]) for e in answers.iter_journal() if e["kind"] == KIND}
+    todo = [t for t in excel_images() if (t[0], t[1]) not in filled]
+    if dry:
+        print(f"would import {len(todo)} images")
+        return 0
+    z = zipfile.ZipFile(XLSX)
+    n = 0
+    for period, q, media in todo:
+        path = answers.store_image(KIND, period, q, z.read(media), media.rsplit(".", 1)[-1])
+        answers.append(KIND, period, {q: path}, "excel-backfill-images",
+                       ts=f"{period}-01T00:00:00.000000Z", current={})
+        n += 1
+    print(f"imported {n} images ({len(filled & {(p, q) for p, q, _m in excel_images()})} slots already filled)")
+    return 0
 
 
 def show(period: str | None) -> int:
@@ -233,10 +323,13 @@ def main(argv=None) -> int:
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--from-json", metavar="FILE")
     ap.add_argument("--backfill-excel", action="store_true")
+    ap.add_argument("--backfill-images", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     if a.backfill_excel:
         return backfill(a.dry_run)
+    if a.backfill_images:
+        return backfill_images(a.dry_run)
     today = _dt.date.today()
     if a.show:
         return show(parse_period(a.period, today) if a.period else None)

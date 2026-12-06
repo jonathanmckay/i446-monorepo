@@ -57,8 +57,69 @@ QUESTIONS = {
         ("narrative", "Narrative (title of the month's essay)", "text", True),
         ("learnings", "Learnings", "textml", True),
         ("notes", "Notes (unlabelled Excel column, early 2025)", "textml", False),
+        ("pic", "Picture of the month", "image", True),
+        # Charts pasted into the sheets through 2026-03; 5558 draws these now.
+        ("pic_notes", "Annotated picture", "image", False),
+        ("time_overall", "Overall time (Toggl)", "image", False),
+        ("time_other", "Other time (Toggl)", "image", False),
+        ("time_daily", "Time per day (Toggl)", "image", False),
+        ("points_donut", "分 by domain", "image", False),
+        ("org_m5c7", "f693: m5c7 org chart", "image", False),
     ],
 }
+
+VAULT = Path(os.environ.get("ANSWERS_VAULT") or Path.home() / "vault")
+ASSETS = "z_asts"   # the vault's one image folder: {domain}--{context}--{file}
+BIG = 1_000_000     # bytes; bigger images are resized (vault git has no LFS)
+IMAGE_RE = re.compile(r"^g245--[a-z0-9]+--[A-Za-z0-9.-]+$")
+
+
+def image_name(kind: str, period: str, q: str, data: bytes, ext: str) -> str:
+    """Content-hashed, so a replaced picture never overwrites the file an
+    older journal line points at: every path in the history stays true."""
+    sha = hashlib.sha1(data).hexdigest()[:8]
+    return f"g245--{kind}--{period}-{q.replace('_', '-')}-{sha}.{ext.lower().lstrip('.')}"
+
+
+def store_image(kind: str, period: str, q: str, data: bytes, ext: str, vault: Optional[Path] = None,
+                photo: Optional[bool] = None) -> str:
+    """Write an image into the vault's z_asts and return its vault-relative
+    path, the text a journal line stores. Over BIG it is resized to 2400px
+    with macOS sips. A photo (the `pic*` questions, by default) becomes JPEG
+    at quality 90, a PNG photo too (they ran to 13MB); a chart stays PNG so
+    its text keeps sharp. Idempotent: same bytes, same name."""
+    import subprocess
+    import tempfile
+    ext = ext.lower().lstrip(".")
+    if photo is None:
+        photo = q.startswith("pic")
+    if ext == "jpeg":
+        ext = "jpg"
+    if len(data) > BIG or ext not in ("png", "jpg", "gif", "webp"):
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / f"in.{ext}"
+            src.write_bytes(data)
+            out_ext = "png" if ext == "png" and not photo else "jpg"
+            dst = Path(td) / f"out.{out_ext}"
+            cmd = ["sips", "-Z", "2400", str(src), "--out", str(dst)]
+            if out_ext == "jpg":
+                cmd[1:1] = ["-s", "format", "jpeg", "-s", "formatOptions", "90"]
+            subprocess.run(cmd, check=True, capture_output=True, timeout=120)
+            data, ext = dst.read_bytes(), out_ext
+    name = image_name(kind, period, q, data, ext)
+    root = (vault or VAULT) / ASSETS
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / name
+    if not target.exists():
+        tmp = target.with_name(target.name + ".part")
+        tmp.write_bytes(data)
+        os.replace(tmp, target)
+    return f"{ASSETS}/{name}"
+
+
+def is_stored_image(text: str) -> bool:
+    return text.startswith(ASSETS + "/") and bool(IMAGE_RE.match(text[len(ASSETS) + 1:]))
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS answers (

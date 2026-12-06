@@ -519,8 +519,9 @@ def test_dt_runs_real_timer_commands_without_reparsing_title(hooked, monkeypatch
         old, current = current, None
         return old
 
-    def start(desc, project_id, tags, start_time=None):
+    def start(desc, project_id, tags, start_time=None, task_id=None):
         nonlocal current
+        assert task_id == tid  # the start names its task (task-entries, 2026-12-06)
         calls.append(("start", desc, project_id, tags))
         current = {"id": 200, "description": desc, "duration": -1}
         return current

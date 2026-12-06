@@ -147,7 +147,8 @@ def cmd_start(args):
     project = args[1] if len(args) > 1 else ""
     tags = with_subproject_tag(project, args[2:])
     project_id = _resolve_project(project)
-    entry = toggl_api.start_timer(desc, project_id, tags, start_time=start_time)
+    entry = toggl_api.start_timer(desc, project_id, tags, start_time=start_time,
+                                  **({"task_id": task_id} if task_id else {}))
     proj_name = PROJECT_NAMES.get(project_id, project) if project_id else ""
     proj_str = f" → {proj_name}" if proj_name else ""
     print(f"Started: {desc}{proj_str} [id:{entry['id']}]")
@@ -281,7 +282,11 @@ def cmd_today(_args):
 
 def cmd_create(args):
     if len(args) < 3:
-        sys.exit("Usage: create <description> <HH:MM|HHMM> <HH:MM|HHMM> [project] [tags...] [--tag TAG]... [--date YYYY-MM-DD]")
+        sys.exit("Usage: create <description> <HH:MM|HHMM> <HH:MM|HHMM> [project] [tags...] [--tag TAG]... [--date YYYY-MM-DD] [--task <todoist id>]")
+    # --task <id>: the Todoist task this entry is FOR (did-fast's ranges):
+    # logged on the create (lib/task_entries), 2026-12-06.
+    task_id, args = _take_flag(list(args), "--task")
+    task_kw = {"task_id": task_id} if task_id else {}
     desc, start_str, end_str = args[0], args[1], args[2]
     project = ""
     project_consumed = False
@@ -324,13 +329,13 @@ def cmd_create(args):
     if start_dt.date() != end_dt.date():
         dur1 = int((midnight - start_dt).total_seconds())
         dur2 = int((end_dt - next_min).total_seconds())
-        e1 = toggl_api.create_entry(desc, start_dt.isoformat(), midnight.isoformat(), dur1, project_id, tag_list)
-        e2 = toggl_api.create_entry(desc, next_min.isoformat(), end_dt.isoformat(), dur2, project_id, tag_list)
+        e1 = toggl_api.create_entry(desc, start_dt.isoformat(), midnight.isoformat(), dur1, project_id, tag_list, **task_kw)
+        e2 = toggl_api.create_entry(desc, next_min.isoformat(), end_dt.isoformat(), dur2, project_id, tag_list, **task_kw)
         print(f"Created (split): {_fmt(e1)}")
         print(f"          cont.: {_fmt(e2)}")
     else:
         dur = int((end_dt - start_dt).total_seconds())
-        entry = toggl_api.create_entry(desc, start_dt.isoformat(), end_dt.isoformat(), dur, project_id, tag_list)
+        entry = toggl_api.create_entry(desc, start_dt.isoformat(), end_dt.isoformat(), dur, project_id, tag_list, **task_kw)
         print(f"Created: {_fmt(entry)}")
 
 

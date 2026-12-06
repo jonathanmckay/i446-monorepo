@@ -270,11 +270,14 @@ def _note_quota_headers(headers, bucket):
         throttle.note_quota_reset(_header_float(headers, "X-Toggl-Quota-Resets-In"), bucket=bucket)
 
 
-def _record_create(entry):
+def _record_create(entry, task_id=None):
     """Log a first-party create for JM Dash's source dimension (lib/jmsource).
     Toggl doesn't return which client made an entry, so the creator logs it.
     Creator wins: a later stop or edit through another surface doesn't
-    change an entry's source."""
+    change an entry's source. `task_id`: the Todoist task the entry is FOR,
+    when the caller says so explicitly (never guessed from the environment:
+    a batch process's env names one task, not each entry's). It goes on the
+    source-log row and into lib/task_entries (data architecture item 1)."""
     try:
         if not isinstance(entry, dict) or not entry.get("id"):
             return
@@ -282,7 +285,10 @@ def _record_create(entry):
         if lib not in sys.path:
             sys.path.insert(0, lib)
         import jmsource
-        jmsource.record("time", entry["id"])
+        jmsource.record("time", entry["id"], **({"task": str(task_id)} if task_id else {}))
+        if task_id:
+            import task_entries
+            task_entries.record(task_id, entry["id"], "toggl_api")
     except Exception:
         pass
 
@@ -318,7 +324,8 @@ def _mark_store_dirty(start_iso=None, entry_id=None):
         pass
 
 
-def create_entry(description, start_iso, stop_iso, duration_sec, project_id=None, tags=None):
+def create_entry(description, start_iso, stop_iso, duration_sec, project_id=None, tags=None,
+                 task_id=None):
     _mark_store_dirty(start_iso)
     body = {
         "description": description,
@@ -333,11 +340,11 @@ def create_entry(description, start_iso, stop_iso, duration_sec, project_id=None
     if tags:
         body["tags"] = tags
     entry = _request("POST", f"/workspaces/{TOGGL_WORKSPACE_ID}/time_entries", body)
-    _record_create(entry)
+    _record_create(entry, **({"task_id": task_id} if task_id else {}))
     return entry
 
 
-def start_timer(description, project_id=None, tags=None, start_time=None):
+def start_timer(description, project_id=None, tags=None, start_time=None, task_id=None):
     import datetime
     if start_time:
         start = start_time  # ISO format string
@@ -357,7 +364,7 @@ def start_timer(description, project_id=None, tags=None, start_time=None):
     if start_time:
         _mark_store_dirty(start_time)  # a backdated start can reach a settled day
     entry = _offset_times(_request("POST", f"/workspaces/{TOGGL_WORKSPACE_ID}/time_entries", body))
-    _record_create(entry)
+    _record_create(entry, **({"task_id": task_id} if task_id else {}))
     if isinstance(entry, dict):
         _write_current_cache(entry)  # we KNOW what's running now: no re-read
     return entry

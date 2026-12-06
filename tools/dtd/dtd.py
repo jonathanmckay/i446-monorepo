@@ -946,6 +946,18 @@ def value_prefill(raw: str, is_running: bool, since: int, iso: str) -> dict:
 # ---------------------------------------------------------------------------
 # Complete via did-fast (real /did: closes Todoist + writes Neon)
 # ---------------------------------------------------------------------------
+def _task_env(task_id) -> dict | None:
+    """A child's env naming the card it acts on: its Neon writes journal the
+    task ($JMSOURCE_TASK, lib/jmsource.write_context, 2026-12-06). None
+    (inherit) when there is no id."""
+    return {**os.environ, "JMSOURCE_TASK": str(task_id)} if task_id else None
+
+
+def _is_tid(task_id) -> bool:
+    """A real Todoist id (agent_claims.TID_RE), the only kind a timer links to."""
+    return bool(re.fullmatch(r"[A-Za-z0-9]{10,}", str(task_id or "")))
+
+
 def complete(content: str, task_id: str | None = None) -> dict:
     # Same call terminal dtd's worker makes: the annotation-stripped name plus
     # --task-id. Sending the raw card ("i447 (15) [5]") made did-fast read [5]
@@ -958,7 +970,8 @@ def complete(content: str, task_id: str | None = None) -> dict:
     try:
         # Above did-fast's 120s watchdog, so did-fast is the one that gives up.
         proc = subprocess.run(args + [strip_ann(content)],
-                              capture_output=True, text=True, timeout=130)
+                              capture_output=True, text=True, timeout=130,
+                              env=_task_env(task_id))
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "did-fast timeout"}
     out = proc.stdout.strip()
@@ -1053,7 +1066,7 @@ def create_todoist_task(content: str, labels: list[str]) -> dict:
 # stop-then-start via the same toggl_cli.py, so behavior can't drift between
 # the two UIs. Needs only the task's raw content, no Todoist label lookup.
 # ---------------------------------------------------------------------------
-def start_timer(raw: str) -> dict:
+def start_timer(raw: str, task_id: str | None = None) -> dict:
     clean = strip_ann(raw)
     bare = clean.replace("😈", "").strip()
     project = ""
@@ -1074,6 +1087,9 @@ def start_timer(raw: str) -> dict:
         args = ["/usr/bin/python3", str(TOGGL_CLI), "start", bare]
         if project:
             args.append(project)
+        if _is_tid(task_id):
+            # timer <-> task link, as dtd.sh's start passes it (agent_claims.link_timer)
+            args += ["--task", str(task_id)]
         proc = subprocess.run(args, capture_output=True, text=True, timeout=15)
         if proc.returncode != 0:
             return {"ok": False, "error": (proc.stderr or proc.stdout).strip()[-300:]}
@@ -1097,7 +1113,8 @@ def defer_task(task_id: str, days=None) -> dict:
         cmd.append(str(days))
     try:
         proc = subprocess.run(cmd,
-                              capture_output=True, text=True, timeout=20)
+                              capture_output=True, text=True, timeout=20,
+                              env=_task_env(task_id))
         if proc.returncode != 0:
             return {"ok": False, "error": (proc.stderr or proc.stdout).strip()[-300:]}
         data = json.loads(proc.stdout)
@@ -1228,7 +1245,8 @@ def split_task(task_id: str, pts, minutes, name: str = "", keep: bool = True) ->
     if not keep:
         args.append("--no-keep")
     try:
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=90)
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=90,
+                              env=_task_env(task_id))
         try:
             data = json.loads((proc.stdout or "").strip().splitlines()[-1])
         except Exception:
@@ -1785,8 +1803,8 @@ def api_start():
     content = (body.get("content") or "").strip()
     if not content:
         return jsonify({"ok": False, "error": "no content"}), 400
-    res = start_timer(content)
     task_id = str(body.get("id") or "").strip()
+    res = start_timer(content, task_id) if _is_tid(task_id) else start_timer(content)
     if res.get("ok") and task_id:
         # The started tier both lists share (tools/did/dtd_started.py): a task
         # started on the phone stays near the top of terminal dtd too.

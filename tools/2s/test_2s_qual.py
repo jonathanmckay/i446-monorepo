@@ -47,3 +47,32 @@ def test_survey_edit_beats_the_backfill(tmp_path, monkeypatch):
     saved = answers.latest("2s").get("2026-11", {})
     q2s.save("2026-11", {"title": "edited", "highlight": ""}, saved)
     assert answers.latest("2s")["2026-11"] == {"title": "edited"}
+
+
+def test_dragged_path_is_unescaped_and_copied_into_the_vault(tmp_path, monkeypatch):
+    monkeypatch.setattr(answers, "JOURNAL_DIR", tmp_path / "j")
+    monkeypatch.setattr(answers, "VAULT", tmp_path / "v")
+    src = tmp_path / "Screen Shot 1.png"
+    src.write_bytes(b"\x89PNG-tiny")
+    wrote = q2s.save("2026-11", {"pic": "/" + str(src).lstrip("/").replace(" ", "\\ ") + " "}, {})
+    path = wrote[0]["text"]
+    assert answers.is_stored_image(path) and (tmp_path / "v" / path).read_bytes() == b"\x89PNG-tiny"
+    assert q2s.save("2026-11", {"pic": path}, {"pic": path}) == []
+
+
+def test_image_backfill_skips_filled_slots_and_prefers_the_qual_sheet(tmp_path, monkeypatch):
+    monkeypatch.setattr(answers, "JOURNAL_DIR", tmp_path / "j")
+    monkeypatch.setattr(answers, "VAULT", tmp_path / "v")
+    answers.append("2s", "2026-11", {"pic": "z_asts/g245--2s--2026-11-pic-aaaaaaaa.jpg"}, "2s-qual", d=tmp_path / "j")
+
+    class Z:
+        def __init__(self, *_a): pass
+        def read(self, name): return b"img-" + name.encode()
+    import zipfile
+    monkeypatch.setattr(zipfile, "ZipFile", Z)
+    monkeypatch.setattr(q2s, "excel_images", lambda: [("2026-11", "pic", "xl/media/a.png"),
+                                                      ("2026-10", "pic", "xl/media/b.png")])
+    q2s.backfill_images(False)
+    got = answers.latest("2s")
+    assert got["2026-11"]["pic"].endswith("aaaaaaaa.jpg")
+    assert got["2026-10"]["pic"].startswith("z_asts/g245--2s--2026-10-pic-")

@@ -889,6 +889,7 @@ _h0=""; [[ -r "\$HDR" ]] && _h0="\$(<"\$HDR")"
 # fails); the list builder's removed_ids check then drops the row on the very
 # reload that follows this wrapper. Both unset = form run outside dtd = no-op.
 export DTD_TASK_ID="\$id"
+export JMSOURCE_TASK="\$id"   # the form's Neon writes name this card (lib/jmsource, 2026-12-06)
 export DTD_HIDE_IDS_FILE="$DTD_REMOVED.ids"
 stty sane susp undef < /dev/tty 2>/dev/null
 printf "\033[2J\033[H⏳ \${form:t}…" > /dev/tty

@@ -48,3 +48,18 @@ def test_catch_up_is_idempotent(tmp_path):
     c = answers.connect(tmp_path / "a.db")
     assert answers.catch_up(c, tmp_path)["inserted"] == 1
     assert answers.catch_up(c, tmp_path)["inserted"] == 0
+
+
+def test_store_image_is_content_hashed_and_idempotent(tmp_path):
+    a = answers.store_image("2s", "2026-11", "pic", b"\x89PNG-small", "png", vault=tmp_path)
+    b = answers.store_image("2s", "2026-11", "pic", b"\x89PNG-small", "png", vault=tmp_path)
+    c = answers.store_image("2s", "2026-11", "pic", b"\x89PNG-other", "png", vault=tmp_path)
+    assert a == b != c
+    assert a.startswith("z_asts/g245--2s--2026-11-pic-") and answers.is_stored_image(a)
+    assert len(list((tmp_path / "z_asts").iterdir())) == 2
+
+
+def test_is_stored_image_rejects_paths_outside_the_naming_rule():
+    assert not answers.is_stored_image("z_asts/Pasted image 2026.png")
+    assert not answers.is_stored_image("/Users/x/Desktop/a.png")
+    assert not answers.is_stored_image("z_asts/../secret")

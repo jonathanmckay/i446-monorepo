@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 import sys
 from datetime import date, timedelta
@@ -194,7 +195,11 @@ def main() -> int:
     ap.add_argument("--domain")
     ap.add_argument("--credit-only", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--task", help="Todoist id of the habit card this backfill closes: "
+                    "its Neon writes journal it ($JMSOURCE_TASK)")
     a = ap.parse_args()
+    if a.task:
+        os.environ["JMSOURCE_TASK"] = a.task
 
     today = daytime.today()
     try:

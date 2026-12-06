@@ -420,7 +420,21 @@ def link_timer(tid: str, entry_id, due=None, desc: str = "", root: Path = CLAIMS
                 pass
     _write(root / f"{tid}.timer", json.dumps({"entry_id": eid, "due": _due_str(due),
                                               "started_at": int(now or time.time()), "desc": desc}) + "\n")
+    _record_task_entry(tid, eid, "link_timer")
     return True
+
+
+def _record_task_entry(tid: str, eid, src: str) -> None:
+    """The sidecar above is replaced by the next timer; lib/task_entries keeps
+    the link for good (data architecture item 1, 2026-12-06). Never raises."""
+    try:
+        lib = str(Path(__file__).resolve().parents[2] / "lib")
+        if lib not in sys.path:
+            sys.path.insert(0, lib)
+        import task_entries
+        task_entries.record(tid, eid, src)
+    except Exception:  # noqa: BLE001 -- bookkeeping, never fail a link
+        pass
 
 
 def timer_link(tid: str, root: Path = CLAIMS_DIR) -> dict | None:

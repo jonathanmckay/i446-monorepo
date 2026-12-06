@@ -2729,7 +2729,7 @@ _SHARED_STYLE = """
 // load, so pages clear each container before filling it and the rewrites here
 // are idempotent. Chart missing (archive without the CDN script): a stub keeps
 // the badges filling with blank canvases instead of a thrown render.
-const PREFIX = (location.pathname.match(/^(.*?)\\/?(?:slice|more|1s|jmreads|f695)?\\/?$/) || ['', ''])[1];
+const PREFIX = (location.pathname.match(/^(.*?)\\/?(?:slice|more|1s|jmreads|f695|review)?\\/?$/) || ['', ''])[1];
 if (typeof Chart === 'undefined') { window.Chart = function () {}; window.Chart.prototype.destroy = function () {}; }
 const _stale = new Map();   // url -> epoch ms of the stored copy being shown
 function _offlineBadge() {
@@ -2895,6 +2895,7 @@ HTML = """<!DOCTYPE html>
     <div style="font-size:14px;color:var(--h1);letter-spacing:1px;font-variant-numeric:tabular-nums;">Oct 2 '27: <span id="daysLeftVal" style="color:var(--text);font-weight:600;"></span><script>document.getElementById('daysLeftVal').textContent=Math.ceil((new Date('2027-10-02')-new Date())/864e5)+'d';</script></div>
     <span id="offlineBadge" class="badge" style="display:none"></span>
     <a class="nav-link" href="/jmreads">READS</a>
+    <a class="nav-link" href="/review">REVIEW</a>
     <a class="nav-link" href="/slice">SLICE</a>
     <a class="nav-link" href="/more">MORE →</a>
   </div>
@@ -2918,13 +2919,6 @@ HTML = """<!DOCTYPE html>
     <div class="reads-last" id="readsLast"></div>
   </a>
   <div class="card">
-    <h2><span id="tasksEntriesLabel">Tasks &amp; Entries / Day</span><span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
-    <div class="chart-wrap xs"><canvas id="tasksChart"></canvas></div>
-    <div class="summary" id="tasksSummary"></div>
-    <div class="chart-wrap xs"><canvas id="entriesChart"></canvas></div>
-    <div class="summary" id="entriesSummary"></div>
-  </div>
-  <div class="card">
     <h2><span id="timeLabel">Time / Day</span><span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
     <div class="chart-wrap"><canvas id="timeChart"></canvas></div>
     <div class="summary" id="timeSummary"></div>
@@ -2934,7 +2928,17 @@ HTML = """<!DOCTYPE html>
     <div class="chart-wrap"><canvas id="pointsChart"></canvas></div>
     <div class="summary" id="pointsSummary"></div>
   </div>
-  <div class="card" style="display:none">
+  <!-- System health (2026-12-06, JM: "I still want to see how well the
+       system is working"): pipeline and coverage cards, below the day. -->
+  <h2 class="health-h" style="margin:8px 0 -20px;color:var(--h1);">System health</h2>
+  <div class="card">
+    <h2><span id="tasksEntriesLabel">Tasks &amp; Entries / Day</span><span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
+    <div class="chart-wrap xs"><canvas id="tasksChart"></canvas></div>
+    <div class="summary" id="tasksSummary"></div>
+    <div class="chart-wrap xs"><canvas id="entriesChart"></canvas></div>
+    <div class="summary" id="entriesSummary"></div>
+  </div>
+  <div class="card">
     <h2 title="Cells detected changed outside the excel-http pipeline (ledger chain breaks + acked manual edits), distinct cells per bucket. Detection is lazy: an edit surfaces on that cell's next pipeline write or the hourly audit — a lower bound, and sync clobbers register too."><span id="neonEditsLabel">Neon Manual Edits / Day</span><span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
     <div class="chart-wrap xs"><canvas id="neonEditsChart"></canvas></div>
     <div class="summary" id="neonEditsSummary"></div>
@@ -2943,6 +2947,11 @@ HTML = """<!DOCTYPE html>
     <h2>Project Bocking — Comms Response Time<span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
     <div class="chart-wrap sm"><canvas id="emailChart"></canvas></div>
     <div class="summary" id="emailSummary"></div>
+  </div>
+  <div class="card">
+    <h2 title="tools/personal-dashboard/task_coverage.py over the last 7 days (data architecture scoreboard)">Task coverage · 7 days</h2>
+    <div class="summary" id="coverageSummary" style="margin-top:0"><div class="badge"><span>coverage</span> …</div></div>
+    <div class="note" id="coverageNote" style="font-size:11px;color:var(--h2);margin-top:10px"></div>
   </div>
 </div>
 <script>
@@ -2966,6 +2975,32 @@ function pollPointsToday() {
 }
 pollPointsToday();
 setInterval(pollPointsToday, 30000);
+
+// System health · task coverage (task_coverage.measure, computed in the
+// background server-side; "pending" until the first run lands).
+function loadCoverage(tries) {
+  cachedJSON('/api/coverage').then(c => {
+    const el = document.getElementById('coverageSummary');
+    if (!el) return;
+    if (c.pending) {
+      el.innerHTML = '<div class="badge"><span>coverage</span> measuring…</div>';
+      if (tries < 12) setTimeout(() => loadCoverage(tries + 1), 10000);
+      return;
+    }
+    const p = c.points || {}, m = c.minutes || {};
+    const pct = v => Math.round(100 * (v || 0)) + '%';
+    const traced = p['formula, cause traced'] || 0, inferred = p['formula, inferred'] || 0;
+    el.innerHTML = [
+      ['分 surface', pct(p['surface known'])], ['分 task', pct(p['task id on the write'])],
+      ['formula traced', pct(traced)], ['formula inferred', pct(inferred)],
+      ['min surface', pct(m['creator logged (surface)'])], ['min linked', pct(m['linked to a task'])],
+    ].map(([k, v]) => `<div class="badge"><span>${k}</span> ${v}</div>`).join('');
+    document.getElementById('coverageNote').textContent =
+      `${c.start} – ${c.end} · ${Math.round(c.points_total)} 分, ${Math.round(c.minutes_total)} min` +
+      ((c.short || []).length ? ' · below target: ' + c.short.join('; ') : '');
+  }).catch(() => {});
+}
+loadCoverage(0);
 
 // 媒 reads card: /api/reads (jmreads.py, cached 600 s server-side) through the
 // offline helper. Up to three books on the go, the year's challenge, the last
@@ -3361,6 +3396,7 @@ new ResizeObserver(() => parent.postMessage({sliceHeight: document.documentEleme
   <h2 style="margin-top:12px">Sum <span id="sumUnit"></span></h2>
   <div class="chart-wrap" style="height:320px"><canvas id="sliceChart"></canvas></div>
   <div class="summary" id="sliceSummary"></div>
+  <div id="sliceDetail" style="display:none;margin-top:12px;font-size:12px;"></div>
   <h2 style="margin-top:24px">Count · events</h2>
   <div class="chart-wrap sm"><canvas id="countChart"></canvas></div>
   <div class="summary" id="countSummary"></div>
@@ -3370,8 +3406,29 @@ new ResizeObserver(() => parent.postMessage({sliceHeight: document.documentEleme
 <script>
 """ + _SHARED_JS_HEAD + """
 const state = {metric: 'points', group_by: 'project', grain: 'day', days: '14', project: new Set(), source: new Set()};
-let chart = null, countChart = null;
+let chart = null, countChart = null, lastSlice = null;
 const LS = 'jmSlice';
+// Click-through (2026-12-06): a bar segment opens the events behind it
+// (/api/slice/detail reads the facts table: ts, task, via, surface, value).
+const escH = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function showDetail(bucket, key) {
+  const d = lastSlice, box = document.getElementById('sliceDetail');
+  if (!d) return;
+  const q = new URLSearchParams({metric: d.metric, grain: d.grain, group_by: d.group_by, bucket, key,
+    start: d.start, end: d.end, project: [...state.project].join(','), source: [...state.source].join(',')});
+  box.style.display = 'block';
+  box.innerHTML = `<div class="note">${escH(bucket)} · ${escH(key)} …</div>`;
+  cachedJSON('/api/slice/detail?' + q).then(r => {
+    const rows = r.rows.map(x => `<tr><td style="color:var(--h2);white-space:nowrap">${escH((x.ts || x.day).replace('T', ' ').slice(5, 16))}</td>
+      <td>${escH(x.name || (x.cause ? 'formula credit' : '—'))}</td><td>${escH(x.via || '')}</td><td>${escH(x.surface || '')}</td>
+      <td style="text-align:right">${x.value == null ? '' : Math.round(x.value * 10) / 10}</td></tr>`).join('');
+    box.innerHTML = `<h2>${escH(bucket)} · ${escH(key)} · ${r.n} events · ${Math.round(r.total)} ${r.unit}
+      <span style="float:right;cursor:pointer" onclick="this.closest('#sliceDetail').style.display='none'">✕</span></h2>` +
+      (r.rows.length ? `<table style="width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums">
+      <tr style="color:var(--h2)"><td>when</td><td>task / entry</td><td>via</td><td>surface</td><td style="text-align:right">value</td></tr>${rows}</table>`
+      : '<div class="note">no events (a synthetic remainder or a daily-cache day has none to list)</div>');
+  }).catch(e => { box.innerHTML = `<div class="note">${escH(e.message)}</div>`; });
+}
 try { const s = JSON.parse(localStorage.getItem(LS) || '{}');
   for (const k of ['metric','group_by','grain','days']) if (s[k]) state[k] = s[k];
   for (const k of ['project','source']) if (s[k]) state[k] = new Set(s[k]);
@@ -3430,13 +3487,15 @@ async function load() {
     const datasets = names.map(n => ({label: n, data: q.series[n], backgroundColor: d.colors[n] || '#888', borderWidth: 0}));
     if (old) old.destroy();
     const c = new Chart(document.getElementById(canvasId), {type: 'bar', data: {labels: q.labels, datasets},
-      options: {...CHART_DEFAULTS, plugins: {legend: {display: true, labels: {color: TICK, boxWidth: 10, font: {size: 10}}}}}});
+      options: {...CHART_DEFAULTS, plugins: {legend: {display: true, labels: {color: TICK, boxWidth: 10, font: {size: 10}}}},
+        onClick: (ev, els) => { if (els.length) showDetail(q.labels[els[0].index], datasets[els[0].datasetIndex].label); }}});
     const total = names.reduce((a, n) => a + q.totals[n], 0);
     document.getElementById(summaryId).innerHTML =
       `<div class="badge"><span>total</span> ${Math.round(total)} ${unit}</div>` +
       names.map(n => `<div class="badge"><span>${n}</span> ${Math.round(q.totals[n])}</div>`).join('');
     return c;
   };
+  lastSlice = d;
   chart = draw(chart, 'sliceChart', 'sliceSummary', d, d.unit);
   countChart = draw(countChart, 'countChart', 'countSummary', d.count, 'events');
   const notes = [];
@@ -3677,15 +3736,25 @@ table.q td.n { min-width: 50px; font-variant-numeric: tabular-nums; color: var(-
 <script>
 let QDATA = null;
 function esc(s) { return (s || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function img(path, label, h) {
+  const name = (path || '').replace(/^z_asts\//, '');
+  if (!name) return '';
+  const u = '/2s/img/' + encodeURIComponent(name);
+  return '<a href="' + u + '" target="_blank" title="' + esc(label) + '"><img src="' + u + '" loading="lazy" style="max-height:' + h + 'px;max-width:220px;border-radius:4px;margin:2px;"></a>';
+}
 function render() {
   const f = document.getElementById('qfilter').value.toLowerCase();
-  const qs = QDATA.questions;
-  let h = '<tr><th class="p">month</th><th>分/d</th>' + qs.map(q => '<th>' + esc(q.label) + '</th>').join('') + '</tr>';
+  const cols = QDATA.questions.filter(q => q.active || q.type !== 'image');
+  const charts = QDATA.questions.filter(q => !q.active && q.type === 'image');
+  let h = '<tr><th class="p">month</th><th>分/d</th>' + cols.map(q => '<th>' + esc(q.label) + '</th>').join('')
+        + (charts.length ? '<th>charts</th>' : '') + '</tr>';
   for (const m of QDATA.months) {
-    const cells = qs.map(q => m.answers[q.key] || '');
-    if (f && !(m.period + ' ' + cells.join(' ')).toLowerCase().includes(f)) continue;
+    const text = cols.filter(q => q.type !== 'image').map(q => m.answers[q.key] || '');
+    if (f && !(m.period + ' ' + text.join(' ')).toLowerCase().includes(f)) continue;
     h += '<tr><td class="p">' + m.period + '</td><td class="n">' + (m.per_day == null ? '' : m.per_day.toLocaleString()) + '</td>'
-       + cells.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>';
+       + cols.map(q => '<td>' + (q.type === 'image' ? img(m.answers[q.key], q.label, 140) : esc(m.answers[q.key] || '')) + '</td>').join('')
+       + (charts.length ? '<td style="max-width:none;white-space:nowrap;">' + charts.map(q => img(m.answers[q.key], q.label, 70)).join('') + '</td>' : '')
+       + '</tr>';
   }
   document.getElementById('qt').innerHTML = h;
 }
@@ -3927,6 +3996,7 @@ def api_slice():
     out["count"] = events.query(rows, metric, start, end, grain, filters, group_by,
                                 measure="count")
     out.update(metric=metric, grain=grain, group_by=group_by, days=days,
+               start=start.isoformat(), end=end.isoformat(),
                dims=events.dimension_values(rows, metric), colors=_slice_colors(),
                unit="分" if metric == "points" else "min")
     return jsonify(out)
@@ -3986,8 +4056,25 @@ def _qual_months():
         except Exception:  # noqa: BLE001
             per_day = None
         months.append({"period": period, "per_day": per_day, "answers": data[period]})
-    qs = [{"key": k, "label": lbl} for k, lbl, _t, active in answers.questions("2s") if active]
+    answered = {q for m in data.values() for q in m}
+    # Active questions get a column each; retired ones only if answered, and
+    # retired images (the old pasted charts) share one "charts" column.
+    qs = [{"key": k, "label": lbl, "type": t, "active": bool(active)}
+          for k, lbl, t, active in answers.questions("2s") if active or k in answered]
     return {"questions": qs, "months": months}
+
+
+@app.route("/2s/img/<name>")
+def qual_img(name):
+    """Only the 2s survey's own content-hashed pictures (immutable, so cached
+    for a year). The converter rejects '/', the regex everything else."""
+    import answers
+    from flask import abort, send_from_directory
+    if not answers.IMAGE_RE.match(name):
+        abort(404)
+    resp = send_from_directory(str(answers.VAULT / answers.ASSETS), name)
+    resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    return resp
 
 
 @app.route("/api/2s")
@@ -4112,6 +4199,428 @@ def api_reads():
 # out, so a page load always hits a warm cache instead of waiting 1-3 s for a
 # cold build: today's points every 60s, the rest (main data, the default
 # per-block chart, the weekly table) every 120s, under their 300s TTLs.
+# ── /review + one event view (facts) ──────────────────────────────────────────
+# Retrospective page (2026-12-06, JM: "What did I do, what did I accomplish?").
+# Every section reads the `facts` table (facts.py) the loader below fills from
+# the slice rows, Todoist completions and the task <-> entry links.
+
+import facts as facts_db  # noqa: E402
+import review  # noqa: E402
+import review_html  # noqa: E402
+
+_COMPLETIONS_CACHE_PATH = Path(__file__).parent / ".completions-cache.json"
+_COMPLETIONS_LOCK = threading.Lock()
+_COMPLETIONS_TAIL = 2  # today + yesterday are refetched; older days are history
+
+
+def _fetch_completions_day(day, token):
+    """One local day's Todoist completions, every page (next_cursor), as
+    [{id, task_id, content, project, completed_at, day}], or None on failure."""
+    tz = _tz()
+    since = datetime.combine(day, datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
+    until = datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=tz).astimezone(timezone.utc)
+    base = (f"https://api.todoist.com/api/v1/tasks/completed?since={since:%Y-%m-%dT%H:%M:%SZ}"
+            f"&until={until:%Y-%m-%dT%H:%M:%SZ}&limit=200")
+    url, out = base, []
+    for _ in range(20):
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                data = json.loads(resp.read())
+        except Exception:
+            return None
+        projects = data.get("projects") or {}
+        for it in data.get("items", []):
+            try:
+                loc = datetime.fromisoformat(it["completed_at"].replace("Z", "+00:00")).astimezone(tz)
+            except (KeyError, ValueError, AttributeError):
+                continue
+            out.append({"id": it.get("id"), "task_id": it.get("task_id") or it.get("id"),
+                        "content": it.get("content", ""),
+                        "project": (projects.get(it.get("project_id")) or {}).get("name", ""),
+                        "completed_at": loc.isoformat(timespec="seconds"),
+                        "day": loc.date().isoformat()})
+        nxt = data.get("next_cursor")
+        if not nxt:
+            break
+        url = f"{base}&cursor={nxt}"
+    return out
+
+
+def load_completions(start, end):
+    """Completions on the local days [start, end] (dates), read-only against
+    Todoist, cached on disk per day; the last _COMPLETIONS_TAIL days are
+    always refetched."""
+    today = date.today()
+    days = [start + timedelta(days=i) for i in range((min(end, today) - start).days + 1)]
+    with _COMPLETIONS_LOCK:
+        try:
+            cache = json.loads(_COMPLETIONS_CACHE_PATH.read_text())
+        except Exception:
+            cache = {}
+        tail = today - timedelta(days=_COMPLETIONS_TAIL - 1)
+        todo = [d for d in days if d >= tail or d.isoformat() not in cache]
+        if todo:
+            try:
+                token = (Path.home() / ".config/todoist/token").read_text().strip()
+            except OSError:
+                token = ""
+            if token:
+                with ThreadPoolExecutor(max_workers=8) as ex:
+                    for d, items in zip(todo, ex.map(lambda d: _fetch_completions_day(d, token), todo)):
+                        if items is not None:
+                            cache[d.isoformat()] = items
+                try:
+                    _COMPLETIONS_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False))
+                except Exception:
+                    pass
+    return [it for d in days for it in cache.get(d.isoformat(), [])]
+
+
+def _entry_task_links():
+    """{Toggl entry id: Todoist task id}: lib/task_entries (newest link
+    wins), else the entry-credits link rows. {} when neither is readable."""
+    out = {}
+    events_dir = Path.home() / "vault" / "z_meta" / "events"
+    for p in sorted(events_dir.glob("entry-credits.*.jsonl")):
+        try:
+            lines = p.read_text(errors="replace").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if r.get("kind") == "link" and r.get("id") and r.get("credit"):
+                out[str(r["id"])] = str(r["credit"]).split("@")[0]
+    try:
+        import task_entries  # lib/task_entries.py (data architecture item 1)
+        for r in task_entries.load():
+            if r.get("entry") and r.get("task"):
+                out[str(r["entry"])] = str(r["task"])
+    except Exception:
+        pass
+    return out
+
+
+def _ledger_task_names(start, end):
+    """{task id: name} from the Neon write log's `src` ("did <name>")."""
+    out = {}
+    for e in events.load_ledger(start, end, NEON_LEDGER_DIR):
+        tid = events._task_of(e)
+        src = str(e.get("src") or "")
+        if tid and src:
+            out[tid] = re.sub(r"^(did|did-fast|janus|dtd)\s+", "", src).strip()
+    return out
+
+
+def _name_causes(rows):
+    """Name formula credits after the write that caused them: the neon.db
+    `events` row whose hash is the credit's cause (read-only; e.g. "push
+    (0n!X)"). Rows whose cause is unknown keep no name."""
+    want = sorted({f["cause"] for f in rows})
+    if not want:
+        return
+    try:
+        import sqlite3
+        c = sqlite3.connect(f"file:{facts_db._db_path()}?mode=ro", uri=True, timeout=2)
+        try:
+            found = {}
+            for i in range(0, len(want), 500):
+                chunk = want[i:i + 500]
+                q = f"SELECT hash, src, sheet, col FROM events WHERE hash IN ({','.join('?' * len(chunk))})"
+                for h, src, sheet, col in c.execute(q, chunk):
+                    name = re.sub(r"^did\s+", "", src or "?")
+                    found[h] = f"{name} ({sheet}!{col})"
+        finally:
+            c.close()
+    except Exception:
+        return
+    for f in rows:
+        f["name"] = found.get(f["cause"])
+
+
+def _facts_loader(lo, hi):
+    """Fact dicts for the local days [lo, hi] (ISO strings): the same points
+    and time rows the slice chart sums (_slice_rows: live Toggl for the last
+    _TOGGL_LIVE_DAYS days, the daily cache beyond), plus Todoist completions,
+    joined to task names and task <-> entry links."""
+    lo_d, hi_d = date.fromisoformat(lo), date.fromisoformat(hi)
+    end = date.today()
+    days = max(1, (end - lo_d).days + 1)
+    had = days in _SLICE_CACHE
+    rows = _slice_rows(days)
+    if not had and days > 120:
+        _SLICE_CACHE.pop(days, None)   # one-off deep window: don't pin it
+    comps = load_completions(lo_d, hi_d)
+    names = {str(c["task_id"]): c["content"] for c in comps}
+    try:
+        names.update({k: v for k, v in _ledger_task_names(lo_d, hi_d).items() if k not in names})
+    except Exception:
+        pass
+    out = []
+    for r in rows:
+        if r["metric"] != "points" or not (lo <= r["day"] <= hi):
+            continue
+        out.append({"day": r["day"], "kind": "points", "ts": r["ts"], "task": r.get("task"),
+                    "name": names.get(r.get("task") or ""), "project": r["project"],
+                    "surface": r["source"], "via": r.get("via") or None, "minutes": None,
+                    "fen": r["value"], "ref": None, "cause": r.get("cause"), "count": r.get("count", 1)})
+    _name_causes([f for f in out if f["cause"] and not f["name"]])
+    # Time: one entry at a time through events.time_events so each fact keeps
+    # its entry id and description (the slice rows drop both).
+    live_days = min(days, _TOGGL_LIVE_DAYS)
+    live_floor = (end - timedelta(days=live_days - 1)).isoformat()
+    links = _entry_task_links()
+    idx, cut = events.jmsource_index("time"), events.time_cutover()
+    proj = lambda pid: PROJECT_ID_TO_CODE.get(pid, "no project") if pid else "no project"  # noqa: E731
+    tz = _tz()
+    if hi >= live_floor:
+        for e in _fetch_toggl_entries(live_days, end=end):
+            for r in events.time_events([e], idx, cut, proj, tz):
+                if max(lo, live_floor) <= r["day"] <= hi:
+                    eid = str(e.get("id"))
+                    out.append({"day": r["day"], "kind": "time", "ts": r["ts"], "task": links.get(eid),
+                                "name": e.get("description") or "", "project": r["project"],
+                                "surface": r["source"], "via": r.get("via") or None,
+                                "minutes": r["value"], "fen": None, "ref": eid, "cause": None, "count": 1})
+    older = [d for d in review.days_between(lo, hi) if d < live_floor]
+    if older:
+        daily, _ = load_toggl_daily_cache()
+        for r in events.time_events_from_daily_cache(daily, older):
+            out.append({"day": r["day"], "kind": "time", "ts": None, "task": None, "name": None,
+                        "project": r["project"], "surface": r["source"], "via": None,
+                        "minutes": r["value"], "fen": None, "ref": None, "cause": None, "count": 0})
+    for c in comps:
+        out.append({"day": c["day"], "kind": "completion", "ts": c["completed_at"],
+                    "task": str(c["task_id"]), "name": c["content"], "project": c.get("project"),
+                    "surface": None, "via": None, "minutes": None, "fen": None,
+                    "ref": c.get("id"), "cause": None, "count": 1})
+    return out
+
+
+def load_facts(start, end, kinds=None):
+    """Facts dated [start, end] (ISO), through the neon.db cache."""
+    today = date.today().isoformat()
+    if start > today:
+        return []
+    rows, _info = facts_db.ensure(start, min(end, today), _facts_loader, today=today, kinds=kinds)
+    return rows
+
+
+def _review_balances(w):
+    """[{label, delta}] for each 2026 Cache row computable from daily values,
+    plus notes for the ones that are not."""
+    start, last = w["start"], w["last"]
+    today = date.today().isoformat()
+    y0 = date(date.fromisoformat(start).year, 1, 1)
+    year = [y0 + timedelta(days=i) for i in range((date.fromisoformat(last) - y0).days + 1)]
+    cards = review.ZERO_N_BALANCES + [c for c in TARGET_CACHE_CARDS if "sheet" in c]
+    out, notes = [], []
+    rows = _neon_book_reads().date_rows("0n", year, sorted({c["col"] for c in cards})) or {}
+    if not rows:
+        notes.append("Neon book unavailable: 0n balances skipped.")
+    for c in cards:
+        if rows:
+            d = review.balance_delta({k: v.get(c["col"]) for k, v in rows.items()}, c, start, last, today)
+            out.append({"label": c["label"], "delta": d})
+    pts = load_points_all()
+    for c in TARGET_CACHE_CARDS:
+        if "points" in c:
+            vals = {d.isoformat(): (pts.get(d.isoformat()) or {}).get(c["points"]) for d in year}
+            out.append({"label": c["label"], "delta": review.balance_delta(vals, c, start, last, today)})
+    colors = {c["label"]: c.get("color") for c in CACHE_CARDS + TARGET_CACHE_CARDS}
+    for r in out:
+        r["color"] = colors.get(r["label"])
+    notes.append("hcb:io (hcbi X388) skipped: it sums four hcbi formula blocks with no daily series to diff.")
+    return out, notes
+
+
+def _review_slipped(w, goal_rows):
+    out = {"deferred": review.repeat_deferrals(review.read_defer_rows(), w["start"], w["end"])}
+    days = review.days_between(w["start"], w["last"])
+    nbr = _neon_book_reads()
+    try:
+        names, _ = nbr.row("0n", 1, review.HABIT_COLS)
+        worth, _ = nbr.row("0n", 2, review.HABIT_COLS)
+        first = date.fromisoformat(w["start"]) - timedelta(days=review.ACTIVE_LOOKBACK)
+        span = [first + timedelta(days=i) for i in range((date.fromisoformat(w["last"]) - first).days + 1)]
+        rows = nbr.date_rows("0n", span, review.HABIT_COLS) or {}
+        out["habits"] = review.missed_habits(rows, names or {}, worth or {}, days, date.today().isoformat())
+    except Exception as e:  # noqa: BLE001
+        out["habits"], out["habits_error"] = [], f"{type(e).__name__}: {e}"
+    out["idle_goals"] = [g for g in goal_rows if not g["tasks"] and not review.is_points_goal(g["text"])
+                         and not (g.get("verdict") or "").startswith("✅")]
+    return out
+
+
+def _review_words(w):
+    days = review.days_between(w["start"], w["last"])
+    try:
+        rows = _neon_book_reads().date_rows("0s897", [date.fromisoformat(d) for d in days],
+                                            ["E", "G", "H", "I"]) or {}
+    except Exception:
+        rows = {}
+    return {"zero_s": review.zero_s(rows),
+            "journal": review.journal_entries(w["start"], w["end"]),
+            "meetings": review.meetings(w["start"], w["end"]),
+            "reviews": review.review_docs(w["start"], w["end"])}
+
+
+def _build_review(period, offset, start=None, end=None):
+    today = date.today()
+    w = review.window(period, offset, today, start, end)
+    out = {"window": w, "notes": []}
+    cur = load_facts(w["start"], w["end"])
+    prev = load_facts(w["prev_start"], w["prev_end"], kinds=("points", "time"))
+    comps = [{"task_id": f["task"], "id": f["ref"], "content": f["name"], "project": f["project"],
+              "day": f["day"]} for f in cur if f["kind"] == "completion"]
+    try:
+        goals = review.goals_for(w["start"], w["end"])
+    except Exception as e:  # noqa: BLE001
+        goals = []
+        out["notes"].append(f"goals unreadable: {e}")
+    out["accomplished"] = review.accomplished(comps, cur, goals)
+    out["goals"] = review.goal_status(goals, out["accomplished"])
+    out["time"] = review.time_delta(cur, prev, w)
+    out["returns"] = review.returns(cur, prev, w)
+    for key, fn in (("balances", lambda: _review_balances(w)),
+                    ("slipped", lambda: _review_slipped(w, out["goals"])),
+                    ("words", lambda: _review_words(w))):
+        try:
+            v = fn()
+        except Exception as e:  # noqa: BLE001 (one section failing must not blank the page)
+            v = None
+            out["notes"].append(f"{key}: {type(e).__name__}: {e}")
+        if key == "balances" and v is not None:
+            out["balances"], notes = v
+            out["notes"] += notes
+        else:
+            out[key] = v
+    out["fen"] = round(sum(f["fen"] or 0 for f in cur if f["kind"] == "points"))
+    out["minutes"] = round(sum(f["minutes"] or 0 for f in cur if f["kind"] == "time"))
+    out["colors"] = _slice_colors()
+    return out
+
+
+_REVIEW_CACHE: dict = {}
+_REVIEW_TTL = 120.0
+
+
+@app.route("/api/review")
+def api_review():
+    period = request.args.get("period", "week")
+    if period not in review.PERIODS:
+        return jsonify({"error": f"period must be one of {', '.join(review.PERIODS)}"}), 400
+    offset = _parse_offset(request.args.get("offset"))
+    try:
+        start = date.fromisoformat(request.args["start"]) if request.args.get("start") else None
+        end = date.fromisoformat(request.args["end"]) if request.args.get("end") else None
+    except ValueError:
+        return jsonify({"error": "start/end must be YYYY-MM-DD"}), 400
+    key = (period, offset, start, end)
+    hit = _REVIEW_CACHE.get(key)
+    if hit and time.time() - hit[0] < _REVIEW_TTL and request.args.get("fresh") != "1":
+        return jsonify(hit[1])
+    payload = _build_review(period, offset, start, end)
+    _REVIEW_CACHE[key] = (time.time(), payload)
+    return jsonify(payload)
+
+
+@app.route("/review")
+def review_page():
+    return review_html.page(_SHARED_STYLE, _SHARED_JS_HEAD)
+
+
+def _bucket_span(grain, bucket):
+    """[first, last] ISO days a slice bucket covers."""
+    d0 = date.fromisoformat(bucket[:10])
+    if grain == "week":
+        return d0.isoformat(), (d0 + timedelta(days=6)).isoformat()
+    if grain == "month":
+        return d0.isoformat(), (_add_month(d0) - timedelta(days=1)).isoformat()
+    return d0.isoformat(), d0.isoformat()
+
+
+@app.route("/api/slice/detail")
+def api_slice_detail():
+    """The events behind one bar segment (or one /review row): facts for the
+    metric, bucket and group value, with task names. `task=` lists one
+    task's facts instead."""
+    metric = request.args.get("metric", "points")
+    grain = request.args.get("grain", "day")
+    group_by = request.args.get("group_by", "project")
+    bucket = request.args.get("bucket", "")
+    if metric not in ("points", "time", "completion") or grain not in ("day", "week", "month", "block") \
+            or group_by not in ("project", "source", "tool"):
+        return jsonify({"error": "bad metric, grain, or group_by"}), 400
+    try:
+        lo, hi = _bucket_span(grain, bucket) if bucket else (None, None)
+        s, e = request.args.get("start"), request.args.get("end")
+        if s:
+            date.fromisoformat(s)
+            lo = max(lo, s) if lo else s
+        if e:
+            date.fromisoformat(e)
+            hi = min(hi, e) if hi else e
+    except ValueError:
+        return jsonify({"error": "bad bucket/start/end"}), 400
+    if not lo or not hi:
+        return jsonify({"error": "need bucket or start+end"}), 400
+    task = request.args.get("task")
+    rows = load_facts(lo, hi)
+    if task:
+        rows = [f for f in rows if f.get("task") == task]
+    elif metric == "completion":
+        rows = [f for f in rows if f["kind"] == "completion"]
+    else:
+        filters = {k: [v for v in request.args.get(k, "").split(",") if v] for k in ("project", "source")}
+        rows = review.detail(rows, metric, grain, bucket, group_by, request.args.get("key"),
+                             filters, events.bucket_of)
+    out = [{"day": f["day"], "ts": f.get("ts"), "kind": f["kind"],
+            "name": review.clean_name(f.get("name") or "") or None, "task": f.get("task"),
+            "via": f.get("via"), "surface": f.get("surface"), "project": f.get("project"),
+            "value": round(f["fen"] if f["kind"] == "points" else (f["minutes"] or 0), 1)
+            if f["kind"] != "completion" else None,
+            "cause": f.get("cause"), "ref": f.get("ref")} for f in rows]
+    total = round(sum(r["value"] or 0 for r in out if r["kind"] == metric), 1)
+    return jsonify({"rows": out[:500], "n": len(out), "total": total, "start": lo, "end": hi,
+                    "unit": "分" if metric == "points" else ("min" if metric == "time" else "")})
+
+
+# System health: task_coverage.measure() reads 7 days of slice rows plus a
+# Toggl fetch; seconds of work, so it runs in the background and is served
+# from memory for _COVERAGE_TTL.
+_COVERAGE = {"ts": 0.0, "payload": None, "running": False}
+_COVERAGE_TTL = 1800.0
+_COVERAGE_LOCK = threading.Lock()
+
+
+def _coverage_refresh():
+    try:
+        sys.modules.setdefault("dashboard", sys.modules[__name__])  # task_coverage imports us by name
+        import task_coverage
+        payload = task_coverage.measure()
+        _COVERAGE.update(ts=time.time(), payload=payload)
+    except Exception as e:  # noqa: BLE001
+        print(f"coverage: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    finally:
+        _COVERAGE["running"] = False
+
+
+@app.route("/api/coverage")
+def api_coverage():
+    with _COVERAGE_LOCK:
+        stale = time.time() - _COVERAGE["ts"] > _COVERAGE_TTL
+        if stale and not _COVERAGE["running"]:
+            _COVERAGE["running"] = True
+            threading.Thread(target=_coverage_refresh, name="coverage", daemon=True).start()
+    if _COVERAGE["payload"] is None:
+        return jsonify({"pending": True})
+    return jsonify({**_COVERAGE["payload"], "age_s": round(time.time() - _COVERAGE["ts"])})
+
+
 WARM_POINTS_EVERY = 60.0
 WARM_DATA_EVERY = 120.0
 

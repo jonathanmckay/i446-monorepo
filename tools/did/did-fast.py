@@ -4701,6 +4701,14 @@ def main():
 
     # 1. Parse
     items = parse_input(raw)
+    # Neon writes name their task ($JMSOURCE_TASK -> lib/jmsource.write_context,
+    # 2026-12-06): a single item closed by id is that task; a batch takes none
+    # from the env, since one env var can't name each item (routed writes carry
+    # a per-item "task" instead, _task_field).
+    if len(items) == 1 and task_id_override:
+        os.environ["JMSOURCE_TASK"] = str(task_id_override)
+    elif len(items) > 1:
+        os.environ.pop("JMSOURCE_TASK", None)
     if rate_based:
         for _it in items:
             _it.rate_based = True
@@ -5378,6 +5386,9 @@ def main():
         return None
     # Keyed per result (name + range), not per name: a per-block split
     # (split_results_by_block) creates several same-name entries.
+    # The task each range entry is FOR (toggl_cli create --task -> task-entries).
+    toggl_task = {_toggl_key(r): str((r.todoist_task or {}).get("id") or "")
+                  for r in fast if r.item.time_range}
     toggl_items = [(_toggl_key(r), r.item.name, r.item.time_range,
                     _resolve_toggl_project(r),
                     r.item.target_date,
@@ -5433,6 +5444,8 @@ def main():
             for tag in tags:
                 cmd.extend(["--tag", tag])
             cmd.extend(["--date", today_str])
+            if toggl_task.get(key):
+                cmd.extend(["--task", toggl_task[key]])
             try:
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
                 out = proc.stdout.strip()
@@ -5683,6 +5696,7 @@ def main():
         _note_entry_points(output, entry, toggl_stop,
                            target_date_iso(r.item.target_date, _daytime.today()),
                            companion_of=r.item.tag_companion_of)
+        _note_task_entry(entry, r, toggl_stop)
         if not (points_only or past_target or no_credit):
             _note_open_credit(output, entry, r,
                               target_date_iso(r.item.target_date, _daytime.today()), toggl_stop)
@@ -5975,7 +5989,30 @@ def _note_open_credit(output: dict, entry: dict, r, day_iso: str,
         pass
 
 
+_TASK_ENTRIES: list = []   # (task id, entry id) pairs, recorded once the writes landed
+
+
+def _note_task_entry(entry: dict, r, toggl_stop: Optional[dict]) -> None:
+    """The entry this result's task was worked in (the range did-fast created,
+    or the timer it stopped for this name): lib/task_entries keeps the link."""
+    try:
+        if entry.get("step") in ("refused", "skipped") or r.item.tag_companion_of:
+            return
+        tid = (entry.get("todoist") or {}).get("id") or (r.todoist_task or {}).get("id")
+        eid = _entry_point_id(entry, toggl_stop)
+        if tid and eid:
+            _TASK_ENTRIES.append((str(tid), str(eid)))
+    except Exception:  # noqa: BLE001 -- a record must not cost the completion
+        pass
+
+
 def _record_entry_points(output: dict) -> None:
+    try:
+        import task_entries
+        for tid, eid in _TASK_ENTRIES:
+            task_entries.record(tid, eid, "did-fast")
+    except Exception:  # noqa: BLE001
+        pass
     try:
         import entry_points
         for day, pts in (output.get("entry_points") or {}).items():

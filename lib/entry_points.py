@@ -261,7 +261,21 @@ def _take(d: Path, c: dict, day: str, entry_id) -> int:
     record(day, {str(entry_id): c["pts"]}, f"credit {c['credit']}")
     _append_credit(d, {"kind": "link", "credit": c["credit"], "id": str(entry_id), "day": day})
     c["links"].append((day, str(entry_id)))
+    _link_task(str(c["credit"]).split("@", 1)[0], entry_id, "credit")
     return c["pts"]
+
+
+def _link_task(task, entry_id, src: str) -> None:
+    """A credit id is "<task id>@<day>": linking it links that task to the
+    entry for good (lib/task_entries, 2026-12-06). Never raises."""
+    try:
+        if re.fullmatch(r"[A-Za-z0-9]{10,}", task or ""):
+            if str(Path(__file__).parent) not in sys.path:
+                sys.path.insert(0, str(Path(__file__).parent))
+            import task_entries
+            task_entries.record(task, entry_id, src)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _epoch(at) -> float | None:

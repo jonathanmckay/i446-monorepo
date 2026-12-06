@@ -486,7 +486,11 @@ def main() -> int:
     ap.add_argument("value", nargs="?")
     ap.add_argument("--move-only", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--task", help="Todoist id of the habit card this backfill closes: "
+                    "its Neon writes journal it ($JMSOURCE_TASK)")
     a = ap.parse_args()
+    if a.task:
+        os.environ["JMSOURCE_TASK"] = a.task
 
     a.habit, a.date, a.value = split_args(a.habit, a.date, a.value)
     today = daytime.today()

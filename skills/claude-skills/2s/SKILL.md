@@ -10,6 +10,8 @@ user-invocable: true
 work is built: which work keeps coming back, who or what else could carry it,
 and what would raise output without raising JM's hours.
 
+**First, open the retrospective** for the reviewed month in Chrome: `http://ix:5558/review?period=month&start=YYYY-MM-DD&end=YYYY-MM-DD` with the label-month's first Sunday and last Saturday (`period=month&offset=N` alone pages calendar months, which is not JM's month).
+
 ```
 /2s                 # the last completed month (today, 2026-12-06: 2026-11)
 /2s 11 | 2026-11    # a named label-month
@@ -62,9 +64,19 @@ wins, history kept), indexed into `~/.local/share/neon/answers.db` on Ix
 by the dashboard, and rendered at **http://ix:5558/2s** (every month, every
 question, 分/d per label-month, a filter box). The `18-24 2s qual` sheet in
 计分卡 was imported once (2018-01 → 2026-12, 1,087 answers, parity checked
-cell for cell) and is retired: never write it again. Its Pic column (in-cell
-images) did not migrate. Retired questions stay in `answers.QUESTIONS` with
-`active=False`, so old answers keep a label.
+cell for cell) and is retired: never write it again. Retired questions stay
+in `answers.QUESTIONS` with `active=False`, so old answers keep a label.
+
+**Pictures.** The month's picture is the `pic` question: drag the file into
+the form's field and save. It is copied to `~/vault/z_asts/g245--2s--<period>-pic-<sha8>.<ext>`
+(content-hashed, so a replaced picture never rewrites a file an older
+journal line points at; photos over 1MB become 2400px JPEG q90, charts stay
+PNG) and the journal stores that vault path. `/2s` shows it per month, with
+the old pasted charts (Toggl donuts, 分 donut, daily bars, m5c7 org chart)
+as thumbnails in one "charts" column. All 215 in-cell images of both 2s
+sheets came over on 2026-12-06 (`2s-qual.py --backfill-images`, via
+`lib/xlsx_images.py`; 203 month slots, the 12 the two sheets shared taken
+once, qual sheet first; 97MB). Full-resolution originals stay in the xlsx.
 
 ### 2. Goals
 
