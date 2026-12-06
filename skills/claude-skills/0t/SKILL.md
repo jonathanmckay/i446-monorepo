@@ -26,7 +26,7 @@ here. dtd and the Ix cron run without it and stay exit 0.
 | 0 | Done, clean | Report |
 | 1 | Real failure | Fallback |
 | 2 | Bad date, or an override that didn't save; nothing was done | Show the message, fix the command |
-| 3 | A hole over 5m; everything else finished | Show the stderr block as it stands and offer the fills |
+| 3 | A hole over 5m; everything else finished | Run **Suggest fills** (below), then show its table and wait |
 | 4 | A task over 150m awaits JM's override; everything else finished | Show the warning and wait for JM: split it, relabel it, or `/0t ok <date>` |
 
 Optional date arg = the day to close out. Default: actual yesterday.
@@ -38,7 +38,7 @@ Optional date arg = the day to close out. Default: actual yesterday.
 | `/0t` | Full run for yesterday, then the time checksum |
 | `/0t --check [YYYY-MM-DD]` | Checksum only, nothing written. Rerun it after filling |
 | `/0t YYYY-MM-DD` (older than yesterday) | Same as `--check`: a past date is read-only. Credit that day with `/0n 0t <date>` |
-| `/0t fill 1,3,5` | Create the suggested entries for numbered gaps, then rerun the check |
+| `/0t fill 1,3,5` | Create the suggested entries for numbered gaps (the evidence-based ones from **Suggest fills** when this session made them), then rerun the check |
 | `/0t ok YYYY-MM-DD` | Override that day's over-150m warnings. The date is required |
 
 `/0t fill` runs (same spec syntax as `/2n fill`: `2=family time @xk87`, `4=@睡觉`):
@@ -46,6 +46,35 @@ Optional date arg = the day to close out. Default: actual yesterday.
 ```bash
 python3 ~/i446-monorepo/tools/2n/2n-coverage.py --state ~/.local/state/jm/0t-gaps.json --fill "<spec>"
 ```
+
+### Suggest fills (holes, JM 2026-12-06)
+
+Whenever the checksum reports holes (exit 3, or `--check` with holes), run
+`/auton156`'s steps 2-3 over them **as suggestions only**: never create a Toggl
+entry until JM answers. The checksum's own guess just copies the
+neighbour's name; this one comes from what he did.
+
+1. Each hole in `time_checksum.gaps` carries `evidence` (prompts typed here,
+   neon writes; `null` plus `evidence_error` if the logs couldn't be read).
+   Prompts only cover sessions on this host: a hole with no evidence may be
+   time on the other Mac, not idle time.
+2. In one batch: Todoist `find-activity` for the day (completed tasks; the
+   local completions file only holds today) and calendar `list-events`.
+3. Apply `/auton156`'s fill table and entry rules per hole (calendar > completed
+   task > prompts/neon writes serve the task they belong to, often the entry
+   just before or after > `sleep?` > absorbed by the neighbour).
+4. Show one table and stop:
+
+   ```
+   | # | Gap | Suggest | Project | From | Checksum guessed |
+   |---|---|---|---|---|---|
+   | 1 | 20:29–20:41 | log food update neon | hcb | prompts | -1g @g245 |
+   ```
+
+   followed by the `/0t ok` line if long tasks are open. When JM answers
+   `/0t fill 1` (or "yes"), expand each number to its explicit form,
+   `--fill "1=log food update neon @hcb"`, so the run doesn't fall back to the
+   stored neighbour guess. A number he overrides (`2=...`) is used verbatim.
 
 `/0t ok <date>` runs the line below, **only when JM's own message asks for it.
 Claude never overrides on its own initiative, not even to clear a warning at

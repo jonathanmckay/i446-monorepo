@@ -83,4 +83,5 @@
 # ix-memory sampler for /1-i446 (2026-11-03)
 */15 * * * * /usr/bin/python3 $HOME/i446-monorepo/tools/vault/ix_mem_sample.py >/dev/null 2>&1 || $HOME/bin/cron-alert.sh ix_mem sample_failed "ix_mem_sample.py exited non-zero"
 # group-stall: one 😈 card listing task groups (grp parents) with no input moved in 7 days: re-value / delegate / drop
-25 4 * * * python3 $HOME/i446-monorepo/tools/did/group_stall.py >> $HOME/i446-monorepo/tools/did/.group-stall.log 2>&1
+# Disabled 2026-12-06: JM found the card not useful.
+# 25 4 * * * python3 $HOME/i446-monorepo/tools/did/group_stall.py >> $HOME/i446-monorepo/tools/did/.group-stall.log 2>&1

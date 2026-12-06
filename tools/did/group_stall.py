@@ -25,7 +25,7 @@ DEFER_LIMIT times (lib/defer_log.py counts them across hosts) is listed once it
 is due again. Closing the card acknowledges the count, so the task is listed
 again only after DEFER_LIMIT more deferrals.
 
-Runs daily from Ix cron (config/ix.crontab). `--dry-run` prints and writes
+Retired 2026-12-06 (main() exits unless --force). Ran daily from Ix cron (config/ix.crontab). `--dry-run` prints and writes
 nothing.
 """
 from __future__ import annotations
@@ -203,7 +203,14 @@ def run(today: date, *, find=None, request=None, state: dict | None = None,
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--force", action="store_true", help="run although retired")
     a = ap.parse_args()
+    # Retired 2026-12-06: JM found the card not useful. The Ix cron line can't
+    # be removed programmatically (crontab writes hang there), so the job
+    # exits here; config/ix.crontab has it commented out for the next install.
+    if not a.force:
+        print(f"{datetime.now().isoformat(timespec='seconds')} group_stall: retired, skipped")
+        return 0
     res = run(daytime.today(), dry_run=a.dry_run)
     if not a.dry_run:
         tmp = STATE.with_suffix(".tmp")

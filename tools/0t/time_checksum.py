@@ -29,6 +29,7 @@ STATE_PATH = Path.home() / ".local/state/jm/0t-gaps.json"   # NOT /2n's: an unat
 # state files (see mark-completed.py's mirror). Losing one costs a repeat warning.
 OVERRIDE_DIR = Path.home() / "vault/g245"
 _COV_PATH = Path(__file__).resolve().parent.parent / "2n" / "2n-coverage.py"
+_EVIDENCE_PATH = Path(__file__).resolve().parent.parent / "auton156" / "evidence.py"
 
 
 def load_coverage(tz):
@@ -134,6 +135,37 @@ def check(day: dt.date, entries: list[dict], cov, *, use_calendar: bool,
             "missing_min": missing, "gaps": gaps, "long_entries": long_}, a
 
 
+def attach_evidence(day: dt.date, report: dict, audit: dict) -> None:
+    """Give each hole the local evidence /auton156 reads (neon writes, cards
+    closed, prompts typed here), so the /0t skill can suggest fills from what JM
+    did rather than the neighbour's name (JM 2026-12-06). One pass over all the
+    holes: prompt_events reads every session log touched since the day.
+    Ranges come from the audit's datetimes, not the report's HH:MM strings (a
+    hole ending at midnight reads 00:00), converted to the system zone the logs
+    use, as evidence._naive does. A failure only costs the evidence."""
+    gaps = report.get("gaps") or []
+    if not gaps:
+        return
+    try:
+        spec = importlib.util.spec_from_file_location("evidence_auton156", _EVIDENCE_PATH)
+        ev = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(ev)
+        by_id = {g["id"]: g for g in audit["days"][0]["gaps"]}
+        ranges = {g["id"]: (by_id[g["id"]]["start"].astimezone().replace(tzinfo=None),
+                            by_id[g["id"]]["end"].astimezone().replace(tzinfo=None)) for g in gaps}
+        allr = list(ranges.values())
+        events = sorted(ev.ledger_events(allr, day) + ev.completed_events(allr, day)
+                        + ev.prompt_events(allr, day), key=lambda e: e[0])
+    except Exception as e:  # noqa: BLE001
+        for g in gaps:
+            g["evidence"] = None
+        report["evidence_error"] = f"{type(e).__name__}: {e}"
+        return
+    for g in gaps:
+        lo, hi = ranges[g["id"]]
+        g["evidence"] = [f"{t:%H:%M} {kind:<6} {text}" for t, kind, text in events if lo <= t < hi]
+
+
 def _usable(g: dict) -> bool:
     return not g["fill"].startswith(("?", "multiple:"))
 
@@ -171,6 +203,10 @@ def render(report: dict | str) -> str:
                                           g["before"] and f"before {g['before']}") if x)
             what = f'{g["fill"]} @{g["code"]} ({g["confidence"]})' if _usable(g) else "no suggestion"
             L.append(f"  #{g['id']} {g['start']}–{g['end']} {g['minutes']}m → {what}" + (f"  [{side}]" if side else ""))
+            for line in (g.get("evidence") or [])[:8]:
+                L.append(f"      {line[:110]}")
+            if len(g.get("evidence") or []) > 8:
+                L.append(f"      … {len(g['evidence']) - 8} more")
     if long_:
         L += ["", f"Warnings, {_LONG} with no review:"]
         for x in long_:
@@ -234,6 +270,7 @@ def run(day: dt.date, tz, *, interactive: bool, ok_long: bool = False) -> dict:
     if ok_long:
         _apply_override(day, report)
     if interactive and audit is not None:
+        attach_evidence(day, report, audit)
         cov.STATE_PATH = STATE_PATH
         cov.save_state(audit)
     return report
