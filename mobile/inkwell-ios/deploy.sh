@@ -48,9 +48,16 @@ SCHEMES=$(head -1 "$TRIGGER" 2>/dev/null)
          -allowProvisioningUpdates -derivedDataPath build/DerivedData build 2>&1 \
          | grep -iE "errSec|CodeSign failed|BUILD SUCCEEDED|BUILD FAILED|error:"; then :; fi
     echo "--- install $s ---"
-    xcrun devicectl device install app --device "$DEVICE" \
-      "build/DerivedData/Build/Products/Debug-iphoneos/$s.app" 2>&1 \
-      | grep -iE "App installed|bundleID|error|failed" || echo "install: no output"
+    # The first install of a run often hits CoreDeviceError 4000 while the
+    # device tunnel is still coming up (2026-12-05: dtd failed twice as first
+    # scheme, janus/Inkwell after it installed). Retry once after a pause.
+    for attempt in 1 2; do
+      OUT=$(xcrun devicectl device install app --device "$DEVICE" \
+        "build/DerivedData/Build/Products/Debug-iphoneos/$s.app" 2>&1)
+      echo "$OUT" | grep -iE "App installed|bundleID|error|failed" || echo "install: no output"
+      echo "$OUT" | grep -q "App installed" && break
+      [ $attempt = 1 ] && { echo "install $s: retrying in 10s"; sleep 10; }
+    done
   done
   echo "=== deploy done ==="
 } > "$LOG" 2>&1
