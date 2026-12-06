@@ -29,6 +29,7 @@ from __future__ import annotations
 import datetime as dt
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import urllib.request
@@ -152,7 +153,9 @@ def main(argv: list, now: dt.datetime | None = None) -> int:
     print(f"{stamp} {len(hits)} commit(s) on GitHub today, latest: {hits[0][2][:60]!r}")
     if check:
         return 0
-    r = subprocess.run([sys.executable, str(DID_FAST), HABIT], capture_output=True, text=True, timeout=180)
+    # launchd run, not JM: tag it so JM Dash files it under "auto" (2026-12-06).
+    r = subprocess.run([sys.executable, str(DID_FAST), HABIT], capture_output=True, text=True, timeout=180,
+                       env={**os.environ, "JMSOURCE_VIA": "push_auto"})
     out = (r.stdout or "").strip()
     print(f"{stamp} did-fast rc={r.returncode}: {out[-300:]}")
     try:

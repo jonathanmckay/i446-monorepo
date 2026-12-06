@@ -31,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.home() / "i446-monorepo/lib"))
 from neon import excel as neon_excel  # noqa: E402  excel-http daemon client (Neon reads)
+from neon import weeks  # noqa: E402  4-4-5 label-months (/2s month = its weeks)
 
 IX_OSA = Path.home() / ".claude/skills/_lib/ix-osa.sh"
 SCORECARD = "计分卡  2s, 3s.xlsx"   # note: two spaces before 2s
@@ -162,18 +163,21 @@ def normalize_value(v: str) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("month", nargs="?", default=None,
-                    help="4 | april | 2026-04 (default: previous month)")
-    ap.add_argument("--year", type=int, default=date.today().year)
+                    help="4 | april | 2026-04: a 4-4-5 label-month (default: the last one completed)")
+    ap.add_argument("--year", type=int, default=None)
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
+    today = date.today()
     if a.month is None:
-        # /2s is a month-end review — default to the month that just ended.
-        first = date.today().replace(day=1)
-        prev = first.replace(year=first.year - 1, month=12) if first.month == 1 \
-            else first.replace(month=first.month - 1)
-        year, month = prev.year, prev.month
+        # The month that just ended on the 4-4-5 ladder the M.1 row aggregates,
+        # not the calendar month (on 11-29 November is done; on 10-02 9.5 isn't).
+        year, month = weeks.last_complete_label_month(today)
     else:
-        year, month = parse_month(a.month, a.year)
+        # A bare month is the latest label-month M that has started, so "12"
+        # typed in January is last December, not next year's row.
+        year, month = parse_month(a.month, a.year or today.year)
+        if a.year is None and weeks.label_month_sundays(year, month)[0] > today:
+            year -= 1
 
     raw = read_neon_month(month)
     src_row, vals = raw[0], raw[1:]

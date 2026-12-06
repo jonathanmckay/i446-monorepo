@@ -86,3 +86,26 @@ def fiscal_week_label(d: date) -> str:
             return "%d.%d" % (month, ordinal - cum)
         cum += quota
     return "1.1"  # 53rd-Sunday year: rolls into next year's week 1
+
+
+def label_month_sundays(year: int, month: int) -> list[date]:
+    """Sundays of label-month `month` of fiscal year `year`, in order: the
+    month as JM counts it for /2s (4 Sun-Sat weeks, 5 in months 3/6/9/12).
+    Built from WEEK_QUOTA ordinals, so a 53rd Sunday (which
+    fiscal_week_label rolls into the next 1.1) never lands in January."""
+    if not 1 <= month <= 12:
+        raise ValueError(f"label-month must be 1..12, got {month}")
+    first = first_sunday_of_year(year)
+    start = sum(WEEK_QUOTA[:month - 1])
+    return [first + timedelta(days=7 * (start + i)) for i in range(WEEK_QUOTA[month - 1])]
+
+
+def last_complete_label_month(today: date) -> tuple[int, int]:
+    """(year, month) of the latest label-month whose last week ended before
+    `today` (on 2026-12-06, with 12.1 already done, still November)."""
+    year, month = today.year, 12
+    while True:
+        sundays = label_month_sundays(year, month)
+        if sundays[-1] + timedelta(days=6) < today:
+            return year, month
+        year, month = (year - 1, 12) if month == 1 else (year, month - 1)

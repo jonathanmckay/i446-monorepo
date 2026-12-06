@@ -5,8 +5,9 @@ Every row is {metric, ts, day, project, source, via, value}:
   ts       local ISO timestamp, or None when only the day is known
   day      YYYY-MM-DD
   project  0分 column label (i9, m5, 个, ...) for points; Toggl code for time
-  source   cli | 1p-app | 3p-app | watch | unknown   (see lib/jmsource.py)
-  via      the specific tool (did-fast, excel, ...), or "" when unknown
+  source   the surface JM worked through (SURFACES below), derived at read
+           time from lib/jmsource's per-host log, so history re-derives
+  via      the specific tool (did-fast, janus, formula, ...), or "" when unknown
 
 query() then filters, groups by project or source, and buckets by
 day / week / month / 2-hour block, so one chart can slice either metric by
@@ -16,11 +17,12 @@ are testable without Excel, Toggl, or the ledger on disk.
 
 from __future__ import annotations
 
+import bisect
 import json
 import os
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -32,6 +34,154 @@ UNATTRIBUTED_VIA = "unattributed"
 
 BRANCHES = [("卯", 4), ("辰", 6), ("巳", 8), ("午", 10), ("未", 12),
             ("申", 14), ("酉", 16), ("戌", 18), ("亥", 20)]
+
+# ── Surfaces (2026-12-06, JM: "CLI (Straylight), CLI (Ix), Copilot
+# (Straylight), and iOS for now") ───────────────────────────────────────────
+S_STRAYLIGHT = "CLI (Straylight)"
+S_IX = "CLI (Ix)"
+S_COPILOT = "Copilot (Straylight)"
+S_IOS = "iOS"
+S_AUTO = "auto"        # daemons, and formula credits no human write explains
+S_UNKNOWN = "unknown"  # nothing to match: before the log, or an untagged writer
+SURFACES = (S_STRAYLIGHT, S_IX, S_COPILOT, S_IOS, S_AUTO, S_UNKNOWN)
+
+AUTO_VIAS = {"build-order-daemon", "push_auto", "hcbio_c", "plan", "plan2", "snapshot"}
+IOS_VIAS = {"janus-mobile", "dtd-web", "wakeup", "wakeup_server"}
+# Until dtd.py tagged its children dtd-web and push_auto tagged its did-fast
+# run (2026-12-06), both logged as bare did-fast on Ix with no ssh and no tty.
+# Before that moment the hour separates them: push_auto fires 04:15-06:59,
+# the phone the rest of the day. After it, an untagged one is a daemon.
+VIA_TAG_CUTOVER = "2026-12-06T07:30:00"
+_PHONE_VIAS = {"did-fast", "quick-close", "defer-fast"}
+_MATCH_WINDOW_S = 300  # did-fast logs at start, then writes; batches run long
+
+
+def _naive_local(r: dict) -> str | None:
+    """A source-log row's time on this host's wall clock, naive ISO: the
+    same clock excel-http stamps ledger rows with. Derived from the UTC `ts`,
+    not `local` (which follows /travel's active zone)."""
+    ts = r.get("ts")
+    if ts:
+        try:
+            return datetime.fromisoformat(ts).astimezone().replace(tzinfo=None).isoformat(timespec="seconds")
+        except ValueError:
+            pass
+    loc = r.get("local") or ""
+    return loc[:19] or None
+
+
+def surface_of(r: dict) -> str:
+    """A jmsource log row → surface."""
+    via, src = r.get("via") or "", r.get("source") or ""
+    if via in AUTO_VIAS:
+        return S_AUTO
+    if via in IOS_VIAS or src in ("1p-app", "ios"):
+        return S_IOS
+    if src == "copilot" or r.get("copilot"):
+        return S_COPILOT
+    host = (r.get("host") or "").lower()
+    if host == "ix":
+        if r.get("ssh_from") or r.get("tty") or via not in _PHONE_VIAS:
+            return S_IX
+        t = _naive_local(r) or ""
+        if t and t < VIA_TAG_CUTOVER:
+            return S_AUTO if "04" <= t[11:13] <= "06" else S_IOS
+        return S_AUTO
+    if host.startswith(("straylight", "stb01f0205")):
+        return S_STRAYLIGHT
+    return S_UNKNOWN
+
+
+class SurfaceIndex:
+    """Source-log rows by via, for matching ledger writes (which carry via
+    but no host) to the surface that made them."""
+
+    def __init__(self, log_rows: list[dict]):
+        by_via = defaultdict(list)
+        for r in log_rows:
+            if r.get("ok", True) is False:
+                continue
+            t = _naive_local(r)
+            if t:
+                by_via[r.get("via") or ""].append((t, surface_of(r)))
+        self._rows = {v: sorted(l) for v, l in by_via.items()}
+        self._keys = {v: [t for t, _ in l] for v, l in self._rows.items()}
+
+    def match(self, via: str, ts: str | None) -> str | None:
+        """Surface of the latest `via` log row at or shortly before `ts`."""
+        keys = self._keys.get(via)
+        if not keys or not ts:
+            return None
+        i = bisect.bisect_right(keys, ts[:19]) - 1
+        if i < 0:
+            return None
+        t, surface = self._rows[via][i]
+        try:
+            gap = (datetime.fromisoformat(ts[:19]) - datetime.fromisoformat(t)).total_seconds()
+        except ValueError:
+            return None
+        return surface if gap <= _MATCH_WINDOW_S else None
+
+
+def _write_surface(e: dict, index: SurfaceIndex | None) -> tuple[str, str]:
+    """A ledger write → (surface, via)."""
+    via = e.get("via") or (str(e.get("src") or "").split(" ")[0])
+    if via in AUTO_VIAS:
+        return S_AUTO, via
+    if via in IOS_VIAS or e.get("source") in ("1p-app", "ios"):
+        return S_IOS, via
+    m = index.match(via, e.get("ts")) if index else None
+    return (m or S_UNKNOWN), via
+
+
+class FormulaWrites:
+    """Writes to the sheets 0分's formula cells read (0n, hcbi, 1n+, ...).
+    A did-fast habit mark lands in 0n and moves a 0分 cell by recalculation,
+    with no 0分 ledger row: these are what explain that movement."""
+
+    def __init__(self, entries: list[dict], index: SurfaceIndex | None):
+        self._rows = []
+        self.col_sheets: dict[str, set] = {}  # 0分 col → sheets its formula reads
+        for e in entries:
+            if e.get("sheet") == POINTS_SHEET:
+                refs = _formula_sheets(e.get("after") or e.get("before"))
+                if refs:
+                    self.col_sheets[e.get("col")] = refs
+                continue
+            if e.get("kind") not in ("write", "append"):
+                continue
+            surface, _ = _write_surface(e, index)
+            self._rows.append((e.get("ts") or "", _entry_day(e, {}), e.get("sheet"), surface))
+        self._rows.sort()
+        self._keys = [t for t, _, _, _ in self._rows]
+
+    def shares(self, day: str, after: str | None = None, until: str | None = None,
+               sheets: set | None = None) -> dict[str, float]:
+        """{surface: share} over writes for `day` in (after, until], limited
+        to `sheets` when given; {} if none."""
+        lo = bisect.bisect_right(self._keys, after) if after else 0
+        hi = bisect.bisect_right(self._keys, until) if until else len(self._keys)
+        c = Counter(s for _, d, sh, s in self._rows[lo:hi]
+                    if d == day and (not sheets or sh in sheets))
+        n = sum(c.values())
+        return {s: k / n for s, k in c.items()} if n else {}
+
+
+_SHEET_REF = re.compile(r"'([^']+)'!|\b([A-Za-z][\w+]*)!")
+
+
+def _formula_sheets(f) -> set:
+    """Sheet names a formula references: ='0n'!BK306 + hcbi!X3 → {0n, hcbi}."""
+    if not isinstance(f, str) or not f.startswith("="):
+        return set()
+    return {a or b for a, b in _SHEET_REF.findall(f)}
+
+
+def _split(value: float, shares: dict[str, float], fallback: str) -> list[tuple[str, float]]:
+    if not shares:
+        return [(fallback, value)]
+    return [(s, value * w) for s, w in sorted(shares.items())]
+
 
 _NUM_APPEND = re.compile(r"^\s*([+-])\s*(\d+(?:\.\d+)?)\s*$")
 
@@ -57,9 +207,7 @@ def _row(metric, ts, day, project, source, via, value, count=1):
 
 
 def source_label(r: dict) -> str:
-    """Source as shown and filtered: 3p apps split by tool ("3p-app · excel")."""
-    if r["source"] == "3p-app":
-        return f"3p-app · {r.get('via') or '?'}"
+    """Source as shown and filtered (one of SURFACES)."""
     return r["source"]
 
 
@@ -113,7 +261,9 @@ def _entry_day(e: dict, row_days: dict) -> str:
     return ts[:10]
 
 
-def points_events(entries: list[dict], col_project: dict[str, str]) -> list[dict]:
+def points_events(entries: list[dict], col_project: dict[str, str],
+                  index: SurfaceIndex | None = None,
+                  formula: FormulaWrites | None = None) -> list[dict]:
     """Ledger entries → points rows, one per attributable delta.
 
     A cell is (sheet, col, row): ritual -1n writes are row-addressed (date
@@ -123,14 +273,20 @@ def points_events(entries: list[dict], col_project: dict[str, str]) -> list[dict
       ack             no points; re-baselines after a blessed manual edit
       structural      no points (row/column moves), skipped
       excel-edit      Excel's own audit of a manual edit (excel-http 1.5):
-                      after_value - before_value → 3p-app / excel. A late
-                      report (after null, observed_after set) still counts,
-                      but doesn't become the cell's latest value.
-      reconcile /     Excel edit the pipeline never wrote over:
-        excel-edit      after - before → 3p-app / excel
-      write / append  pipeline delta after - before → entry source (or cli).
+                      after_value - before_value. A late report (after
+                      null, observed_after set) still counts, but doesn't
+                      become the cell's latest value.
+      reconcile /     a change the pipeline never wrote over:
+        excel-edit      after - before
+      write / append  pipeline delta after - before → the write's surface
+                      (SurfaceIndex match on via, else unknown).
                       With before_value, a gap between it and the cell's
-                      previous value is a separate outside (Excel) edit.
+                      previous value is an outside change: nearly always a
+                      formula recalculating after an 0n/hcbi write (the
+                      domain cells are formulas over those sheets; 2026-12-06
+                      audit: every "excel" gap was one). Gaps and reconciles
+                      split across the surfaces of the FormulaWrites in the
+                      window since the cell's last known value, else auto.
                       Without before_value (pre-2026-10-05 entries): delta
                       from the previous value, or the appended literal, or
                       the whole value for a first write.
@@ -140,8 +296,17 @@ def points_events(entries: list[dict], col_project: dict[str, str]) -> list[dict
         if e.get("sheet") == POINTS_SHEET and e.get("date") and e.get("row"):
             row_days.setdefault(e["row"], _entry_day(e, {}))
 
+    if formula is None:
+        formula = FormulaWrites(entries, index)
     prev: dict[tuple, float] = {}
+    prev_ts: dict[tuple, str] = {}
     rows = []
+
+    def outside(ts, day, project, cell, value):
+        sheets = formula.col_sheets.get(cell[0])
+        for s, v in _split(value, formula.shares(day, prev_ts.get(cell), ts, sheets), S_AUTO):
+            rows.append(_row("points", ts, day, project, s, "formula", v))
+
     for e in entries:
         if e.get("sheet") != POINTS_SHEET:
             continue
@@ -162,27 +327,26 @@ def points_events(entries: list[dict], col_project: dict[str, str]) -> list[dict
         before_known = prev.get(cell)
 
         if kind in ("baseline", "ack"):
-            prev[cell] = after
+            prev[cell], prev_ts[cell] = after, ts
             continue
         if kind in ("reconcile", "excel-edit"):
             base = _f(e.get("before_value"))
             if base is None:
                 base = before_known or 0.0
             if after - base:
-                rows.append(_row("points", ts, day, project, "3p-app", "excel", after - base))
+                outside(ts, day, project, cell, after - base)
             late = kind == "excel-edit" and e.get("after") is None and e.get("observed_after") is not None
             if not late:
-                prev[cell] = after
+                prev[cell], prev_ts[cell] = after, ts
             continue
         if kind not in ("write", "append"):
             continue
 
-        src = e.get("source") or "cli"
-        via = e.get("via") or (str(e.get("src") or "").split(" ")[0])
+        src, via = _write_surface(e, index)
         bv = _f(e.get("before_value")) if "before_value" in e else None
         if bv is not None:
             if before_known is not None and abs(bv - before_known) > 1e-9:
-                rows.append(_row("points", ts, day, project, "3p-app", "excel", bv - before_known))
+                outside(ts, day, project, cell, bv - before_known)
             delta = after - bv
         elif before_known is not None:
             delta = after - before_known
@@ -191,16 +355,20 @@ def points_events(entries: list[dict], col_project: dict[str, str]) -> list[dict
             delta = (float(m.group(2)) * (-1 if m.group(1) == "-" else 1)) if m else after
         if delta:
             rows.append(_row("points", ts, day, project, src, via, delta))
-        prev[cell] = after
+        prev[cell], prev_ts[cell] = after, ts
     return rows
 
 
 def unattributed_points(rows: list[dict], cache: dict, labels: list[str],
-                        days: list[str]) -> list[dict]:
+                        days: list[str], formula: FormulaWrites | None = None,
+                        col_project: dict[str, str] | None = None) -> list[dict]:
     """Cache total minus ledger-attributed points, per day and project, as
     source `unknown`. Formula-driven credits (0n habit refs, hcbi refs) move
     a cell's value without any ledger write, so without this remainder the
-    sliced chart wouldn't add up to the existing Points chart."""
+    sliced chart wouldn't add up to the existing Points chart. The remainder
+    splits across the surfaces of that day's FormulaWrites (the writes that
+    moved those formulas); a day with none is auto, or unknown with no
+    FormulaWrites given at all."""
     have = defaultdict(float)
     for r in rows:
         have[(r["day"], r["project"])] += r["value"]
@@ -212,8 +380,16 @@ def unattributed_points(rows: list[dict], cache: dict, labels: list[str],
             if not isinstance(total, (int, float)):
                 continue
             gap = round(float(total) - have[(d, lab)], 6)
-            if gap:
-                out.append(_row("points", None, d, lab, "unknown", UNATTRIBUTED_VIA, gap, count=0))
+            if not gap:
+                continue
+            if formula is None:
+                parts = [(S_UNKNOWN, gap)]
+            else:
+                sheets = set().union(*[formula.col_sheets.get(c, set())
+                                       for c, p in (col_project or {}).items() if p == lab])
+                parts = _split(gap, formula.shares(d, sheets=sheets or None), S_AUTO)
+            for s, v in parts:
+                out.append(_row("points", None, d, lab, s, UNATTRIBUTED_VIA, v, count=0))
     return out
 
 
@@ -221,10 +397,10 @@ def unattributed_points(rows: list[dict], cache: dict, labels: list[str],
 
 def time_events(entries: list[dict], id_source: dict[str, dict], cutover: str | None,
                 project_of, tz) -> list[dict]:
-    """Toggl entries → time rows (minutes). Source: the jmsource log row for
-    the entry id if any (creator wins); else 3p-app when the entry starts at
-    or after the time cutover; else unknown."""
-    cut = datetime.fromisoformat(cutover) if cutover else None
+    """Toggl entries → time rows (minutes). Source: the surface of the
+    jmsource log row for the entry id (creator wins), else unknown.
+    `cutover` is accepted for callers but no longer used: absence from the
+    log is unknown, never a guessed third-party app."""
     rows = []
     for e in entries:
         dur = e.get("duration") or 0
@@ -237,11 +413,9 @@ def time_events(entries: list[dict], id_source: dict[str, dict], cutover: str | 
         local = start.astimezone(tz)
         logged = id_source.get(str(e.get("id")))
         if logged:
-            source, via = logged.get("source") or "cli", logged.get("via") or ""
-        elif cut is not None and start >= cut:
-            source, via = "3p-app", "toggl"
+            source, via = surface_of(logged), logged.get("via") or ""
         else:
-            source, via = "unknown", ""
+            source, via = S_UNKNOWN, ""
         rows.append(_row("time", local.isoformat(timespec="seconds"), local.date().isoformat(),
                          project_of(e.get("project_id")), source, via, dur / 60.0))
     return rows

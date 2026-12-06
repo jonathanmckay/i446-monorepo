@@ -27,6 +27,12 @@ from pathlib import Path
 
 from flask import Flask, jsonify, render_template_string, request
 
+# Every write this server makes (did-fast, quick-close, defer-fast children
+# inherit the env) is the phone's: tag it so JM Dash's source slice shows
+# iOS instead of a bare Ix cli row (2026-12-06; same pattern as janus mobile.py).
+os.environ["JMSOURCE"] = "1p-app"
+os.environ["JMSOURCE_VIA"] = "dtd-web"
+
 # ---------------------------------------------------------------------------
 # Config / paths
 # ---------------------------------------------------------------------------

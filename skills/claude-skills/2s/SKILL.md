@@ -1,27 +1,186 @@
 ---
 name: "2s"
-description: "Copy a month's Neon sums (1分+1s M.1 row) into the 计分卡 2s,3s scorecard (18-26 2s tab). Usage: /2s [month] [--year YYYY]"
+description: "Monthly strategic review (the 5^2 s card): /1s at month scale over JM's month, the 4 Sun-Sat weeks of a 4-4-5 label-month (5 in months 3/6/9/12), weighted toward delegation and scaling. Scores the month's goals, rolls up the weekly 1s reviews, ranks causes in 分, classifies recurring work as own / agent / person / system / stop, writes g245/reviews/YYYY-MM-2s.md, then pastes the month's Neon sums into the 计分卡 scorecard. Usage: /2s [M | YYYY-MM] | /2s paste [month] [--dry-run]"
 user-invocable: true
 ---
 
-# Monthly Scorecard Paste (/2s)
+# Monthly Strategic Review (/2s)
 
-Copy one month's aggregate sums from Neon into the 计分卡 scorecard — the
-mechanical paste step of the monthly 2s review.
+`/1s` asks what the week did. `/2s` asks what the month says about how the
+work is built: which work keeps coming back, who or what else could carry it,
+and what would raise output without raising JM's hours.
 
-## Execution
+```
+/2s                 # the last completed month (today, 2026-12-06: 2026-11)
+/2s 11 | 2026-11    # a named label-month
+/2s paste [month]   # the scorecard paste alone (old /2s), see "Paste step"
+```
 
-Run the helper with the args verbatim and echo its one-line output:
+**The month is JM's, not the calendar's** (JM 2026-12-06): the Sun-Sat weeks
+of one label-month on the 4-4-5 ladder in `lib/neon/weeks.py`, the same weeks
+/3s, the 1n+ sheet and the `1分+1s` M.1 aggregates use. Four weeks, five in
+label-months 3, 6, 9 and 12. 2026-11 = Sun 11-01 to Sat 11-28; 11-29 opens
+12.1. A month is reviewable once its last Saturday has passed
+(`weeks.last_complete_label_month`). Always pass the resolved `YYYY-MM` to the
+tools below, never a bare month.
+
+## Steps
+
+### 1. Evidence
+
+```bash
+python3 ~/i446-monorepo/tools/2s/2s-month.py [M | YYYY-MM] [--trailing 3] [--json]
+```
+
+Read-only, local (points cache, neon ledger, Toggl store; it reuses
+`tools/1s/1s-causes.py`). It prints: the week-by-week shape; domain 分 per
+week against the trailing three label-months (per week, so 5-week months
+compare fairly); ledger vs habit split; largest credited items and
+corrections; 分/hr by domain and activity; zero-point time; ritual overhead;
+and **recurring work**, the same named work in 3+ of the month's weeks with
+its minutes per week now and before. Pass its stderr notes on (unsettled
+Toggl store, partial month).
+
+### 2. Goals
+
+The goals are in `~/vault/g245/5e2/YYYY-MM-2g-1g-narrative.md`. That doc files
+a week under the calendar month its Sunday falls in, so its last block can
+belong to the next label-month (the Nov doc's `Nov 29 – Dec 5` is 12.1). Use
+only the blocks for this month's weeks, plus the doc's **Themes** (the month's
+2g goals). Per week, `python3 ~/i446-monorepo/tools/1g/1g_review.py <Sunday>`
+scores the weekly goals; JM's own ✅/❌ marks outrank it. Score each theme
+✅ / ⚠️ / ❌ from the weeks' verdicts and Step 1, one line of evidence each.
+
+### 3. The weekly reviews, rolled up
+
+Read `~/vault/g245/reviews/YYYY-M.W-1s.md` for each week (label `M.1`...`M.4`
+or `M.5`, the fiscal label; missing ones: say so). From each take its Causes
+in 分 table and its "Order for next week". Then:
+
+- **Recurring causes**: a cause in 2+ weekly reviews is structural, not bad
+  luck. Sum its 分 across the weeks it appeared.
+- **Orders kept**: was each week's order done the next week? A fix ordered
+  twice and not done is the month's first finding.
+
+### 4. Tasks that slid
+
+Todoist `find-activity` (`objectType` task, `initiatorId` from `user-info`,
+the month's range) for tasks deferred three times or more, and goals scored ❌
+that no one but JM was positioned to do. These feed Step 5's *person* and
+*stop* rows.
+
+### 5. Delegation and scaling (the heart of /2s)
+
+State the month's 分 per waking hour once (Step 1). Then one table, largest
+分/month first, eight to twelve rows, drawn from Step 1's recurring work and
+overhead, Step 3's recurring causes and Step 4's slid tasks:
+
+| Work | Hours/month | 分/month now | Move | Who / what | 分/month freed or added |
+|---|---|---|---|---|---|
+
+**Move** is exactly one of:
+
+- **own**: only JM can do it (a decision, a relationship, his kids' time,
+  his own body). Say why in five words. Most xk, hcb and the m5x2 capital
+  decisions land here, and that is a fine answer.
+- **agent**: a Claude skill, cron or script could do it. Name the existing
+  skill or the one to build, and the access it needs (AppFolio, QuickBooks,
+  Todoist, calendar, Toggl, Neon).
+- **person**: someone else should own it. Name who. m5x2: the team whose
+  weekly updates sit under `## m5x2 weekly updates` in
+  `~/vault/h335/f693/1-f695-weekly-updates.md` (people docs in
+  `~/vault/d359/`). i9: his directs in the same doc's i9 section, never
+  anyone outside Microsoft. xk87: the household help JM already uses.
+- **system**: a rule or process that makes the work smaller or let it run
+  itself (a turn-to-list same-day rule, a standing order, a template).
+- **stop**: it earns nothing and nobody needs it.
+
+Freed hours convert at the month's 分 per waking hour unless the hours would
+move to a named domain, then at that domain's 分/hr. A 0 分 in Step 1 means
+nothing was credited under that name (a habit formula may carry it), so
+never call work worthless on that alone.
+
+Then **Scaling**: for each of the three domains with the most hours, one line
+on what would double its output without doubling JM's hours (a hire, a
+system, a skill, dropping a low-yield activity), with an honest 分 estimate
+or "not estimable" and why. Compare against last month's review if it
+exists: what was moved to agent/person last month, and did those hours
+actually leave JM's Toggl (Step 1's recurring work, trailing column)? Work
+"delegated" that is still on his clock is the month's second finding.
+
+Rules:
+- 分 are integers, never `$`. Hours are solid; 分 per activity is approximate
+  (joined by name). Say so once.
+- i9 (Microsoft) work is never handed to a personal agent or anyone outside
+  Microsoft: its moves are *person* (a direct), *system* or *stop* only.
+- No advice without a 分 figure attached.
+
+### 6. Causes in 分 and the month's narrative
+
+`/1s` Step 6b's rules at month scale: a lead (the month's total, the one-off
+income in it and the total without it; Step 1's largest credited items), then
+a ranked cause table of five to eight rows (`Cause | Evidence | Est. 分/month
+| Fix`), then **Order for next month**: at most three items, each with its
+分, highest first, at least one of them a delegation or scaling move from
+Step 5. Narrative before it, under 250 words: what worked, what got crowded
+out, versus the trailing months, the one change that matters most.
+
+### 7. Write
+
+`~/vault/g245/reviews/YYYY-MM-2s.md` (the label-month, e.g. `2026-11-2s.md`):
+
+```markdown
+---
+title: "Month YYYY-MM Strategic Review"
+date: {last Saturday of the month}
+type: review
+tags: [g245, 2s, review]
+month: {first Sunday} – {last Saturday} ({N} weeks)
+source: /2s
+---
+
+## Goals
+## Shape of the month
+{Step 1 by-week and domain tables, verbatim}
+## Weekly reviews rolled up
+## Delegation and scaling
+## Causes in 分
+## Order for next month
+```
+
+Link it from the month's section of the narrative doc with one line under
+Themes: `- 2s review: [[YYYY-MM-2s]]`.
+
+### 8. Paste step
+
+```bash
+python3 ~/i446-monorepo/tools/2s/2s-fast.py YYYY-MM
+```
+
+Echo its one line. A failure here doesn't undo the review; report it.
+
+### 9. Report
+
+The goals scores, the delegation and scaling table, the cause table and the
+order for next month, then the paste line. Don't complete the card: JM closes
+`5^2 s` in dtd.
+
+## Paste step (/2s paste)
+
+Copy one month's aggregate sums from Neon into the 计分卡 scorecard. Run the
+helper with the args verbatim and echo its one-line output:
 
 ```bash
 python3 ~/i446-monorepo/tools/2s/2s-fast.py [month] [--year YYYY] [--dry-run]
 ```
 
-`[month]` accepts `4`, `april`, `apr`, or `2026-04`; omitted → the **previous
-calendar month** (it's a month-end review). Year defaults to the current year.
-`--dry-run` prints the resolved rows + values without writing.
+`[month]` accepts `4`, `april`, `apr`, or `2026-04`, as a 4-4-5 label-month;
+omitted → the last completed label-month (`weeks.last_complete_label_month`;
+was the previous calendar month until 2026-12-06, which pasted October on
+11-29 and an unfinished 9.5 on 10-01). `--dry-run` prints the resolved rows +
+values without writing.
 
-## What it does
+### What the paste does
 
 - **Source:** `Neon分v12.2.xlsx` (open in Excel on **Ix**), sheet `1分+1s`.
   The month's aggregates live on its **first-week row** (col A == `M.1`, e.g.
@@ -41,7 +200,7 @@ calendar month** (it's a month-end review). Year defaults to the current year.
 |-----|----|----|----|----|----|----|----|----|----|----|----|----|
 | dst | C  | D  | E  | F  | G  | H  | J  | K  | L  | M  | N  | Y  |
 
-## Failure modes
+### Paste failure modes
 
 - `no M.1 row` — 1分+1s has no week-1 row for that month yet.
 - `month not aggregated yet` — the M.1 row exists but AQ:BC are all empty.
@@ -51,11 +210,12 @@ calendar month** (it's a month-end review). Year defaults to the current year.
 - Ix unreachable — the source read fails loudly (never falls back to the stale
   on-disk copy).
 
-## Notes
+### Paste notes
 
 - **Current-year only.** `1分+1s` holds the current tracking year (col A has no
-  year). A January run (previous month = December) is a year-boundary edge
-  case — confirm the source row is really that month before trusting it.
+  year). A bare month that hasn't started yet means last year's (so `12` in
+  January is last December, 2026-12-06); still confirm the source row is
+  really that month on a January run.
 - **Scope.** Quantitative row only. The qualitative sheet (`18-24 2s qual`)
   stays manual, as does the 2s Meta reflection in
   `≥1 ₦ Neon 长期霓虹系统 (Rituals).md`. The quarterly tab (`16-26 3s` in

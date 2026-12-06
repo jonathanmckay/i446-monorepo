@@ -504,8 +504,9 @@ Rules for this section:
 ### Step 7: Write to vault
 
 Create `~/vault/g245/reviews/YYYY-M.W-1s.md`, where `M.W` is the review
-week's label (e.g. `2026-8.2-1s.md` — same `month.((day-1)//7+1)` label used
-everywhere else in this skill and in `1分+1s`/`1n+`; never an ISO week
+week's label (e.g. `2026-8.2-1s.md` — the 4-4-5 fiscal label,
+`lib/neon/weeks.fiscal_week_label`, used everywhere else in this skill and in
+`1分+1s`/`1n+`, so 2026-09-27 is `9.5`, not `9.4`; never an ISO week
 number — JM doesn't use W-numbering and doesn't want to start):
 
 ```markdown
