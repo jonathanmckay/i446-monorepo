@@ -1662,6 +1662,17 @@ def _entry_edit_prefill(item: dict) -> str:
 
 
 AGENT_TAG = "😈"
+
+
+def _edit_row_tags(row: dict) -> list:
+    """Tags a selectable entry row hands to _entry_edit_prefill (bug
+    2026-12-05: "when I select a time entry, I lose the tags" — the row
+    items never carried them, so the 12-04 prefill had nothing to show).
+    Single-entry rows only: a merged row's tags are the UNION of its
+    sub-entries', and the apply side writes one tag set to every id, so
+    prefilling it would spread A's tags onto B on any edit (and re-credit
+    B's value tags under A's id). Merged rows stay tagless, as before."""
+    return list(row.get("tags") or []) if len(row.get("entry_ids") or []) == 1 else []
 _EDIT_TAG_RE = re.compile(r"(?:^|\s)#(\S+)")
 
 
@@ -3899,7 +3910,8 @@ def _compact_block_lines(blk_name, blk_sh, picks, pts, emojis, cont=None,
                        "raw_desc": head0["raw_desc"],
                        "project_id": head0["project_id"],
                        "dur_min": head0.get("dur_min"), "running": running,
-                       "contiguous": head0.get("contiguous", True)}
+                       "contiguous": head0.get("contiguous", True),
+                       "tags": _edit_row_tags(head0)}
                 my_key = _sel_key(reg)
                 if track_selection:
                     STATE.visible_events.append(reg)
@@ -4090,7 +4102,8 @@ def _compact_block_lines(blk_name, blk_sh, picks, pts, emojis, cont=None,
                                              "project_id": p["project_id"],
                                              "dur_min": p.get("dur_min"),
                                              "running": bool(p.get("is_running")),
-                                             "contiguous": p.get("contiguous", True)})
+                                             "contiguous": p.get("contiguous", True),
+                                             "tags": _edit_row_tags(p)})
 
     # The header established THIS hour (2026-08-06: not always blk_sh — a
     # promoted head0 in the block's second hour shifts it), so a body row in
@@ -5681,7 +5694,8 @@ def render_block_view() -> list[tuple[str, str]]:
         dur = int((end - e["start_dt"]).total_seconds() // 60)
         item = {"kind": "entry", "start_dt": e["start_dt"], "entry_ids": [e["id"]],
                 "raw_desc": e["desc"], "project_id": e["project_id"],
-                "dur_min": dur, "running": running, "contiguous": True}
+                "dur_min": dur, "running": running, "contiguous": True,
+                "tags": list(e.get("tags") or [])}
         STATE.visible_events.append(item)
         is_sel, click, marker = _row_selection(_sel_key(item))
         # Real start even when the entry spills across the block edge;
