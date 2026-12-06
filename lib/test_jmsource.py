@@ -160,3 +160,11 @@ def test_current_net_failure_is_none_and_context_omits_it(monkeypatch):
     monkeypatch.setenv("SSH_CONNECTION", "100.72.38.25 5555 192.168.1.5 22")
     ctx = jmsource._context()
     assert "net" not in ctx and ctx["ssh_from"] == "100.72.38.25"
+
+
+def test_agency_session_is_copilot(monkeypatch):
+    monkeypatch.delenv("JMSOURCE", raising=False)
+    monkeypatch.setenv("AGENCY_SESSION_ID", "s1")
+    assert jmsource.default_source() == "copilot"
+    monkeypatch.setenv("JMSOURCE", "1p-app")   # an explicit tag still wins
+    assert jmsource.default_source() == "1p-app"

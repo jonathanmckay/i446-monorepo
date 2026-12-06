@@ -27,7 +27,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-SOURCES = ("cli", "1p-app", "3p-app", "watch")
+SOURCES = ("cli", "1p-app", "3p-app", "watch", "copilot")
 
 _DEFAULT_LOG_DIR = Path.home() / "vault" / "i447" / "i446" / "source-log"
 LOG_DIR = _DEFAULT_LOG_DIR
@@ -63,8 +63,16 @@ def default_via() -> str:
 
 
 def default_source() -> str:
-    s = os.environ.get("JMSOURCE", "cli")
-    return s if s in SOURCES else "cli"
+    """$JMSOURCE when valid; else copilot inside an Agency Copilot session
+    (AGENCY_SESSION_ID, the marker done_session.py already trusts; `ca`
+    also exports JMSOURCE=copilot), else cli. 2026-12-06: JM Dash's
+    "Copilot (Straylight)" surface had no marker at all."""
+    s = os.environ.get("JMSOURCE")
+    if s in SOURCES:
+        return s
+    if os.environ.get("AGENCY_SESSION_ID"):
+        return "copilot"
+    return "cli"
 
 
 _DEVICES_FILE = Path(__file__).resolve().parent.parent / "config" / "devices.json"

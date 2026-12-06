@@ -600,3 +600,12 @@ def test_autofix_finding_states():
     stale = vh.autofix_finding(json.dumps({"ts": "2026-11-25T14:00:00"}) + "\nRUNS\n", now)
     assert stale.status == "fail" and stale.review and "stale" in stale.summary
     assert vh.autofix_finding("\nRUNS\n", now).status == "fail"
+
+
+def test_task_coverage_warns_below_target():
+    vh = _load()
+    r = {"points": {"task id on the write": 0.29, "surface known": 0.99},
+         "minutes": {"linked to a task": 0.01}, "short": ["linked to a task 1% < 60%"]}
+    f = vh.task_coverage_finding(r)
+    assert f.status == "warn" and "minutes linked to a task 1%" in f.summary
+    assert vh.task_coverage_finding({**r, "short": []}).status == "ok"

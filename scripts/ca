@@ -11,6 +11,10 @@
 
 set -u
 
+# Writes made from this session (did-fast, janus, Neon) are Copilot's: tag
+# them for JM Dash's source slice (lib/jmsource, 2026-12-06).
+export JMSOURCE=copilot
+
 XBOX_AGENT="xbox-data-agent:xbox-data-agent"
 # The data agent writes query scratch files; keep them out of the vault and
 # the monorepo, which autopush whatever lands in them.

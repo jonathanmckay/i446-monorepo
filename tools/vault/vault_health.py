@@ -37,6 +37,11 @@ Checks (v1, 2026-09-27):
                  old (added 2026-11-12 after the session sat expired for two weeks)
   meta-work      i447 + infra hours as a share of waking Toggl hours, 8 trailing
                  weeks; reporting only (added 2026-11-24, jm-ai-risks risk 4)
+  task-coverage  share of the last 7 days' 分 and Toggl minutes that hang off a
+                 Todoist task and carry their surface (personal-dashboard
+                 task_coverage.py); warns below its targets, so a writer that
+                 forgets its task shows within a week (added 2026-12-06,
+                 i446-data-architecture.md item 5)
   skill-prune    up to five skills unused for 60 days, suggested for retirement,
                  and retired skills that came back (added 2026-11-24, risk 3)
   skill-claims   skills whose name matches a recurring Todoist card but that
@@ -1599,6 +1604,25 @@ def meta_work_finding(weeks: list[dict]) -> Finding:
     return Finding("meta-work", "warn" if over else "ok", summary, detail)
 
 
+TASK_COVERAGE = MONO / "tools" / "personal-dashboard" / "task_coverage.py"
+
+
+def task_coverage_finding(r: dict) -> Finding:
+    pts, mins = r.get("points", {}), r.get("minutes", {})
+    summary = (f"分 with task {pts.get('task id on the write', 0):.0%}, surface {pts.get('surface known', 0):.0%}; "
+               f"minutes linked to a task {mins.get('linked to a task', 0):.0%}")
+    detail = [f"below target: {x}" for x in r.get("short", [])]
+    return Finding("task-coverage", "warn" if detail else "ok", summary, detail)
+
+
+def check_task_coverage() -> Finding:
+    out = sh(["python3", str(TASK_COVERAGE), "7", "--json"], timeout=180)
+    try:
+        return task_coverage_finding(json.loads(out.strip().splitlines()[-1]))
+    except Exception as e:  # noqa: BLE001
+        return Finding("task-coverage", "warn", f"task_coverage.py gave no answer ({type(e).__name__})")
+
+
 def check_meta_work(now: dt.datetime) -> Finding:
     if not TOGGL_STORE.exists():
         return Finding("meta-work", "ok", "no Toggl store (see toggl-store)")
@@ -1711,7 +1735,7 @@ def run_all(now: dt.datetime) -> list[Finding]:
         swept = sweep_notes(dry=not APPLY)
     except Exception as e:  # noqa: BLE001
         swept = [f"sweep failed: {type(e).__name__}: {e}"]
-    for fn in (check_singletons, check_duplicate_notes, lambda: check_root(VAULT, Path.home(), swept=swept), check_style, lambda: check_toggl_store(now), lambda: check_meta_work(now), lambda: check_syncthing(now), lambda: check_git_autopush(now), lambda: check_github_contrib(now),
+    for fn in (check_singletons, check_duplicate_notes, lambda: check_root(VAULT, Path.home(), swept=swept), check_style, lambda: check_toggl_store(now), lambda: check_meta_work(now), check_task_coverage, lambda: check_syncthing(now), lambda: check_git_autopush(now), lambda: check_github_contrib(now),
                lambda: check_skills_backup(now), lambda: check_perm_sync(now), lambda: check_onedrive_neon(now), check_time_machine,
                check_ix_cron, check_launchd, lambda: check_ix_memory(now), lambda: check_lease_signer(now), lambda: check_autofix(now), check_skill_claims, lambda: check_skill_prune(now), lambda: check_alerts(now), lambda: check_neon_rules(now),
                check_duplicates):

@@ -3,7 +3,10 @@
 i447/i446/i446-data-architecture.md): how much of the week's 分 and Toggl
 time hangs off a Todoist task, and how much carries its own surface facts.
 
-    python3 task_coverage.py [days=7]
+    python3 task_coverage.py [days=7] [--json]
+
+--json prints {"points": {...shares}, "minutes": {...shares}, "targets",
+"short"} for /1-i446's task-coverage check (tools/vault/vault_health.py).
 
 Read-only. Points come from the Neon ledger through events.py (so formula
 credits and the end-of-day remainder count against coverage); time from the
@@ -19,6 +22,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib"))
 import warnings  # noqa: E402
 
 warnings.filterwarnings("ignore")
@@ -42,7 +46,12 @@ def _linked_entry_ids() -> set[str]:
     return out
 
 
-def main(days: int = 7) -> None:
+# Where the framework wants to be; /1-i446 warns below these.
+TARGETS = {"points": {"surface known": 0.95, "task id on the write": 0.60},
+           "minutes": {"creator logged (surface)": 0.95, "linked to a task": 0.60}}
+
+
+def measure(days: int = 7) -> dict:
     end = date.today()
     start = end - timedelta(days=days - 1)
     rows = [r for r in d._slice_rows(days) if start.isoformat() <= r["day"] <= end.isoformat()]
@@ -58,6 +67,11 @@ def main(days: int = 7) -> None:
         if r["source"] not in (events.S_UNKNOWN,):
             by["surface known"] += abs(r["value"])
 
+    try:
+        import task_entries  # lib/task_entries.py (data-architecture item 1)
+        linked_te = {str(r.get("entry")) for r in task_entries.load()}
+    except Exception:
+        linked_te = set()
     entries = d._fetch_toggl_entries(days, end=end)
     log = events.jmsource_index("time")
     linked = _linked_entry_ids()
@@ -73,18 +87,37 @@ def main(days: int = 7) -> None:
             mins["creator logged (surface)"] += m
             if log[eid].get("task"):
                 mins["task id on the create"] += m
-        if eid in linked:
-            mins["linked to a task (entry-credits)"] += m
+        if eid in linked or eid in linked_te:
+            mins["linked to a task"] += m
     all_min = all_min or 1
+    out = {"start": start.isoformat(), "end": end.isoformat(),
+           "points_total": round(tot), "minutes_total": round(all_min),
+           "points": {k: round(v / tot, 4) for k, v in by.items()},
+           "minutes": {k: round(v / all_min, 4) for k, v in mins.items()},
+           "targets": TARGETS}
+    out["short"] = [f"{k} {out[m].get(k, 0):.0%} < {t:.0%}"
+                    for m in ("points", "minutes") for k, t in TARGETS[m].items()
+                    if out[m].get(k, 0) < t]
+    return out
 
-    print(f"Task coverage, {start} .. {end}")
-    print(f"  分 (|value|) {round(tot)}")
-    for k, v in by.items():
-        print(f"    {k:<42} {v / tot:6.1%}")
-    print(f"  Toggl minutes {round(all_min)}")
-    for k, v in mins.items():
-        print(f"    {k:<42} {v / all_min:6.1%}")
+
+def main(argv: list[str]) -> None:
+    as_json = "--json" in argv
+    args = [a for a in argv if a != "--json"]
+    r = measure(int(args[0]) if args else 7)
+    if as_json:
+        print(json.dumps(r, ensure_ascii=False))
+        return
+    print(f"Task coverage, {r['start']} .. {r['end']}")
+    print(f"  分 (|value|) {r['points_total']}")
+    for k, v in r["points"].items():
+        print(f"    {k:<42} {v:6.1%}")
+    print(f"  Toggl minutes {r['minutes_total']}")
+    for k, v in r["minutes"].items():
+        print(f"    {k:<42} {v:6.1%}")
+    if r["short"]:
+        print("  below target: " + "; ".join(r["short"]))
 
 
 if __name__ == "__main__":
-    main(int(sys.argv[1]) if len(sys.argv) > 1 else 7)
+    main(sys.argv[1:])

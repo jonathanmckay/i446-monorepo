@@ -597,6 +597,10 @@ def _journal_and_respond(kind: str, req: dict, row: int,
                 state, expected = "broken", last.get("after")
     entry = {
         "ts": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        # One clock across stores (2026-12-06, data-architecture item 5):
+        # `ts` stays host-local naive for every existing reader; ts_utc is
+        # the unambiguous one, matching source-log and survives /travel/DST.
+        "ts_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "kind": kind, "sheet": sheet, "col": col, "row": row, "date": date,
         "value": str(req.get("value", "")), "before": before, "after": formula,
         "after_value": value, "src": req.get("src"), "chain": state,
