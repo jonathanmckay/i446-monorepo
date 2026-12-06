@@ -1,14 +1,5 @@
 {
   "version": 1,
-  "tasks": {
-    "use my time well": {
-      "todoist_id": "6j7HhXjR5qf9rMv2",
-      "minutes": 40
-    },
-    "social physical activity": {
-      "todoist_id": "6j7JxM39vwgqvg7v",
-      "minutes": 40
-    }
-  },
-  "last_sync": "2026-12-05T16:00:02.718258-08:00"
+  "tasks": {},
+  "last_sync": "2026-12-05T18:00:02.693975-08:00"
 }
