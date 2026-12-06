@@ -879,7 +879,7 @@ HCBI_TOTAL = (388, "X")         # the sheet's combined hcbc+hcbp cell (janus.HCB
 # days (JM 2026-11-26: "the sum row ... not just copy the Thursday", then
 # "1hcb is the right frame. So it should show Thursday through Thursday (i.e.
 # 8 days)"); its own week shows from Friday.
-HCBI_WEEK_STARTS = "Th"
+HCBI_WEEK_STARTS = "K"
 HCBI_WEEK = 7
 HCBI_WINDOW = 8                 # days shown: a Thursday's Th-Th sum fills it, any other day leaves history above
 HCBI_GRID_MIN = 8               # grid rows the panel must leave before its meals stop wrapping
@@ -909,7 +909,9 @@ def _cell_style(sh: dict, cell: list) -> str:
     return " ".join(x for x in (("bg:" + bg) if bg else "", fg or "", "bold" if bold else "") if x)
 
 
-_DOW = ("M", "Tu", "W", "Th", "F", "S", "Su")
+# One letter a day (JM 2026-12-05): Thursday is K, for يوم الخميس.
+_DOW = ("M", "T", "W", "K", "F", "S", "S")
+_DOW_OLD = {"Th": "K", "Tu": "T", "Su": "S"}   # the sheet's old column-C spellings
 
 
 def _hcbi_dow(sh: dict, r: int) -> str:
@@ -921,7 +923,7 @@ def _hcbi_dow(sh: dict, r: int) -> str:
     c = sh["cols"].index("C")
     lab = sh["rows"][r][c][0].strip()
     if lab and _num(lab) is None:
-        return lab                       # a weekday label (the sheet before 2026-12-05, test sheets)
+        return _DOW_OLD.get(lab, lab)    # a weekday label (the sheet before 2026-12-05, test sheets)
     import datetime as _dt
     try:
         m, d = (int(x) for x in sh["rows"][r][sh["cols"].index("B")][0].strip().split("/")[:2])
@@ -1090,7 +1092,8 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
             return (None if r > today or all(v is None for v in vals)
                     else sum(v or 0 for v in vals) - HCBI_NET_TARGET)
         def cell(v):
-            return ("", "") if v is None else ("%+d" % round(v), HCBI_NET_FILL if round(v) > 0 else "bold")
+            # no sign; pink = the day hit HCBI_NET_TARGET (JM 2026-12-05)
+            return ("", "") if v is None else ("%d" % round(v), HCBI_NET_FILL if round(v) >= 0 else "bold")
         net = [cell(day_net(r)) for r in days]
         net_sum = cell(sum(day_net(r) or 0 for r in week))
         nw = 1 + max(neon_grid.cwidth(t) for t, _ in net + [net_sum])

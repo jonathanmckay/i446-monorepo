@@ -174,11 +174,11 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     assert len(lines) == 40 and all(ng.cwidth(ln) <= 70 for ln in lines)
     assert lines[1] == " hcb:io -1334 · hcbp Q4 +928 · week +109"       # Th-S: 45 + 0 + 64; Wednesday's 500 is last week
     assert lines[2] == ""
-    assert [ln[:9] for ln in lines[3:6]] == ["11/22 Th ", "11/23 F  ", "11/24 S  "]   # the hcb week, from Thursday
-    assert lines[3] == "11/22 Th " + "   3   1 0.5" + " " * 8 + "  12" + " " * 20 + " 120   1810  60"
+    assert [ln[:9] for ln in lines[3:6]] == ["11/22 K  ", "11/23 F  ", "11/24 S  "]   # the hcb week, from Thursday
+    assert lines[3] == "11/22 K  " + "   3   1 0.5" + " " * 8 + "  12" + " " * 20 + " 120   1810  60"
     assert lines[6] == "∑        " + "  10   4 1.5   0   0  12" + "   0" * 5 + " 310   4210   0"
     assert lines[7] == "target   " + "  21   7  21   7  14  14   7       7   7  21" + " 980 ≤12.6k    "
-    assert (nt.DATE_STYLE, "11/22 Th ") in frags and "11/21 W" not in "".join(lines[:9])   # last week is not shown
+    assert (nt.DATE_STYLE, "11/22 K  ") in frags and "11/21 W" not in "".join(lines[:9])   # last week is not shown
     assert (nt.TODAY_STYLE, "11/24 S  ") in frags
     assert ("bg:#660200 #ffffff", "   3") in frags          # the sheet's own fill
     assert ("bg:#f13df5 #000000", "   1810") in frags       # kcal coloured as the sheet colours it
@@ -191,7 +191,7 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     assert ("bg:#f13df5 #000000 bold", "   4210") in frags
     assert (nt._DIM, "  21") in frags and (nt._DIM, " ≤12.6k") in frags      # no weekly target reached yet
     assert lines[8] == ""
-    assert lines[9] == "11/22 Th 卯 mocha 390 12"
+    assert lines[9] == "11/22 K  卯 mocha 390 12"
     assert lines[10] == "11/23 F  卯 skyr, berries 200 20"            # the second meal does not fit: next line,
     assert lines[11] == "         申 面条 and a very long dinner name 900 40"      # under the date gutter
     assert lines[12] == "11/24 S  ·" and lines[13] == ""
@@ -244,11 +244,11 @@ def test_hcbi_thursday_sums_thursday_through_thursday_and_shows_hcbp():
     frags = [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
     lines = "".join(f[1] for f in frags).split("\n")
     assert lines[0] == " hcb:io -1334 · hcbp Q4 +928 · week +315"
-    assert lines[2] == "11/19 Th   3  1" + " " * 28 + "100   1800    45"       # last Thursday: summed too
-    assert lines[9] == "11/26 Th         3" + " " * 31 + "1800      "
+    assert lines[2] == "11/19 K    3  1" + " " * 28 + "100   1800    45"       # last Thursday: summed too
+    assert lines[9] == "11/26 K          3" + " " * 31 + "1800      "
     assert lines[10] == "∑         21  6  3" + "  0" * 8 + " 600  14.4k 0 315"
     assert lines[11] == "target    21  7 21  7 14 14  7     7  7 21 980 ≤14.4k   315"       # the ceiling: eight days', and big numbers in k
-    assert (nt.DATE_STYLE, "11/19 Th ") in frags and (nt.TODAY_STYLE, "11/26 Th ") in frags
+    assert (nt.DATE_STYLE, "11/19 K  ") in frags and (nt.TODAY_STYLE, "11/26 K  ") in frags
     assert ("bg:#660200 #ffffff bold", " 21") in frags and ("bg:#660200 #ffffff", " 21") in frags        # beans: met
     assert ("bg:#ffc7ce #000000 bold", " 315") in frags and ("bg:#ffc7ce #000000", " 315") in frags      # hcbp: met
     assert ("bg:#f13df5 #000000 bold", "  14.4k") in frags and ("bg:#f13df5 #000000", " ≤14.4k") in frags
@@ -279,7 +279,7 @@ def test_hcbi_year_standing_sits_between_target_and_meals():
     put(11, B="2025", E="403")                              # last year's block: not this one
     lines = "".join(f[1] for ln in nt.hcbi_panel(sh, 90) for f in ln).split("\n")
     frags = [f for ln in nt.hcbi_panel(sh, 90) for f in ln]
-    assert lines[6].startswith("target   ") and lines[8] == "" and lines[9].startswith("11/22 Th ")
+    assert lines[6].startswith("target   ") and lines[8] == "" and lines[9].startswith("11/22 K  ")
     #                      bn   br   fr   cr  gr  vg  fx    g   nt  sp  wtr
     assert lines[5] == "∑        " + "   10   4  1.5   0   0  12   0    0   0   0   0" + " 310   4210   0 109"
     assert lines[7].rstrip() == "2026     " + " -305  -8 -730" + " " * 12 + "   0 1324      20 0.5"
@@ -949,7 +949,7 @@ def test_hcbi_shows_the_hcb_week_with_its_days_to_come():
     sh["today_row"] = 5                                     # Monday
     assert nt._hcbi_window(sh) == ([1, 2, 3, 4, 5, 6, 7], [1, 2, 3, 4, 5])
     lines = "".join(f[1] for ln in nt.hcbi_panel(sh, 80) for f in ln).split("\n")
-    assert [ln.split()[:2] for ln in lines[2:9]] == [["11/26", "Th"], ["11/27", "F"], ["11/28", "S"], ["11/29", "S"],
+    assert [ln.split()[:2] for ln in lines[2:9]] == [["11/26", "K"], ["11/27", "F"], ["11/28", "S"], ["11/29", "S"],
                                                      ["11/30", "M"], ["11/31", "T"], ["11/32", "W"]]
     assert lines[7].split() == ["11/31", "T"] and lines[8].split() == ["11/32", "W"]   # upcoming: blank, even with a value
     meals = lines[lines.index("", 10):]
@@ -998,11 +998,11 @@ def test_hcbi_week_shows_the_days_net_between_weekday_and_beans():
     sh["rows"][7][aa] = ["99", 0]                           # after today: not shown, not summed
     frags = [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
     lines = "".join(f[1] for f in frags).split("\n")
-    assert lines[2].startswith("11/22 Th   +31   3")         # 161.7 - 131 → +31, then beans
+    assert lines[2].startswith("11/22 K     31   3")         # 161.7 - 131 → 31 (no sign), then beans
     assert lines[3].startswith("11/23 F   -151   7")
     assert lines[4].startswith("11/24 S    -67")            # only hcbp that day: 64 - 131
     assert lines[5].startswith("∑         -187")            # 30.7 - 151 - 67, rounded once
-    assert (nt.HCBI_NET_FILL, "  +31") in frags              # above target: the hcb fill
+    assert (nt.HCBI_NET_FILL, "   31") in frags              # above target: the hcb fill
     assert ("bold", " -151") in frags and ("bold", " -187") in frags
     assert lines[6].startswith("target        ")
     assert nt.hcbi_panel(_hcbi(), 80)[2][1][1].startswith("   3") # no AA on the sheet: no column
@@ -1023,7 +1023,7 @@ def test_hcbi_net_for_the_week_sits_under_week():
     lines = "".join(f[1] for ln in nt.hcbi_panel(sh, 80) for f in ln).split("\n")
     assert lines[1].lstrip() == "net -187"
     assert lines[1].index("net") == lines[0].index("week")
-    assert lines[2].startswith("11/22 Th")                  # replaces the gap, no extra height
+    assert lines[2].startswith("11/22 K")                  # replaces the gap, no extra height
     plain = "".join(f[1] for ln in nt.hcbi_panel(_hcbi(), 80) for f in ln).split("\n")
     assert "net" not in plain[1]                             # no AA on the sheet: no line
 
@@ -1091,3 +1091,14 @@ def test_1n_chips_drop_the_1_prefix():
     sh = _weekly()
     text = _text(nt._missing_row(sh, 6, 80, 1))
     assert " f693" in text and "1 f693" not in text
+
+
+def test_hcbi_thursday_is_k_and_a_day_on_target_is_pink_without_a_sign():
+    """JM 2026-12-05: one letter a day (Thursday = K, for يوم الخميس; old
+    column-C spellings Th/Tu/Su map over), and a day's net drops its + sign:
+    pink at or above HCBI_NET_TARGET, plain below."""
+    assert nt._DOW == ("M", "T", "W", "K", "F", "S", "S")
+    assert nt.HCBI_WEEK_STARTS == "K"
+    assert all(nt._DOW_OLD[k] in nt._DOW for k in ("Th", "Tu", "Su"))
+    src = Path(nt.__file__).read_text()
+    assert '("%d" % round(v), HCBI_NET_FILL if round(v) >= 0 else "bold")' in src
