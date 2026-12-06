@@ -655,8 +655,9 @@ def query(rows: list[dict], metric: str, start: date, end: date, grain: str = "d
 
 
 def dimension_values(rows: list[dict], metric: str) -> dict[str, list[str]]:
-    """Distinct values of each dimension for a metric (filter menus)."""
+    """Observed dimension values plus supported sources for filter menus."""
     out = {k: set() for k in _DIM}
+    out["source"].update(SURFACES)
     for r in rows:
         if r["metric"] == metric:
             for k, fn in _DIM.items():

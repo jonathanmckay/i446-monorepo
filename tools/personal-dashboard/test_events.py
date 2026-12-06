@@ -172,7 +172,17 @@ def test_dimension_values():
             {"metric": "time", "project": "i9", "source": "3p-app", "via": "toggl"},
             {"metric": "points", "project": "个", "source": "3p-app", "via": "excel"}]
     assert events.dimension_values(rows, "time") == {
-        "project": ["i9"], "source": ["3p-app", "cli"], "tool": ["tg-fast", "toggl"]}
+        "project": ["i9"], "source": sorted({"3p-app", "cli", *events.SURFACES}),
+        "tool": ["tg-fast", "toggl"]}
+
+
+def test_source_menu_includes_surfaces_without_events():
+    assert events.dimension_values([], "points") == {
+        "project": [], "source": sorted(events.SURFACES), "tool": []}
+    day = date(2026, 12, 6)
+    result = events.query([], "points", day, day,
+                          filters={"source": [events.S_COPILOT]}, group_by="source")
+    assert result["series"] == {} and result["totals"] == {}
 
 
 def test_count_measure_and_tool_grouping():

@@ -1879,13 +1879,16 @@ printf "\033[2J\033[H⏳" > /dev/tty
 # full name, notes, project, then the breakoff "done so far" block (pts done
 # · min done · done as). One interpreter, cache read in-process, ~50 ms to
 # paint (budget: < 200, aim 80–100). ctrl-p from the list lands on "pts
-# done" (DTD_SPLIT_SEED=1, and since 2026-12-05 also a 2nd argument "split",
-# which no shell's env handling can drop: JM's Mac form opened on the remainder
-# name); ctrl-o on the task fields; ^O/^P jump inside.
+# done" (DTD_SPLIT_SEED=1, and since 2026-12-05 also a 2nd argument "split");
+# ctrl-o on the task fields; ^O/^P jump inside. The flag and its value are
+# separate expansions (2026-12-06): this script is zsh, which does not split
+# an unquoted "${X:+--focus split}" into words, so the form got ONE argument
+# "--focus split", matched nothing and opened on the remainder name. That,
+# not a dropped env var, was the 2026-12-05 bug (the 2nd-arg fix kept it).
 _out="/tmp/dtd-$DTD_ID.edit.\$1.json"
 rm -f "\$_out" "/tmp/dtd-$DTD_ID.editsaved"
 python3 "\$EDIT_FORM" --id "\$1" "$DTD_CACHE_FILE" --out "\$_out" --timing "\$TIMING" \\
-  \${DTD_SPLIT_SEED:+--focus split} \${2:+--focus \$2} < /dev/tty > /dev/tty 2>/tmp/dtd-$DTD_ID.edit.err
+  \${DTD_SPLIT_SEED:+--focus} \${DTD_SPLIT_SEED:+split} \${2:+--focus} \${2:+"\$2"} < /dev/tty > /dev/tty 2>/tmp/dtd-$DTD_ID.edit.err
 _rc=\$?
 # Reset any mouse-tracking mode a child enabled, and drain any bytes already
 # queued in the tty buffer from scroll/click events during the prompt above
