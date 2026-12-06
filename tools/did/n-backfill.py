@@ -2,7 +2,8 @@
 """n-backfill.py — /n: backfill a 0₦ daily OR 1₦+ weekly habit, credit TODAY.
 
 Usage:
-    n-backfill.py <habit> <when> [value] [flags...]     (habit/when either order)
+    n-backfill.py <habit> <when> [value] [flags...]     (habit/when either order;
+                  multi-word habits unquoted: `1 xk88 9.5` works)
 
 Routes on the habit name alone: a 0n row-1 header goes to 0n-backfill.py
 (<when> is a date: 11.3 = Nov 3), a 1n+ header or 1n alias goes to
@@ -41,17 +42,30 @@ def kinds(df, headers, name: str) -> set[str]:
 
 
 def route(df, headers, pos: list[str]) -> tuple[str, list[str]]:
-    """→ (script kind, positional args reordered habit-first)."""
+    """→ (script kind, [habit, when, *rest]). Multi-word habits need no quotes:
+    tokens are rejoined and the longest run that names a header wins, either
+    leading (`1 xk88 9.5`) or right after the date (`9.5 1 xk88`)."""
+    # Two-word week phrases are one token: "groceries last week" → week "last week".
+    low = [t.lower() for t in pos]
+    for i in range(len(pos) - 1):
+        if low[i] in ("last", "this") and low[i + 1] == "week":
+            pos = pos[:i] + [f"{low[i]} week"] + pos[i + 2:]
+            break
     if len(pos) < 2:
         raise SystemExit("ERROR: usage: /n <habit> <date|week> [value]")
-    for i in (0, 1):
-        k = kinds(df, headers, pos[i])
-        if len(k) > 1:
-            raise SystemExit(f"ERROR: {pos[i]!r} is both a 0n and a 1n+ header; "
-                             "run 0n-backfill.py or 1n-backfill.py directly")
-        if k:
-            rest = [pos[1 - i]] + pos[2:]
-            return k.pop(), [pos[i]] + rest
+    for k in range(len(pos), 0, -1):          # longest habit first
+        for start in (0, 1):
+            end = start + k
+            if end > len(pos) or (start == 0 and end == len(pos)):
+                continue                       # leave room for the date
+            name = " ".join(pos[start:end])
+            kind = kinds(df, headers, name)
+            if len(kind) > 1:
+                raise SystemExit(f"ERROR: {name!r} is both a 0n and a 1n+ header; "
+                                 "run 0n-backfill.py or 1n-backfill.py directly")
+            if kind:
+                rest = pos[:start] + pos[end:]
+                return kind.pop(), [name] + rest
     return "", pos
 
 
@@ -75,7 +89,7 @@ def main() -> int:
                    for k, v in df.refresh_headers().items() if k in ("0n", "1n")}
         kind, ordered = route(df, headers, pos)
     if not kind:
-        raise SystemExit(f"ERROR: neither {pos[0]!r} nor {pos[1]!r} is a 0n or 1n+ header")
+        raise SystemExit(f"ERROR: no 0n or 1n+ header in {' '.join(pos)!r}")
 
     script = HERE / f"{kind}-backfill.py"
     print(f"/n → {kind} backfill", file=sys.stderr)

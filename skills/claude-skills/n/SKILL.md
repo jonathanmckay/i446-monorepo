@@ -14,12 +14,14 @@ done then, the row should say so, but the 分 belong to today.
 ## Run
 
 ```bash
-python3 ~/i446-monorepo/tools/did/n-backfill.py "<habit>" "<date|week>" [value] [flags] [--dry-run]
+python3 ~/i446-monorepo/tools/did/n-backfill.py <args exactly as JM typed them> [--dry-run]
 ```
 
 The router looks the habit up in the 0n and 1n+ row-1 headers (disjoint sets)
-and execs `0n-backfill.py` or `1n-backfill.py` with the args habit-first. Quote
-multi-word habits (`"1 xk88"`, `"ibx i9"`). Its JSON is the underlying
+and execs `0n-backfill.py` or `1n-backfill.py` with the args habit-first.
+JM never quotes: pass his tokens through unquoted (`/n 1 xk88 9.5`,
+`/n 12.04 ibx i9`, `/n groceries last week`). The router rejoins them and the
+longest run naming a header wins. Its JSON is the underlying
 script's; the stderr line `/n → 0n backfill` / `/n → 1n backfill` says which.
 
 **`11.3` means different things on the two paths.** Daily: Nov 3. Weekly: the
