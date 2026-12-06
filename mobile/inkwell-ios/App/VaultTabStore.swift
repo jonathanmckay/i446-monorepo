@@ -224,6 +224,7 @@ final class VaultTabStore: ObservableObject {
         }
         switch r {
         case .ok(let name):
+            VaultImages.shared.seed(name, jpeg)   // shows at once, no download
             Platform.haptic(.success)
             return "![[\(name)]]"
         case .error(let e):

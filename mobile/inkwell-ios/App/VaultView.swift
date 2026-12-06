@@ -170,7 +170,7 @@ struct NoteView: View {
                 Text(path).font(Theme.monoSmall).foregroundStyle(Theme.dim)
                 if let d = fm["date"] { Text(d).font(Theme.monoSmall).foregroundStyle(Theme.dim) }
                 Divider().overlay(Color(white: 0.2))
-                MarkdownView(text: body).textSelection(.enabled)
+                MarkdownView(text: body, note: path).textSelection(.enabled)
                 if !links.isEmpty {
                     Divider().overlay(Color(white: 0.2))
                     Text("links").font(Theme.monoSmall).foregroundStyle(Theme.dim)
@@ -283,6 +283,9 @@ struct NoteEditor: View {
     @State private var refreshing = false
     @State private var uploading = false
     @State private var debounce: Task<Void, Never>? = nil
+    /// Image embeds in the note, newest last; recomputed on the save debounce
+    /// and on adopt, never per keystroke (2026-12-05).
+    @State private var embeds: [String] = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -299,8 +302,20 @@ struct NoteEditor: View {
                         try? await Task.sleep(for: .milliseconds(900))
                         guard !Task.isCancelled else { return }
                         save(new)
+                        embeds = VaultEmbed.images(in: new)
                     }
                 }
+            if !embeds.isEmpty {
+                // The note's pictures, newest first; tap for full screen.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 8) {
+                        ForEach(embeds.reversed(), id: \.self) { n in VaultImage(name: n, note: path, maxPixel: 256, thumb: true) }
+                    }
+                    .padding(.horizontal, 14)
+                }
+                .frame(height: 64)
+                .padding(.top, 4)
+            }
             HStack {
                 Text(path).font(Theme.monoSmall).foregroundStyle(Theme.dim)
                 Spacer()
@@ -337,6 +352,7 @@ struct NoteEditor: View {
     private func adopt() {
         baseSha = store.sha(path) ?? baseSha
         if let t = store.read(path), t != text { text = t; saved = t }
+        embeds = VaultEmbed.images(in: text)
     }
 
     private func save(_ new: String) {

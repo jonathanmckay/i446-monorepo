@@ -10,6 +10,9 @@ import InkwellCore
 /// and ==highlights== rewritten first since CommonMark has neither.
 struct MarkdownView: View {
     let text: String
+    /// The note being shown; the server serves an embedded image only to a
+    /// note that embeds it (2026-12-05).
+    var note: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -29,6 +32,7 @@ struct MarkdownView: View {
         case table(header: [String]?, rows: [[String]], align: [MarkdownLine.Align])
         case blank
         case para(String)
+        case image(String)
     }
 
     static func blocks(_ text: String) -> [Block] {
@@ -55,6 +59,7 @@ struct MarkdownView: View {
             if code != nil { code!.append(line); continue }
             if trimmed.isEmpty { if case .blank? = out.last {} else { out.append(.blank) }; continue }
             if ["---", "***", "___"].contains(trimmed) { out.append(.rule); continue }
+            if let name = VaultEmbed.lineImage(trimmed) { out.append(.image(name)); continue }
             if let level = MarkdownLine.headingLevel(trimmed) {
                 out.append(.heading(level, String(trimmed.dropFirst(level)).trimmingCharacters(in: .whitespaces))); continue
             }
@@ -116,6 +121,8 @@ struct MarkdownView: View {
             Color.clear.frame(height: 4)
         case .para(let s):
             Text(MarkdownView.inline(s)).font(Theme.mono).foregroundStyle(Theme.fg)
+        case .image(let name):
+            VaultImage(name: name, note: note)
         }
     }
 
