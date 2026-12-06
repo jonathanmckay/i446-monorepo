@@ -330,3 +330,58 @@ def test_image_cap_and_text_cap_unchanged(client, vault):
     # /drop keeps its 256 KB limit
     r = client.post("/drop", json={"id": "abcd", "body": "x" * (server.MAX_BODY + 10)})
     assert r.status_code == 413
+
+
+# ---- /asset: embedded images for the phone to display (2026-12-05) ----
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+
+
+def _asset(client, n, p=""):
+    return client.get("/asset", query_string={"n": n, "p": p})
+
+
+def test_asset_serves_image_embedded_in_published_note(client, vault):
+    v, _ = vault
+    (v / "z_asts").mkdir()
+    (v / "z_asts/g245--x--chart.png").write_bytes(PNG)
+    (v / "g245/a.md").write_text("alpha\n![[g245--x--chart.png|300]]\n")
+    r = _asset(client, "g245--x--chart.png", "g245/a.md")
+    assert r.status_code == 200 and r.data == PNG
+    cc = r.headers["Cache-Control"]
+    assert "private" in cc and "public" not in cc
+
+
+def test_asset_resolves_outside_z_asts_and_by_trailing_path(client, vault):
+    v, _ = vault
+    (v / "g245/charts").mkdir()
+    (v / "g245/charts/q4.png").write_bytes(PNG)
+    (v / "root.md").write_text("![[charts/q4.png]] and ![[q4.png]]")
+    assert _asset(client, "charts/q4.png", "root.md").data == PNG
+    assert _asset(client, "q4.png", "root.md").data == PNG
+
+
+def test_asset_refuses_unembedded_unpublished_and_traversal(client, vault):
+    v, _ = vault
+    (v / "i447/secret.png").write_bytes(PNG)
+    (v / "i447/secret.md").write_text("![[secret.png]]")   # not in the subset
+    (v / "g245/a.md").write_text("alpha")                   # published, no embed
+    assert _asset(client, "secret.png", "i447/secret.md").status_code == 404
+    assert _asset(client, "secret.png", "g245/a.md").status_code == 404
+    assert _asset(client, "secret.png").status_code == 404
+    (v / "root.md").write_text("![[../etc/x.png]] ![[.obsidian/y.png]]")
+    assert _asset(client, "../etc/x.png", "root.md").status_code == 404
+    assert _asset(client, ".obsidian/y.png", "root.md").status_code == 404
+    assert _asset(client, "root.md", "root.md").status_code == 404          # not an image
+
+
+def test_asset_phone_upload_readable_without_a_note(client, vault):
+    r = _img(client)
+    name = r.get_json()["name"]
+    got = _asset(client, name)
+    assert got.status_code == 200 and got.data == JPEG
+
+
+def test_asset_needs_auth(client, vault):
+    client.environ_base.pop("HTTP_AUTHORIZATION")
+    assert _asset(client, "x.png", "root.md").status_code == 401

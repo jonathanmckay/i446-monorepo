@@ -45,7 +45,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Deque, Dict, Optional
 
-from flask import Flask, Response, abort, g, jsonify, request
+from flask import Flask, Response, abort, g, jsonify, request, send_file
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from manifest import ManifestService, SubsetTooLarge  # noqa: E402
@@ -500,6 +500,100 @@ def image():
     log.info("image %s -> %s (%d bytes)", g.device, name, len(data))
     return jsonify({"ok": True, "name": name, "path": f"{ASSET_DIR}/{name}",
                     "embed": f"![[{name}]]", "existing": False}), 201
+
+
+# ---------------------------------------------------------------- assets
+# Image embeds for the phone to display (2026-12-05: "it pasted a text link
+# but doesn't render on ios"). Names resolve the way Obsidian does: by base
+# name anywhere in the vault (not only z_asts/; xk87, i447, qz12 keep images
+# beside notes), or by a trailing path for `![[charts/x.png]]`; z_asts/ wins,
+# then the shortest path. Access mirrors /file: an image is served only if a
+# note the phone may already read (in the manifest) embeds it, or the phone
+# uploaded it itself (ASSET_PREFIX). Everything else is a 404.
+
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic")
+_ASSET_NAME_RE = re.compile(r"^[^\\\x00]+\.(?:jpe?g|png|gif|webp|heic)$", re.I)
+ASSET_INDEX_TTL = 600     # full re-walk at most every 10 min
+ASSET_MISS_RETRY = 30     # a miss may force a re-walk, at most every 30 s
+
+
+class AssetIndex:
+    def __init__(self, root: Path):
+        self.root = root
+        self._by_base: Dict[str, list] = {}
+        self._built = 0.0
+        self._lock = threading.Lock()
+
+    def _build(self) -> None:
+        by: Dict[str, list] = defaultdict(list)
+        for dirpath, dirnames, filenames in os.walk(self.root):
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d != "node_modules"]
+            for f in filenames:
+                if f.lower().endswith(IMAGE_EXTS) and not f.startswith("."):
+                    rel = os.path.relpath(os.path.join(dirpath, f), self.root).replace(os.sep, "/")
+                    by[f.lower()].append(rel)
+        self._by_base = dict(by)
+        self._built = time.monotonic()
+
+    def _pick(self, name: str) -> Optional[str]:
+        n = name.lower()
+        cands = self._by_base.get(n.rsplit("/", 1)[-1], [])
+        if "/" in n:
+            cands = [c for c in cands if c.lower() == n or c.lower().endswith("/" + n)]
+        if not cands:
+            return None
+        return min(cands, key=lambda c: (not c.startswith(ASSET_DIR + "/"), len(c), c))
+
+    def resolve(self, name: str) -> Optional[str]:
+        with self._lock:
+            age = time.monotonic() - self._built
+            if not self._built or age > ASSET_INDEX_TTL:
+                self._build()
+                age = 0
+            hit = self._pick(name)
+            if hit is None and age > ASSET_MISS_RETRY:
+                self._build()
+                hit = self._pick(name)
+            return hit
+
+
+assets = AssetIndex(VAULT)
+
+
+def _asset_allowed(name: str, note: str) -> bool:
+    if name.startswith(ASSET_PREFIX) and "/" not in name:
+        return True
+    if not note:
+        return False
+    try:
+        if manifests.paths().get(note) is None:
+            return False
+    except SubsetTooLarge:
+        return False
+    try:
+        return ("![[" + name) in (VAULT / note).read_text(errors="ignore")
+    except OSError:
+        return False
+
+
+@app.route("/asset")
+def asset():
+    name = request.args.get("n", "")
+    if not _ASSET_NAME_RE.match(name) or any(seg in ("", ".", "..") or seg.startswith(".") for seg in name.split("/")):
+        abort(404)
+    if not _asset_allowed(name, request.args.get("p", "")):
+        abort(404)
+    rel = assets.resolve(name)
+    if rel is None:
+        abort(404)
+    root = VAULT.resolve()
+    path = (VAULT / rel).resolve()
+    if root not in path.parents or not path.is_file():
+        abort(404)   # symlink out of the vault, or deleted since the walk
+    resp = send_file(path, conditional=True, max_age=30 * 86400)
+    resp.cache_control.public = False
+    resp.cache_control.private = True
+    return resp
 
 
 @app.route("/captures")

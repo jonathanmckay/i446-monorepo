@@ -182,6 +182,22 @@ public final class VaultApi {
         }
     }
 
+    /// Bytes of an embedded image (2026-12-05), nil on any failure. `note`
+    /// is the note that embeds it: the server serves an image only to a
+    /// note the phone may already read (or the phone's own uploads).
+    public func asset(_ name: String, note: String?) async -> Data? {
+        var q = ["n": name]
+        if let note { q["p"] = note }
+        guard var req = request("/asset", query: q) else { return nil }
+        req.timeoutInterval = 60
+        do {
+            let (data, resp) = try await session.data(for: req)
+            return (resp as? HTTPURLResponse)?.statusCode == 200 ? data : nil
+        } catch {
+            return nil
+        }
+    }
+
     static func describeStatus(_ code: Int, _ data: Data) -> String {
         switch code {
         case 401: return "token rejected"

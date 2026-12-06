@@ -794,7 +794,7 @@ printf '%s\t%s\t%s\t%s\n' "\$clean" "\$(date +%s)" "\$1" "\$project" > "\$TIMER"
 _sd="\${XDG_STATE_HOME:-\$HOME/.local/state}/jm"
 mkdir -p "\$_sd" 2>/dev/null
 printf '%s\t%s\t%s\n' "\$(date +%Y-%m-%d)" "\$1" "\$(date +%s)" >> "\$_sd/dtd-started" 2>/dev/null
-# ...and to this host's file in ~/files/i447/dtd-started (2026-12-05), so the
+# ...and to this host's file in ~/vault/z_ibx/dtd-started (2026-12-05), so the
 # phone list (dtd.py on Ix) puts the same started task on top.
 ( python3 "\$HOME/i446-monorepo/tools/did/dtd_started.py" record "\$1" >/dev/null 2>&1 & )
 # DTD_FORM runs this in the BACKGROUND while a prompt_toolkit form owns the
@@ -4459,9 +4459,9 @@ TALLY_PID=$!
     fi
     # Shared order state (2026-12-05, "changing the order in one triggers a
     # change in the other"): a start, ⌥↓ or ctrl-k on the phone or another
-    # dtd lands in ~/files/i447/dtd-{started,skipped}/<host>.tsv via Syncthing.
+    # dtd lands in ~/vault/z_ibx/dtd-{started,skipped}/<host>.tsv via Syncthing.
     # Re-render on any change so the top rows follow. Not `touch $CACHE`.
-    cur_so=$(stat -f '%N %Fm' "$HOME"/files/i447/dtd-{started,skipped}/*.tsv(N) 2>/dev/null)
+    cur_so=$(stat -f '%N %Fm' "$HOME"/vault/z_ibx/dtd-{started,skipped}/*.tsv(N) 2>/dev/null)
     if [[ "$cur_so" != "${last_so-unset}" ]]; then
       [[ "${last_so-unset}" != unset ]] && ac_reload=1
       last_so="$cur_so"

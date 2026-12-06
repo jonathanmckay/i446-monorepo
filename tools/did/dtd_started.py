@@ -10,8 +10,11 @@ list (tier A2, tools/did/dtd.sh), read from ~/.local/state/jm/dtd-started:
 That file is per host, and JM's dtd runs on Straylight while the phone talks to
 dtd.py on Ix, so the two lists put different tasks on top. Every writer now
 also appends the same line to its host's file in a Syncthing folder outside
-git (~/files/i447/dtd-started/<host>.tsv; one file per host, so two hosts never
+git (~/vault/z_ibx/dtd-started/<host>.tsv; one file per host, so two hosts never
 write the same file), and every reader folds all of them in, ordered by epoch.
+Moved to ~/vault/z_ibx/dtd-started (2026-12-05, gitignored): ~/files is an
+external volume on Ix that the launchd dtd server cannot write (macOS privacy),
+so phone starts never left Ix and Straylight's never reached the phone.
 
 CLI:
     dtd_started.py record <id> [x]   append a start (or a tombstone) here
@@ -29,7 +32,7 @@ from datetime import date
 from pathlib import Path
 
 LOCAL = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "jm" / "dtd-started"
-SHARED_DIR = Path(os.environ.get("DTD_STARTED_SHARED") or Path.home() / "files" / "i447" / "dtd-started")
+SHARED_DIR = Path(os.environ.get("DTD_STARTED_SHARED") or Path.home() / "vault" / "z_ibx" / "dtd-started")
 
 
 def host_slug() -> str:
