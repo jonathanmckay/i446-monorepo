@@ -66,6 +66,21 @@ def test_ytd_chips_render_even_with_no_daily_habits():
     assert any("冥想 -80" in t for _s, t, *_ in frags)
 
 
+def test_ytd_chips_lead_the_pending_line():
+    """JM 2026-12-05: the o314/冥想/其他人 standings sit at the top of the
+    list, ahead of the pending 0neon names (they used to follow them)."""
+    mod = _load_tui()
+    mod.STATE.habits_today = [("0l", None), ("hiit", None)]
+    mod.STATE.habits_ytd = {"o314": -328.0, "其他人": -96.0}
+    mod._habit_deferred = lambda name: False
+    mod._habit_block_snoozed = lambda name: False
+    texts = [t for _s, t, *_ in mod.render_habits_today()]
+    first_line = texts[:texts.index("\n")]
+    assert first_line[0].startswith("o314 -328")
+    assert first_line[1].startswith("其他人 -96")
+    assert any(t.startswith("0l") for t in first_line[2:])
+
+
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-v"]))

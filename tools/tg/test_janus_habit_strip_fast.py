@@ -76,14 +76,15 @@ def test_no_neon_score_chip_on_habit_strip(monkeypatch):
     assert "7" not in "".join(t for _s, t, *_ in frags)
 
 
-def test_ytd_chips_trail_pending_row_in_purples(monkeypatch):
+def test_ytd_chips_lead_pending_row_in_purples(monkeypatch):
     """User request 2026-07-21 (v3): the YTD standing chips sit on the
     pending line AFTER the pending 0neon names, each in its own purple (the
     dashboard card hues), not standing-red/green. Since 2026-07-24 an
     above-zero standing renders no chip at all, so all three here are ≤ 0.
     2026-08-07: done and pending merged onto one line, done chips first —
     "hiit" (pending) and "o314" (YTD, trails pending) both still land after
-    the done chips on that single line."""
+    the done chips on that single line. 2026-12-05: the YTD chips moved to
+    the FRONT of the line (JM: "to the top of the list")."""
     mod = _load_tui()
     monkeypatch.setattr(mod, "_read_block_emojis", lambda: {})
     mod.STATE.day_offset = 0
@@ -91,7 +92,7 @@ def test_ytd_chips_trail_pending_row_in_purples(monkeypatch):
     mod.STATE.habits_ytd = {"o314": -107.0, "冥想": -80.0, "其他人": 0.0}
     frags = mod.render_habits_today()
     rows = "".join(t for _s, t, *_ in frags).rstrip("\n").split("\n")
-    assert rows[0].index("hiit") < rows[0].index("o314")
+    assert rows[0].index("o314") < rows[0].index("hiit")
     styles = {t.split()[0]: s for s, t, *_ in frags if any(
         n in t for n in mod.HABIT_YTD_COLORS)}
     seen = {styles[n] for n in ("o314", "冥想", "其他人")}

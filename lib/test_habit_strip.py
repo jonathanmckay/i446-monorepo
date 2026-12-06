@@ -59,6 +59,14 @@ def test_strip_chips_order_and_fills():
     colors = {"hcb": "#f81d78", "hci": "#63ede0", "hcm": "#aa00ff"}
     out = hs.strip_chips(parsed, colors=colors, ytd={"o314": -107.0, "冥想": 12.0},
                          dozen=[("bn", -288.0)], hcb_total=-1183.2, kcal=650)
-    assert [c["text"] for c in out["line1"]] == ["hiit", "2nd hci", "o314 -107", "ص 3"]
-    assert out["line1"][0]["bg"] == "#f81d78" and out["line1"][1]["bg"] == "#63ede0"
+    assert [c["text"] for c in out["line1"]] == ["o314 -107", "hiit", "2nd hci", "ص 3"]
+    assert out["line1"][1]["bg"] == "#f81d78" and out["line1"][2]["bg"] == "#63ede0"
     assert [c["text"] for c in out["line2"]] == ["-288", "hcb -1183", "kcal 650"]
+
+
+def test_ytd_standings_lead_line1():
+    """JM 2026-12-05: o314/冥想/其他人 standings at the top of the list."""
+    import habit_strip as hs
+    out = hs.strip_chips({"pending": ["hiit"]}, colors={}, ytd={"o314": -328.0, "冥想": 44.0})
+    texts = [c["text"] for c in out["line1"]]
+    assert texts == ["o314 -328", "hiit"]

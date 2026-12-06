@@ -37,15 +37,15 @@ def _texts(line):
     return [c["text"] for c in line]
 
 
-def test_strip_lists_only_pending_habits_then_ytd_owed_then_prayer(jm, monkeypatch):
+def test_strip_lists_ytd_owed_then_pending_habits_then_prayer(jm, monkeypatch):
     _stub_excel(jm, monkeypatch)
     jm._HABIT_HEADER_CACHE.clear()
     h = jm._habit_strip(dt.date.today())
     # hiit/xk26 blank -> pending; 睡觉/teams done -> gone; cpap explicit 0 -> gone;
     # 词汇 skip-listed; o314 is a YTD habit (its daily cell never shows).
-    assert _texts(h["line1"]) == ["hiit", "xk26", "o314 -107", "其他人 -3", "ص 8"]
+    assert _texts(h["line1"]) == ["o314 -107", "其他人 -3", "hiit", "xk26", "ص 8"]
     assert "449" not in str(h) and "teams" not in str(h) and "cpap" not in str(h)
-    hiit = h["line1"][0]
+    hiit = h["line1"][2]
     assert hiit["bg"] == jm.COLORS["hcb"]       # domain fill, like the terminal
 
 

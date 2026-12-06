@@ -118,15 +118,15 @@ def dozen_behind(row1: list, row2: list) -> list[tuple[str, float]]:
 def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,
                 dozen: list | None = None, hcb_total=None, kcal=None) -> dict:
     """The two lines as [{"text", "bg"}] chips, the terminal's order:
-    line 1 = pending names (domain fill), YTD standings at or below zero,
+    line 1 = YTD standings at or below zero, pending names (domain fill),
     "ص N"; line 2 = Daily Dozen categories behind, "hcb ±N" (always, signed),
     "kcal N". `colors` is the client's PROJECT_COLORS."""
     def dom(name):
         return colors.get(HABIT_COLOR_DOMAIN.get(name.lower(), ""), "#444444")
-    line1 = [{"text": n, "bg": dom(n)} for n in parsed.get("pending", [])]
-    for name, v in (ytd or {}).items():
-        if v is not None and v <= 0:
-            line1.append({"text": f"{name} {v:+g}", "bg": HABIT_YTD_COLORS.get(name, "#7c4dff")})
+    # YTD standings lead line 1, as in the terminal (JM 2026-12-05).
+    line1 = [{"text": f"{name} {v:+g}", "bg": HABIT_YTD_COLORS.get(name, "#7c4dff")}
+             for name, v in (ytd or {}).items() if v is not None and v <= 0]
+    line1 += [{"text": n, "bg": dom(n)} for n in parsed.get("pending", [])]
     if parsed.get("prayer") is not None:
         line1.append({"text": f"{PRAYER} {parsed['prayer']:g}", "bg": dom(PRAYER)})
     line2 = [{"text": f"{v:g}", "bg": DAILY_DOZEN_COLORS.get(k, "#444444")} for k, v in (dozen or [])]

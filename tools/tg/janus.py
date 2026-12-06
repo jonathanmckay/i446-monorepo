@@ -3408,19 +3408,22 @@ def render_habits_today(bo_emojis: dict[str, str] | None = None) -> list[tuple[s
     # Done habits don't render either (JM 2026-11-10: "only show the -1n tasks
     # that are not done"), so line 1 is purely what is still open.
     # Minimum-commitment habits: one ±N YTD-standing chip each (same numbers
-    # as the jm dashboard "2026" header cards) on the pending line AFTER the
+    # as the jm dashboard "2026" header cards) on the pending line BEFORE the
     # pending 0neon names, each in its own purple (HABIT_YTD_COLORS —
     # user-requested order + palette 2026-07-21). Only shown while the queue
     # is at or below zero — a positive standing means nothing is owed, and
     # hiding it keeps this a pure "what's left to do" list (user request
     # 2026-07-24).
-    pending_chips = [(_habit_chip_style(name), f"{name} ")
-                     for name, v in STATE.habits_today
-                     if v is None and not _habit_deferred(name)
-                     and not _habit_block_snoozed(name)]
-    pending_chips += [(f"bold bg:{HABIT_YTD_COLORS.get(name, '#7c4dff')} #ffffff",
-                       f"{name} {v:+g} ")
-                      for name, v in STATE.habits_ytd.items() if v <= 0]
+    # The YTD chips lead line 1 (JM 2026-12-05: "add the cache for 其他人，
+    # 冥想，and o314 to the top of the list"), so a crowded line drops a
+    # pending name before it drops a standing.
+    pending_chips = [(f"bold bg:{HABIT_YTD_COLORS.get(name, '#7c4dff')} #ffffff",
+                      f"{name} {v:+g} ")
+                     for name, v in STATE.habits_ytd.items() if v <= 0]
+    pending_chips += [(_habit_chip_style(name), f"{name} ")
+                      for name, v in STATE.habits_today
+                      if v is None and not _habit_deferred(name)
+                      and not _habit_block_snoozed(name)]
     # ص prayer counter: always-visible labeled chip ("ص 3"), a count rather
     # than a done/pending habit (user request 2026-07-27). It closes line 3,
     # the 分-by-domain row (JM 2026-11-22: "for the prayers, we can put that
