@@ -15,7 +15,13 @@ parsing as the /todo skill, minus the inference a model would do:
   - `(N)` and `[N]` stay in the content, where dtd and /did read them.
   - a leading `/todo ` is dropped, so the slash form works too.
 
+Subtasks (2026-12-06, dtd ⌥N): `--parent <id>` creates it under that task.
+With no @code typed, it takes the parent's domain labels (its labels minus
+ritual/habit ones such as 1neon, 0g, -1g, 5^2₦: anything starting with a digit
+or '-'). No [N] = a 0 分 task (JM's zero-points default).
+
 Usage: todo-fast.py "<task text>"   -> prints `+ <content> @label ...`
+       todo-fast.py --parent <id> "<text>" -> the same, as a subtask
        todo-fast.py --parse "<text>" -> prints the parsed JSON, creates nothing
 """
 from __future__ import annotations
@@ -61,14 +67,25 @@ def parse(text: str) -> dict:
     return {"content": s, "labels": labels, "value": sum(vals) if vals else None}
 
 
-def create(text: str) -> dict:
+def domain_labels(labels) -> list:
+    """A parent's labels a subtask inherits: not rituals/habits (0neon, 1neon,
+    -1g, 0g, 5^2₦ start with a digit or '-')."""
+    return [l for l in (labels or []) if l and not (l[0].isdigit() or l[0] == "-")]
+
+
+def create(text: str, parent: str | None = None, api=None) -> dict:
     p = parse(text)
     if not p["content"]:
         raise SystemExit("todo-fast: empty task")
-    if str(LIB) not in sys.path:
-        sys.path.insert(0, str(LIB))
-    import todoist  # noqa: E402
-    task = todoist.create_task(p["content"], labels=p["labels"] or None, due_string="today")
+    if api is None:
+        if str(LIB) not in sys.path:
+            sys.path.insert(0, str(LIB))
+        import todoist as api  # noqa: E402
+    if parent and not p["labels"]:
+        par = api.get_task(parent) or {}
+        p["labels"] = domain_labels(par.get("labels"))
+    task = api.create_task(p["content"], labels=p["labels"] or None, due_string="today",
+                           **({"parent_id": parent} if parent else {}))
     try:
         subprocess.Popen([sys.executable, str(HERE / "did-fast.py"), "--refresh-cache"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -85,9 +102,12 @@ def main(argv: list[str]) -> int:
     if argv[0] == "--parse":
         print(json.dumps(parse(" ".join(argv[1:])), ensure_ascii=False))
         return 0
-    r = create(" ".join(argv))
+    parent = None
+    if argv[0] == "--parent" and len(argv) > 2:
+        parent, argv = argv[1], argv[2:]
+    r = create(" ".join(argv), parent)
     tags = "".join(f" @{l}" for l in r["labels"])
-    print(f"+ {r['content']}{tags}")
+    print(f"{'↳' if parent else '+'} {r['content']}{tags}")
     return 0
 
 

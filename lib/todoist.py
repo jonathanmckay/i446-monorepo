@@ -51,9 +51,12 @@ def _request(method: str, path: str, body: Optional[dict] = None) -> Any:
 
 def create_task(content: str, *, labels: Optional[list] = None,
                 due_string: Optional[str] = None, priority: Optional[int] = None,
-                project_id: Optional[str] = None) -> dict:
-    """Create a task. Returns the created task dict."""
+                project_id: Optional[str] = None,
+                parent_id: Optional[str] = None) -> dict:
+    """Create a task (a subtask of `parent_id` when given; Todoist puts it in
+    the parent's project). Returns the created task dict."""
     body: dict = {"content": content}
+    if parent_id:     body["parent_id"] = parent_id
     if labels:        body["labels"] = labels
     if due_string:    body["due_string"] = due_string
     if priority:      body["priority"] = priority

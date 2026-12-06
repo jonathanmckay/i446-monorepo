@@ -234,6 +234,10 @@ DTD_TTYGUARD="python3 '$HOME/i446-monorepo/tools/did/dtd_tty_guard.py' --check -
 # computation) into this file; the header generator reads the file (no network
 # in the header hot path).
 DTD_TALLY="/tmp/dtd-$DTD_ID.tally"
+# Project focus (lib/task_focus.py, 2026-12-06): the list generator writes the
+# live focus line (domain TAB hidden TAB until) and an id -> domain map for ctrl-f.
+DTD_FOCUSF="/tmp/dtd-$DTD_ID.focus"
+DTD_DOMAINS="/tmp/dtd-$DTD_ID.domains"
 DTD_TICKER="$HOME/i446-monorepo/tools/did/dtd-ticker.py"
 
 if [[ ! -f "$CACHE" ]]; then
@@ -711,6 +715,8 @@ DTD_BLOCKAPPLY="/tmp/dtd-$DTD_ID.blockapply.sh"
 # and esc/ctrl-c (back to the list from the picker, else exit).
 DTD_PICKENTER="/tmp/dtd-$DTD_ID.pickenter.sh"
 DTD_BACK="/tmp/dtd-$DTD_ID.back.sh"
+DTD_SUBARM="/tmp/dtd-$DTD_ID.subarm.sh"     # ⌥N subtask mode (2026-12-06)
+DTD_SUBPARENT="/tmp/dtd-$DTD_ID.subparent"
 # View mode (ctrl-t toggles): empty = default priority order, 'project' = grouped
 # by domain label. Per-session; the list generator reads it as its 8th arg.
 DTD_VIEW="/tmp/dtd-$DTD_ID.view"
@@ -1717,6 +1723,23 @@ zmodload zsh/datetime 2>/dev/null
 print -- "\$EPOCHREALTIME\tpickenter\t\$1" >> "${DTD_TIMING:-/dev/null}" 2>/dev/null
 id="\$1"
 q="\${2// /}"
+# ⌥N subtask mode (2026-12-06): while $DTD_SUBPARENT holds a parent, Enter
+# adds the query as its subtask and stays in the mode for the next one; an
+# empty Enter (or a mode idle 30 min) ends it. Search is disabled in the mode,
+# so {2} is just the highlighted row and is ignored here.
+if [[ -s "$DTD_SUBPARENT" ]]; then
+  _sp=("\${(@f)\$(<"$DTD_SUBPARENT")}")
+  if [[ -z "\$q" ]] || (( EPOCHSECONDS - \${_sp[2]:-0} > 1800 )); then
+    rm -f "$DTD_SUBPARENT"
+    echo "↳ subtask mode off" > "$DTD_HDR"
+    print -rn -- "enable-search+change-prompt(> )"
+    exit 0
+  fi
+  print -r -- "\$_sp[1]"\$'\n'"\$EPOCHSECONDS"\$'\n'"\$_sp[3]" > "$DTD_SUBPARENT"
+  echo "＋ subtask of \$_sp[3]: \$2" > "$DTD_HDR"
+  ( _out=\$(python3 "$DTD_TODO" --parent "\$_sp[1]" "\$2" 2>&1) && echo "\$_out · ⌥N mode: type the next, empty Enter ends" > "$DTD_HDR" || echo "✗ subtask failed: \${_out:-?}" > "$DTD_HDR" ) </dev/null >/dev/null 2>&1 &!
+  exit 0
+fi
 # Pick record (2026-10-17): action, row id, the query it was found under,
 # and where it sat in the UNFILTERED list, 1 = top (\$DTD_ORDER: one id per
 # line, written by the list generator). Builtins only: (ie) finds the row.
@@ -1812,7 +1835,11 @@ cat > "$DTD_BACK" << BACKEOF
 _T=\$'\t'; zmodload zsh/datetime 2>/dev/null; print -r -- "\$EPOCHREALTIME\${_T}$DTD_ID\${_T}action\${_T}back\${_T}\${_T}\${1//\$_T/ }" >> "$DTD_EVENTS" 2>/dev/null
 # Prints the WHOLE action list (esc/ctrl-c bind is just transform(this)).
 acts=""
-if [[ -e "$DTD_BLOCKPICK" ]]; then
+if [[ -e "$DTD_SUBPARENT" ]]; then
+  rm -f "$DTD_SUBPARENT"
+  acts="enable-search+change-prompt(> )+"
+  echo "↩ subtask mode off" > "$DTD_HDR"
+elif [[ -e "$DTD_BLOCKPICK" ]]; then
   [[ -e "$DTD_BLOCKPICK.custom" ]] && acts="change-prompt(> )+"
   rm -f "$DTD_BLOCKPICK" "$DTD_BLOCKPICK.mode" "$DTD_BLOCKPICK.custom" "$DTD_BLOCKPICK.days" "$DTD_BLOCKPICK.hint" "$DTD_BLOCKPICK.snoozed"
   echo "↩ back to list" > "$DTD_HDR"
@@ -1836,6 +1863,31 @@ print -rn -- "\${acts}reload(\$DTD_RELOAD)+clear-query+transform-header(\$DTD_HD
 exit 0
 BACKEOF
 chmod +x "$DTD_BACK"
+
+# --- ⌥N: arm subtask mode on the highlighted row (2026-12-06) ---
+# JM: "a hotkey that allows me to create a new subtask in dtd: I hit the
+# hotkey then use the textbox to fill the task name". Writes the parent to
+# $DTD_SUBPARENT (id, armed-at, short name), freezes the list (disable-search)
+# so typing the name does not filter it away, and puts the parent in the
+# prompt. Enter ($DTD_PICKENTER) creates; esc ($DTD_BACK) or an empty Enter ends.
+cat > "$DTD_SUBARM" << SUBARMEOF
+#!/bin/zsh
+[[ -n "\${DTD_WARM:-}" ]] && exit 0
+zmodload zsh/datetime 2>/dev/null
+id="\$1"
+if [[ -z "\$id" || "\$id" == BLOCK:* ]]; then
+  echo "⌥N: highlight a task first" > "$DTD_HDR"
+  print -rn -- "transform-header(\$DTD_HDRGEN)"
+  exit 0
+fi
+name=\$(python3 "$DTD_RESOLVE" "$DTD_CACHE_FILE" "\$id" 2>/dev/null)
+name=\$(print -r -- "\$name" | sed -E 's/ *\\([0-9]*\\)//g; s/ *\\[[0-9]*\\]//g; s/ *\\{[0-9]*\\}//g; s/ *@[^ ]+//g; s/[()]//g; s/  +/ /g; s/^ +| +\$//g')
+(( \${#name} > 28 )) && name="\${name[1,27]}…"
+print -r -- "\$id"\$'\n'"\$EPOCHSECONDS"\$'\n'"\$name" > "$DTD_SUBPARENT"
+echo "↳ new subtask of \$name · type its name, Enter adds (stays for more) · empty Enter / esc ends" > "$DTD_HDR"
+print -rn -- "disable-search+clear-query+transform-header(\$DTD_HDRGEN)+change-prompt:↳ \$name > "
+SUBARMEOF
+chmod +x "$DTD_SUBARM"
 
 # --- Unified edit script used by fzf ctrl-g binding ---
 # One prompt edits name + domain + points from a single line (needs a tty, so
@@ -2775,6 +2827,28 @@ try:
     _dg_ok = True
 except Exception:
     unique = _survivors
+
+# Project focus mode (lib/task_focus.py, JM 2026-12-06): ctrl-f on a row
+# shows only that row's domain until the block ends (shared state, so the
+# phone focuses too). Runs here, after every other hide and the group
+# layout, so its count is only what focus took away; filters in place
+# (order and group blocks intact). Block rituals (-1neon), the running timer,
+# claimed tasks and meetings due within the hour stay. A typed domain scope
+# (arg 11) wins. Each render also leaves an id -> domain map for ctrl-f and
+# the focus line for the header (domain, hidden, until HH:MM).
+_fdir = '/tmp/dtd-' + __import__('os').environ.get('DTD_ID', 'x')
+try:
+    import task_focus as _tf
+    _fst = {} if domain_filter else _tf.state()
+    if _fst:
+        unique, _fhid = _tf.apply(unique, _fst['domain'], domain_of,
+                                  protected={running_id} | _claim_ids)
+    _fline = (_fst['domain'] + chr(9) + str(_fhid) + chr(9)
+              + time.strftime('%H:%M', time.localtime(_fst['until']))) if _fst else ''
+    open(_fdir + '.focus', 'w').write(_fline)
+    open(_fdir + '.domains', 'w').write(json.dumps({str(t.get('id')): domain_of(t) for t in unique if domain_of(t) != 'zzz'}))
+except Exception:
+    pass
 
 for t in unique:
     raw = t['content']
@@ -4137,7 +4211,7 @@ fzf --id-nth=2 --filter=x </dev/null >/dev/null 2>&1; (( $? == 2 )) && DTD_FZF_I
 # bindings (which run in fzf's child shell) can read it. With --header-first the
 # header renders BELOW the prompt (Claude-style status line): the live match
 # count ($FZF_MATCH_COUNT), any worker status ($DTD_HDR), and these keys.
-export DTD_KEYS="enter: start (0l 1s xk887 -1g 0g 1hcme 1i9 1hcb: form) or new task if no match + [N] | ⌥⏎: done | ctrl-s: timer | ctrl-d: 📅schedule | ctrl-p: ✂done-so-far | ctrl-v/k: ⏰delay | esc: back | ⌥↑: p1 top | ⌥↓: back in line | ctrl-o/g: details+edit | ctrl-l: open link | ctrl-x: del | ctrl-z: undo | ctrl-r: refresh | ctrl-t: view | ⇧↑↓: mark multi"
+export DTD_KEYS="enter: start (0l 1s xk887 -1g 0g 1hcme 1i9 1hcb: form) or new task if no match + [N] | ⌥⏎: done | ctrl-s: timer | ctrl-d: 📅schedule | ctrl-p: ✂done-so-far | ⌥n: ↳subtask | ctrl-v/k: ⏰delay | esc: back | ⌥↑: p1 top | ⌥↓: back in line | ctrl-o/g: details+edit | ctrl-l: open link | ctrl-x: del | ctrl-z: undo | ctrl-r: refresh | ctrl-t: view | ctrl-f: focus domain | ⇧↑↓: mark multi"
 
 # Status-line generator (the header, below the prompt): "<N left>   <worker
 # status>   <keys>". fzf exports $FZF_MATCH_COUNT to this child; $DTD_KEYS is
@@ -4191,13 +4265,26 @@ if [[ "\$1" == footer ]]; then
   right+="\$tail"
   w=\$(( \${FZF_COLUMNS:-\${COLUMNS:-80}} - 8 ))
   rw=\${#right}                            # ✓ is one cell (✅ was two)
+  # Focus mode (2026-12-06): the centred "dtd" becomes the focus line, in
+  # yellow, falling back to just "◎ domain" when the pane is narrow. Widths
+  # in cells (\${(m)#}): 家 and 睡觉 are two cells each.
+  mids=("dtd"); midc=\$'\033[1m'
+  fl=""; [[ -r "$DTD_FOCUSF" ]] && fl="\$(<"$DTD_FOCUSF")"
+  if [[ -n "\$fl" ]]; then
+    fp=("\${(@ps:\t:)fl}")
+    mids=("◎ \${fp[1]} · \${fp[2]} hidden · →\${fp[3]} · ctrl-f exits" "◎ \${fp[1]} · \${fp[2]} hidden" "◎ \${fp[1]}")
+    midc=\$'\033[1;33m'
+  fi
+  for mid in "\${mids[@]}"; do
+  mw=\${(m)#mid}
   for left in "\$n tasks" "\$n"; do
-    lo=\$(( \${#left} + 1 )); hi=\$(( w - rw - 4 ))
+    lo=\$(( \${#left} + 1 )); hi=\$(( w - rw - mw - 1 ))
     (( lo <= hi )) || continue
-    pos=\$(( (w - 3) / 2 ))
+    pos=\$(( (w - mw) / 2 ))
     (( pos < lo || pos > hi )) && pos=\$(( lo + (hi - lo) / 2 ))
-    printf '%s%*s\033[1mdtd\033[0m%*s%s' "\$left" \$(( pos - \${#left} )) '' \$(( w - rw - pos - 3 )) '' "\$right"
+    printf '%s%*s%s%s\033[0m%*s%s' "\$left" \$(( pos - \${#left} )) '' "\$midc" "\$mid" \$(( w - rw - pos - mw )) '' "\$right"
     exit 0
+  done
   done
   if (( \${#n} + 1 + rw > w )); then right="\$short"; rw=\${#right}; fi
   pad=\$(( w - \${#n} - rw )); (( pad < 1 )) && pad=1
@@ -4455,11 +4542,17 @@ TALLY_PID=$!
     _cxf="$HOME/vault/z_ibx/jm-context.json"
     _cx_exp=0
     [[ -n "${cx_until:-}" ]] && (( EPOCHSECONDS >= cx_until )) && _cx_exp=1
-    cur_cx="$(stat -f %m "$_cxf" 2>/dev/null):$_cx_exp"
+    # Focus (lib/task_focus.py, 2026-12-06): same for jm-focus.json and its
+    # block-end expiry, so ctrl-f on another host or the phone, and the
+    # timeout, redraw this list.
+    _fcf="$HOME/vault/z_ibx/jm-focus.json"
+    [[ -n "${fc_until:-}" ]] && (( EPOCHSECONDS >= fc_until )) && _cx_exp+=f
+    cur_cx="$(stat -f %m "$_cxf" "$_fcf" 2>/dev/null | tr '\n' ,):$_cx_exp"
     if [[ "$cur_cx" != "${last_cx:-}" ]]; then
       [[ -n "${last_cx:-}" ]] && ac_reload=1
       last_cx="$cur_cx"
       cx_until=$(grep -o '"until": *[0-9]*' "$_cxf" 2>/dev/null | grep -o '[0-9]*$')
+      fc_until=$(grep -o '"until": *[0-9]*' "$_fcf" 2>/dev/null | grep -o '[0-9]*$')
     fi
     # Shared order state (2026-12-05, "changing the order in one triggers a
     # change in the other"): a start, ⌥↓ or ctrl-k on the phone or another
@@ -4578,7 +4671,7 @@ DTD_WARM_DONE="/tmp/dtd-$DTD_ID.warm"
 rm -f "$DTD_WARM_DONE"
 _dtd_warm() { local _s; for _s in "$@"; do [[ -x "$_s" ]] && DTD_WARM=1 "$_s" </dev/null >/dev/null 2>&1; done; }
 ( exec 3>&-
-  _dtd_warm "$DTD_LIST" "$DTD_HDRGEN" "$DTD_BLOCKARM" "$DTD_PICKENTER" "$DTD_BLOCKAPPLY" \
+  _dtd_warm "$DTD_LIST" "$DTD_HDRGEN" "$DTD_BLOCKARM" "$DTD_PICKENTER" "$DTD_BLOCKAPPLY" "$DTD_SUBARM" \
             "$DTD_DEFER" "$DTD_DONE_ROUTER" "$DTD_DONE_HIDE" "$DTD_DONE" "$DTD_START" "$DTD_ENTER" "$DTD_BACK" &
   _dtd_warm "$DTD_DOMAINSEARCH" "$DTD_EDIT" "$DTD_SPLIT" "$DTD_UNDO" "$DTD_BUMP" "$DTD_UNSTART" "$DTD_SKIP" \
             "$DTD_DELETE" "$DTD_REFRESH" "$DTD_BGREFRESH" "$DTD_VIEWTOGGLE" "$DTD_AGENT" "$DTD_FORM" &
@@ -4693,6 +4786,7 @@ while true; do
       --bind "ctrl-c:transform($DTD_BACK {q})" \
       --bind "ctrl-q:transform($DTD_BACK {q})" \
       --bind "alt-enter:transform($DTD_DONE_ROUTER {2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "alt-n:transform($DTD_SUBARM {2})" \
       --bind "ctrl-s:execute-silent($DTD_START {2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "ctrl-d:select+execute-silent(DTD_PICK_MODE=days $DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+$DTD_MOUSE_ON" \
       --bind "ctrl-x:select+execute-silent($DTD_DELETE {+2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
@@ -4704,9 +4798,10 @@ while true; do
       --bind "ctrl-g:execute($DTD_EDIT {2})+clear-screen+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \
       --bind "ctrl-k:select+execute-silent($DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+$DTD_MOUSE_ON" \
       --bind "ctrl-z:execute-silent($DTD_UNDO)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
-      --bind "ctrl-r:execute-silent($DTD_REFRESH)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "ctrl-r:execute-silent(rm -f $DTD_SUBPARENT; $DTD_REFRESH)+enable-search+change-prompt(> )+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "ctrl-l:execute-silent(python3 $DTD_OPEN_LINK {2} $DTD_CACHE_FILE $DTD_HDR)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "ctrl-t:execute-silent($DTD_VIEWTOGGLE)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "ctrl-f:execute-silent(/usr/bin/python3 $HOME/i446-monorepo/lib/task_focus.py toggle-id {2} $DTD_DOMAINS)+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       2>>"$DTD_FZF_ERR")
 
   _fzf_rc=$?
