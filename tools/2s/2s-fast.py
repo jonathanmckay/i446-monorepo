@@ -115,7 +115,9 @@ def write_scorecard(year: int, month: int, values: list[str], dry: bool) -> str:
         for c, v in pairs)
     script = f'''tell application "Microsoft Excel"
     set wbNames to (name of every workbook)
-    if wbNames does not contain "{SCORECARD}" then open POSIX file "{SCORECARD_PATH}"
+    -- open workbook w/o link refresh: plain `open` raises a modal external-links
+    -- prompt that blocks all AppleScript until clicked on Ix (2026-12-05).
+    if wbNames does not contain "{SCORECARD}" then open workbook workbook file name (POSIX file "{SCORECARD_PATH}" as text) update links do not update links
     set theSheet to sheet "{SHEET_2S}" of workbook "{SCORECARD}"
     set theRow to 0
     repeat with r from 2 to 500

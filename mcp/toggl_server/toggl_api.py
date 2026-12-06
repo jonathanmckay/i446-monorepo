@@ -84,9 +84,16 @@ def _write_current_cache(entry):
     try:
         CURRENT_CACHE.parent.mkdir(parents=True, exist_ok=True)
         tmp = CURRENT_CACHE.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"ts": time.time(), "entry": _offset_times(entry)}))
+        payload = {"ts": time.time(), "entry": _offset_times(entry)}
+        tmp.write_text(json.dumps(payload))
         tmp.replace(CURRENT_CACHE)
     except OSError:
+        return
+    # Shared with the other hosts (lib/running_timer.mirror, 2026-12-05).
+    try:
+        import running_timer
+        running_timer.mirror(payload, CURRENT_CACHE)
+    except Exception:
         pass
 
 
@@ -98,6 +105,11 @@ def _invalidate_current_cache():
         CURRENT_CACHE.unlink(missing_ok=True)
     except OSError:
         pass
+    try:
+        import running_timer
+        running_timer.invalidated(CURRENT_CACHE)
+    except Exception:
+        pass
 
 
 def _read_current_cache(max_age=None):
@@ -106,11 +118,19 @@ def _read_current_cache(max_age=None):
     age). Lets mutations and get_entries consult the last observation without
     spending a user-bucket read."""
     try:
-        raw = json.loads(CURRENT_CACHE.read_text())
+        try:
+            # Newest reading from any host (lib/running_timer.newest_raw,
+            # 2026-12-05): a timer started on the other Mac counts at once.
+            import running_timer
+            raw = running_timer.newest_raw(CURRENT_CACHE)
+        except ImportError:
+            raw = json.loads(CURRENT_CACHE.read_text())
+        if raw is None:
+            return False, None
         if max_age is not None and time.time() - float(raw["ts"]) > max_age:
             return False, None
         return True, raw["entry"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False, None
 
 

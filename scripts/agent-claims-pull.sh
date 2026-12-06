@@ -39,3 +39,14 @@ rsync -a --delete --timeout=10 --exclude='*.sync-conflict-*' \
   --include='completed-today-*.json' --exclude='*' \
   -e "ssh -o BatchMode=yes -o ConnectTimeout=5" \
   "${COMPLETED_PULL_SRC:-ix:vault/z_ibx/}" "$R/" >/dev/null 2>&1
+# Ix's dtd order state rides the same pull (2026-12-05): its started/skipped
+# logs and Toggl reading (the phone's starts land there) into this host's
+# ~/vault/z_ibx/dtd-shared, where dtd_started and lib/running_timer read every
+# host's files and dtd's watcher reloads on their change. Only Ix's own files
+# (ix-*): this host's are pushed by dtd-shared-push.sh and must not be
+# overwritten by Ix's copy of them. -a keeps Ix's mtimes, so an unchanged file
+# is not re-copied and does not trip the watcher.
+mkdir -p "$HOME/vault/z_ibx/dtd-shared"
+rsync -a --timeout=10 --include='*/' --include='ix-*' --exclude='*' \
+  -e "ssh -o BatchMode=yes -o ConnectTimeout=5" \
+  "${DTD_SHARED_PULL_SRC:-ix:vault/z_ibx/dtd-shared/}" "$HOME/vault/z_ibx/dtd-shared/" >/dev/null 2>&1

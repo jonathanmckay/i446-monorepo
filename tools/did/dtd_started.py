@@ -10,11 +10,13 @@ list (tier A2, tools/did/dtd.sh), read from ~/.local/state/jm/dtd-started:
 That file is per host, and JM's dtd runs on Straylight while the phone talks to
 dtd.py on Ix, so the two lists put different tasks on top. Every writer now
 also appends the same line to its host's file in a Syncthing folder outside
-git (~/vault/z_ibx/dtd-started/<host>.tsv; one file per host, so two hosts never
+git (~/vault/z_ibx/dtd-shared/started/<host>.tsv; one file per host, so two hosts never
 write the same file), and every reader folds all of them in, ordered by epoch.
-Moved to ~/vault/z_ibx/dtd-started (2026-12-05, gitignored): ~/files is an
-external volume on Ix that the launchd dtd server cannot write (macOS privacy),
-so phone starts never left Ix and Straylight's never reached the phone.
+Lives in ~/vault/z_ibx/dtd-shared/started (2026-12-05): ~/files is an external
+volume on Ix the launchd dtd server cannot write (macOS privacy), and Syncthing
+takes ~55 s, so the folder is in .stignore/.gitignore and moves like the claim
+store: scripts/dtd-shared-push.sh sends this host's files to Ix the moment one
+is written, and dtd's watcher pulls Ix's every few seconds (agent-claims-pull.sh).
 
 CLI:
     dtd_started.py record <id> [x]   append a start (or a tombstone) here
@@ -32,7 +34,23 @@ from datetime import date
 from pathlib import Path
 
 LOCAL = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "jm" / "dtd-started"
-SHARED_DIR = Path(os.environ.get("DTD_STARTED_SHARED") or Path.home() / "vault" / "z_ibx" / "dtd-started")
+SHARED_DIR = Path(os.environ.get("DTD_STARTED_SHARED") or Path.home() / "vault" / "z_ibx" / "dtd-shared" / "started")
+_DEFAULT_ROOT = Path.home() / "vault" / "z_ibx" / "dtd-shared"
+PUSH = Path(__file__).resolve().parents[2] / "scripts" / "dtd-shared-push.sh"
+
+
+def push(directory: Path) -> None:
+    """Send this host's shared files to Ix now (detached; no-op on Ix). Only
+    for the real folder, so tests that point SHARED_DIR elsewhere never ssh."""
+    try:
+        if directory.parent != _DEFAULT_ROOT or not PUSH.exists():
+            return
+        import subprocess
+        subprocess.Popen(["/bin/zsh", str(PUSH)], stdin=subprocess.DEVNULL,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except Exception:  # noqa: BLE001 — the pull or the next push catches up
+        pass
 
 
 def host_slug() -> str:
@@ -116,8 +134,10 @@ def record(task_id: str, tombstone: bool = False, now: int | None = None,
             p.parent.mkdir(parents=True, exist_ok=True)
             with open(p, "a") as fh:
                 fh.write(line)
-        except OSError:
-            pass
+        except OSError as e:
+            # Loud, not silent: a lost write is a list out of step (2026-12-05).
+            print(f"dtd_started: cannot write {p}: {e}", file=sys.stderr)
+    push(SHARED_DIR)
 
 
 # Skipped tier (ctrl-k, 2026-12-05): terminal dtd sends a skipped task to the
@@ -125,7 +145,7 @@ def record(task_id: str, tombstone: bool = False, now: int | None = None,
 # dtd-skipped-today.txt, so the phone kept a task on top the terminal had
 # skipped. Same shape as the starts: one Syncthing file per host,
 # <date>\t<lowercased clean name>, folded together by every reader.
-SKIP_DIR = Path(os.environ.get("DTD_SKIPPED_SHARED") or SHARED_DIR.parent / "dtd-skipped")
+SKIP_DIR = Path(os.environ.get("DTD_SKIPPED_SHARED") or SHARED_DIR.parent / "skipped")
 
 
 def record_skip(name: str) -> None:
@@ -139,8 +159,9 @@ def record_skip(name: str) -> None:
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a") as fh:
             fh.write(f"{day}\t{name}\n")
-    except OSError:
-        pass
+    except OSError as e:
+        print(f"dtd_started: cannot write {p}: {e}", file=sys.stderr)
+    push(SKIP_DIR)
 
 
 def skipped(today: str | None = None) -> set[str]:

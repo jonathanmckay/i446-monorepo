@@ -35,6 +35,102 @@ CURRENT_CACHE = Path.home() / ".cache" / "toggl-current.json"
 # never drive the UI -- better to fall back to the reader's own state.
 MAX_AGE_S = 600.0
 
+# Cross-host readings (2026-12-05, shared dtd order: the running task must top
+# the terminal and the phone alike). Every write of the cache above is also
+# mirrored to TOGGL_SHARED/<host>.json, which dtd-shared-push.sh / agent-claims-
+# pull.sh carry between hosts in about a second, and readers take the newest
+# reading from any host. Only for the real cache path: a test that points
+# CURRENT_CACHE (here or in toggl_api) elsewhere never sees live mirrors.
+_DEFAULT_CACHE = CURRENT_CACHE
+TOGGL_SHARED = Path.home() / "vault" / "z_ibx" / "dtd-shared" / "toggl"
+# Written by toggl_api._invalidate_current_cache: mirror readings taken before
+# it describe the timer before a local edit, so they are ignored.
+INVALIDATED = Path.home() / ".cache" / "toggl-current.invalidated"
+_PUSH = Path(__file__).resolve().parents[1] / "scripts" / "dtd-shared-push.sh"
+
+
+def host_slug() -> str:
+    """Same slug as tools/did/dtd_started.host_slug (file names must match)."""
+    import socket
+    s = os.environ.get("DTD_HOSTSLUG")
+    if s:
+        return s
+    return re.sub(r"[^a-z0-9]+", "-", socket.gethostname().lower()).strip("-")[:24] or "host"
+
+
+def _shared_on(path) -> bool:
+    return Path(path) == _DEFAULT_CACHE and CURRENT_CACHE == _DEFAULT_CACHE
+
+
+def newest_raw(path=None):
+    """The newest {ts, entry} reading: the local cache file plus, for the real
+    cache only, every host's mirror. None when nothing is readable."""
+    p = Path(path or CURRENT_CACHE)
+    best = None
+    try:
+        best = json.loads(p.read_text())
+        float(best.get("ts") or 0)
+    except Exception:  # noqa: BLE001
+        best = None
+    if not _shared_on(p):
+        return best
+    try:
+        floor = float(INVALIDATED.read_text().strip() or 0)
+    except Exception:  # noqa: BLE001
+        floor = 0.0
+    try:
+        files = list(TOGGL_SHARED.glob("*.json"))
+    except OSError:
+        files = []
+    for f in files:
+        try:
+            raw = json.loads(f.read_text())
+            ts = float(raw.get("ts") or 0)
+        except Exception:  # noqa: BLE001
+            continue
+        if ts <= floor:
+            continue
+        if best is None or ts > float(best.get("ts") or 0):
+            best = raw
+    return best
+
+
+def mirror(payload: dict, path=None) -> None:
+    """Copy a reading just written to the real cache into this host's mirror
+    and push it to Ix (detached). Best-effort, never raises."""
+    if not _shared_on(path or CURRENT_CACHE):
+        return
+    try:
+        TOGGL_SHARED.mkdir(parents=True, exist_ok=True)
+        slug = host_slug()
+        tmp = TOGGL_SHARED / f".{slug}.tmp"
+        tmp.write_text(json.dumps(payload))
+        tmp.replace(TOGGL_SHARED / f"{slug}.json")
+    except Exception:  # noqa: BLE001
+        return
+    try:
+        import subprocess
+        if _PUSH.exists():
+            subprocess.Popen(["/bin/zsh", str(_PUSH)], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def invalidated(path=None) -> None:
+    """A local edit made every earlier reading stale: drop this host's mirror
+    and ignore any older one from other hosts."""
+    if not _shared_on(path or CURRENT_CACHE):
+        return
+    try:
+        INVALIDATED.parent.mkdir(parents=True, exist_ok=True)
+        INVALIDATED.write_text(str(time.time()))
+        (TOGGL_SHARED / f"{host_slug()}.json").unlink(missing_ok=True)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 _ANNOT_RE = re.compile(r" *\(\d*\)| *\[\d*\]| *\{\d*\}| *\[[0-9.+]*/m\]")
 
 
@@ -123,9 +219,8 @@ def observed(now=None, max_age=MAX_AGE_S, cache=None, queue_path=None):
     local timer row be cleared.
     """
     now = time.time() if now is None else now
-    try:
-        raw = json.loads(Path(cache or CURRENT_CACHE).read_text())
-    except Exception:  # noqa: BLE001 -- cold cache: the caller keeps its own state
+    raw = newest_raw(cache or CURRENT_CACHE)   # this host's cache or a newer host's
+    if not isinstance(raw, dict):   # cold cache: the caller keeps its own state
         return None
     try:
         ts = float(raw.get("ts") or 0)
