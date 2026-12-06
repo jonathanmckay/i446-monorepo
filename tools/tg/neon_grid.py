@@ -548,11 +548,12 @@ def _recolor(bg, fg, table):
     return new, fg
 
 
-_WEEKDAYS = ("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
+# One letter a day, Thursday K (JM global style rule, 2026-12-06).
+_WEEKDAYS = ("M", "T", "W", "K", "F", "S", "S")
 
 
 def week_date(week, day) -> str:
-    """周 value (month.week, e.g. 8.4) and a date as one label: "08.4.Su"."""
+    """周 value (month.week, e.g. 8.4) and a date as one label: "08.4.S"."""
     wd = _WEEKDAYS[day.weekday()]
     m = re.match(r"\s*(\d+)\.(\d+)", _general(week, 8) if isinstance(week, (int, float)) else str(week or ""))
     return "%02d.%s.%s" % (int(m.group(1)), m.group(2), wd) if m else "%02d/%02d" % (day.month, day.day)

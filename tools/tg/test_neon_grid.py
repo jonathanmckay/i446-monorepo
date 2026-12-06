@@ -193,11 +193,11 @@ def test_0fen_view_drops_n156_and_blackens_the_week_column(tmp_path, monkeypatch
     s = ng.build(path, today=TODAY)["sheets"][0]
     assert _cell(s, 5, "D")[0] == "1600"                                 # Σ loses its thousands comma
     assert s["live"]["cells"]["D"]["fmt"] == "0"                         # and so does the ledger overlay
-    assert _cell(s, 1, "B") == ("11.2.Sa", ["#000000", "#ffffff", 0, "r"])   # 2026-11-14, week 11.2
-    assert _cell(s, 4, "B")[0] == "11.2.Tu"                              # week read through the merge
+    assert _cell(s, 1, "B") == ("11.2.S", ["#000000", "#ffffff", 0, "r"])   # 2026-11-14, week 11.2
+    assert _cell(s, 4, "B")[0] == "11.2.T"                              # week read through the merge
     assert _cell(s, 8, "B")[0] == "11/21"                                # no 周 value: plain date
     assert _cell(s, 0, "B")[1][0] is None                                # the header row keeps its own style
-    assert ng.week_date(8.4, dt.date(2026, 8, 23)) == "08.4.Su" and ng.week_date("1.1", dt.date(2026, 1, 4)) == "01.1.Su"
+    assert ng.week_date(8.4, dt.date(2026, 8, 23)) == "08.4.S" and ng.week_date("1.1", dt.date(2026, 1, 4)) == "01.1.S"
 
 
 def test_overlay_repaints_today_from_fresher_values(snap):
