@@ -4208,7 +4208,9 @@ import facts as facts_db  # noqa: E402
 import review  # noqa: E402
 import review_html  # noqa: E402
 
-_COMPLETIONS_CACHE_PATH = Path(__file__).parent / ".completions-cache.json"
+# Outside the repo: the tree is Syncthing-mirrored and autopushed, and this
+# cache runs to megabytes over a quarter.
+_COMPLETIONS_CACHE_PATH = Path.home() / ".cache" / "jm-dash" / "completions-cache.json"
 _COMPLETIONS_LOCK = threading.Lock()
 _COMPLETIONS_TAIL = 2  # today + yesterday are refetched; older days are history
 
@@ -4271,6 +4273,7 @@ def load_completions(start, end):
                         if items is not None:
                             cache[d.isoformat()] = items
                 try:
+                    _COMPLETIONS_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
                     _COMPLETIONS_CACHE_PATH.write_text(json.dumps(cache, ensure_ascii=False))
                 except Exception:
                     pass
