@@ -381,6 +381,17 @@ def test_non_s_commands_never_reach_salat_fast(jm, salat_calls, text):
     assert all(c[0] != "salat-fast.py" for c in salat_calls), text
 
 
+@pytest.mark.parametrize("text,tail", [("/s", ()), ("/s 106", ("106",)), ("/s １０６", ("１０６",))])
+def test_ios_entry_bar_slash_s_over_http(jm, salat_calls, text, tail):
+    """The iOS entry bar POSTs the raw text to /api/run (JanusStore.run);
+    the fullwidth-digit pass in api_run must leave /s routable (a Chinese
+    IME's １０６ passes through; salat-fast's int() reads it), and the
+    reply's msg is what the phone toasts."""
+    d = jm.app.test_client().post("/api/run", json={"text": text}).get_json()
+    assert salat_calls == [("salat-fast.py", *tail)]
+    assert d["ok"] and d["msg"].startswith("ص: ")
+
+
 def test_slash_s_failure_surfaces_the_error(jm, monkeypatch):
     monkeypatch.setattr(jm.subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(
         args, 1, stdout="ص: cannot parse 'x' as a number\n", stderr=""))

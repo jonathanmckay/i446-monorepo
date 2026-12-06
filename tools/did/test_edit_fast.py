@@ -605,3 +605,28 @@ def test_load_task_still_misses_closed_or_deleted(tmp_path, monkeypatch, capsys)
     assert mod._load_task("DONE", str(cf))[1] is None
     assert mod._load_task("GONE", str(cf))[1] is None
     assert "no task matched" in capsys.readouterr().out
+
+
+# ── 6j7X6j8m9Q6WcH86 (2026-12-06): "couldn't load 😈 stalled groups … for
+# editing" on dtd iOS. The card is a real Todoist task (group_stall.py POSTs
+# it), not synthetic, and the 😈 prefix is not the problem: the 404 was the
+# bug-1605 cache miss. Pin the exact card through --current, the path
+# /api/edit-get shells out to and shlex-parses back into JSON.
+
+def test_current_serves_uncached_devil_card_with_emoji_intact(tmp_path, monkeypatch, capsys):
+    import shlex
+    mod = _load()
+    content = "😈 stalled groups and repeat deferrals: re-value / delegate / drop (5) [5]"
+    _fake_todoist(monkeypatch, {"6j75hpJ49j24fMXc": {
+        "id": "6j75hpJ49j24fMXc", "content": content, "labels": ["g245"],
+        "due": {"date": "2026-12-04"}, "checked": False}})
+    cf = tmp_path / "q.json"
+    cf.write_text(json.dumps({"today": [{"id": "OTHER", "content": "x", "labels": []}]}))
+    assert mod._main_current(["--id", "6j75hpJ49j24fMXc", str(cf)]) == 0
+    fields = {}
+    for line in capsys.readouterr().out.splitlines():   # dtd.py edit_get's parse
+        k, _, v = line.partition("=")
+        toks = shlex.split(v)
+        fields[k] = toks[0] if toks else ""
+    assert fields["cur_name"].startswith("😈 stalled groups and repeat deferrals")
+    assert fields["cur_points"] == "5" and fields["cur_domain"] == "g245"
