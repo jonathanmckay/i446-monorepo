@@ -95,7 +95,8 @@ def _func_src(name):
 def test_handlers_go_optimistic_before_the_job():
     done = _func_src("_run_done_command")
     assert done.index("_optimistic_stop()") < done.index("_enqueue_work(")
-    assert "_refresh_parallel(" in done
+    # Re-reads go to the coalescing refresher, off the work queue (2026-12-06).
+    assert "_request_refresh(" in done
     assert "polls = (0.4, 0.8, 1.5)" not in SRC, "the 4-read confirmation loop must be gone everywhere"
 
 

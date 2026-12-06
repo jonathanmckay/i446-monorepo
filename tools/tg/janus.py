@@ -752,6 +752,7 @@ class State:
         # refresher task (_refresher) does the reads. See _request_refresh.
         self.refresh_dirty: set = set()
         self.refresh_evt = None
+        self.refresh_loop = None
         self.refresh_busy = False
         # Serial FIFO queue for did/tg jobs (user request 2026-07-30: "I want
         # it to be able to enqueue tasks" — pressing ⌥↵ on a second row used
@@ -7206,9 +7207,11 @@ _NEON_READS = {"points", "habits"}
 
 def _request_refresh(app, *what: str) -> None:
     STATE.refresh_dirty.update(what)
-    if STATE.refresh_evt is None:
-        STATE.refresh_evt = asyncio.Event()
-        app.create_background_task(_refresher(app))
+    loop = asyncio.get_running_loop()
+    if STATE.refresh_evt is None or STATE.refresh_loop is not loop:
+        # One refresher per event loop (a test's asyncio.run is a new loop).
+        STATE.refresh_evt, STATE.refresh_loop = asyncio.Event(), loop
+        loop.create_task(_refresher(app))
     STATE.refresh_evt.set()
 
 

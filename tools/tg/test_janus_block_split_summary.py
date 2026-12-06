@@ -32,7 +32,11 @@ def test_done_dispatchers_take_flags_and_the_prompt_passes_rate():
         assert "flags" in [a.arg for a in fns[name].args.args], name
     i = SRC.index("dtgt = STATE.done_target")
     body = SRC[i:SRC.index("    if STATE.points_edit_target is not None:", i)]
-    assert "janus_done.is_rate_answer(text)" in body and '"--rate"' in body
+    # The answer is priced in _done_with_answer (shared with a meeting's
+    # 1分/min default, 2026-12-06).
+    assert "_done_with_answer(event.app, dtgt, text)" in body
+    helper = SRC[SRC.index("def _done_with_answer("):SRC.index("def _run_current_timer_done(")]
+    assert "janus_done.is_rate_answer(text)" in helper and '"--rate"' in helper
 
 
 def test_finished_entry_command_carries_single_word_tags():
