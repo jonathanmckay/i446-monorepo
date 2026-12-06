@@ -349,11 +349,10 @@ def test_review_page_and_main_page_wiring(d):
         assert sec in body, sec
     assert '<a class="nav-link" href="/review">REVIEW</a>' in main
     i = main.index("System health")
-    assert i < main.index('id="tasksChart"') and i < main.index('id="neonEditsChart"') \
+    assert i < main.index('id="tasksChart"') \
         and i < main.index('id="emailChart"') < main.index('id="coverageSummary"')
     assert main.index('id="timeChart"') < i
-    edits = main[main.rindex('<div class="card"', 0, main.index('id="neonEditsLabel"')):main.index('id="neonEditsLabel"')]
-    assert "display:none" not in edits
+    assert 'id="neonEditsChart"' not in main   # removed 2026-12-06
     assert "showDetail(" in sl and "cachedJSON('/api/slice/detail?'" in sl
 
 

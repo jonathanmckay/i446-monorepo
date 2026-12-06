@@ -2939,11 +2939,6 @@ HTML = """<!DOCTYPE html>
     <div class="summary" id="entriesSummary"></div>
   </div>
   <div class="card">
-    <h2 title="Cells detected changed outside the excel-http pipeline (ledger chain breaks + acked manual edits), distinct cells per bucket. Detection is lazy: an edit surfaces on that cell's next pipeline write or the hourly audit — a lower bound, and sync clobbers register too."><span id="neonEditsLabel">Neon Manual Edits / Day</span><span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
-    <div class="chart-wrap xs"><canvas id="neonEditsChart"></canvas></div>
-    <div class="summary" id="neonEditsSummary"></div>
-  </div>
-  <div class="card">
     <h2>Project Bocking — Comms Response Time<span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
     <div class="chart-wrap sm"><canvas id="emailChart"></canvas></div>
     <div class="summary" id="emailSummary"></div>
@@ -3173,7 +3168,7 @@ function renderWindow(d, g) {
   if (d.window) { _sliceWin = {granularity: g, start: d.window.start, end: d.window.end}; postSliceWindow(); }
   renderFourCharts(d, g);
   renderEmailChart(d);
-  renderNeonEditsChart(d, g);
+  // Neon Manual Edits card removed 2026-12-06 (JM: "I don't even know what that means").
   const w = d.window || {};
   document.getElementById('windowLabel').textContent = w.label ? w.label + (windowOffset ? `  (−${windowOffset})` : '') : '';
   document.querySelectorAll('.pager button[data-dir="1"]').forEach(b => { b.disabled = windowOffset === 0; });
@@ -3236,41 +3231,6 @@ cachedJSON('/api/data').then(data => {
 
   loadGranularity(document.getElementById('granularitySelect').value);
 });
-
-// Neon manual edits: bar per bucket of distinct cells detected changed
-// outside the pipeline (ledger chain breaks + acks). Follows the
-// granularity selector and the window pager like the other cards — each
-// ledger event carries a timestamp, so at PER BLOCK it lands in the 2-hour
-// block the edit happened in.
-let _neonEditsChart = null;
-function renderNeonEditsChart(data, granularity) {
-  const ne = data.neon_edits || {};
-  const el = document.getElementById('neonEditsSummary');
-  const noun = GRANULARITY_NOUN[granularity] || 'Day';
-  document.getElementById('neonEditsLabel').textContent = `Neon Manual Edits / ${noun}`;
-  if (_neonEditsChart) { _neonEditsChart.destroy(); _neonEditsChart = null; }
-  if (!ne.counts || !ne.counts.length) {
-    el.textContent = 'ledger unavailable';
-    return;
-  }
-  _neonEditsChart = new Chart(document.getElementById('neonEditsChart'), {
-    type: 'bar',
-    data: {
-      labels: data.dates,
-      datasets: [{ label: 'manual edits', data: ne.counts, backgroundColor: '#c9784a' }]
-    },
-    options: {
-      ...CHART_DEFAULTS,
-      scales: {
-        ...CHART_DEFAULTS.scales,
-        y: { ...CHART_DEFAULTS.scales.y, ticks: { ...CHART_DEFAULTS.scales.y.ticks, precision: 0 } }
-      }
-    }
-  });
-  const cells = ne.today_cells || [];
-  const detail = cells.slice(0, 6).map(c => `${c.cell} (${c.ts})`).join(' · ');
-  el.textContent = `today: ${ne.today}` + (cells.length ? ` — ${detail}` + (cells.length > 6 ? ` +${cells.length - 6} more` : '') : '');
-}
 
 // Email chart (Project Bocking): blended response-time line (purple) +
 // per-account count bars (stacked). At block granularity data.email is
