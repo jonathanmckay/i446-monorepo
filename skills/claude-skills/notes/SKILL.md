@@ -48,6 +48,14 @@ Read `~/vault/z_meta/new-notes-meta.md` for the full routing rules. Key summary:
 
 ### Step 3: Parse blocks
 
+**Image embeds (2026-12-05).** A line `![[<name>.jpg|png|jpeg|heic|gif|webp]]`
+is a picture, usually a screenshot pasted from the Inkwell phone app. Open
+`~/vault/z_asts/<name>` with the Read tool (it shows the image) and treat what
+it shows as content of the block it sits in: a screenshot under no label is
+classified by what it shows, never dropped or skipped as an empty line. When
+the block moves, the embed line moves with it, unchanged (the file stays in
+`z_asts/`). If the file is missing, leave the line in new-notes and say so.
+
 Split the content into discrete blocks. A new block starts when you see:
 - A line matching `Name d359` or `Name d358` (the tag is at the end of the line)
 - A standalone line `o314` (journal entry marker)
