@@ -226,6 +226,18 @@ public struct DtdSummary: Equatable {
     public init(points: Int, done: Int) { self.points = points; self.done = done }
 }
 
+/// Project focus (lib/task_focus.py, 2026-12-06): dtd shows one domain until
+/// `until`; `hidden` rows were taken out by it. Empty domain = off.
+public struct DtdFocus: Equatable {
+    public var domain: String
+    public var until: Date
+    public var hidden: Int
+    public init(domain: String = "", until: Date = .distantPast, hidden: Int = 0) {
+        self.domain = domain; self.until = until; self.hidden = hidden
+    }
+    public var on: Bool { !domain.isEmpty }
+}
+
 public struct DelayOptions: Equatable {
     public struct Block: Equatable {
         public let glyph: String

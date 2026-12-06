@@ -43,6 +43,14 @@ public enum Parsers {
         return DtdSummary(points: s.int("points"), done: s.int("done"))
     }
 
+    public static func focus(_ json: JSON) -> DtdFocus {
+        guard json.has("focus") else { return DtdFocus() }
+        let f = json["focus"]
+        return DtdFocus(domain: f.string("domain"),
+                        until: Date(timeIntervalSince1970: Double(f.int("until"))),
+                        hidden: f.int("hidden"))
+    }
+
     public static func delayOptions(_ json: JSON) -> DelayOptions {
         let blocks = json.objects("blocks").map { DelayOptions.Block(glyph: $0.string("glyph"), hour: $0.int("hour")) }
         let minutes = (json["minutes"].array ?? []).compactMap { ($0 as? NSNumber)?.intValue }

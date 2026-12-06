@@ -56,6 +56,7 @@ SUMMARY_MAX_AGE = 45  # seconds; day-total (points + done) cache
 sys.path.insert(0, str(Path.home() / "i446-monorepo/lib"))
 import daytime  # noqa: E402  — device-priority 'today' (lib/where.py), not Ix's own clock
 import dtd_groups  # noqa: E402  — parent + subtasks collapse to one row
+import task_focus as _tf  # noqa: E402  — ctrl-f / long-press: one domain only
 import task_context as _tc  # noqa: E402  — 💻/📱/🖐️/🚶: what fits JM's state sorts first
 sys.path.insert(0, str(Path.home() / "i446-monorepo/tools/ibx"))
 import inbox_counts as _inbox_counts  # noqa: E402  — ✉N badges on inbox habit cards
@@ -527,6 +528,9 @@ def _patch_cache_due(task_id: str, target: str) -> None:
     except Exception as e:
         print("WARN patch cache:", e, file=sys.stderr)
 
+_FOCUS: dict = {}   # live focus from the last build_tasks: domain, until, hidden
+
+
 def build_tasks(force_refresh: bool = False) -> list[dict]:
     _refresh_cache_if_stale(force=force_refresh)
     try:
@@ -694,6 +698,20 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
         survivors = dtd_groups.layout(survivors, today, grp_hidden)
     except Exception as e:  # noqa: BLE001 — never lose the list over grouping
         print("WARN groups:", e, file=sys.stderr)
+
+    # Project focus mode (lib/task_focus.py, JM 2026-12-06): the shared state
+    # terminal dtd's ctrl-f and the phone's long-press both write. Same place
+    # as dtd.sh: after every other hide and the group layout, in place.
+    _FOCUS.clear()
+    try:
+        fst = _tf.state()
+        if fst:
+            survivors, fhid = _tf.apply(survivors, fst["domain"],
+                                        lambda t: color_of(t.get("labels", []), t.get("content") or "")[1],
+                                        protected={running_id} | claim_ids)
+            _FOCUS.update(domain=fst["domain"], until=int(fst["until"]), hidden=fhid)
+    except Exception as e:  # noqa: BLE001 — never lose the list over focus
+        print("WARN focus:", e, file=sys.stderr)
 
     for t in survivors:
         tid = t.get("id")
@@ -1738,8 +1756,21 @@ app = Flask(__name__)
 def api_tasks():
     try:
         force = request.args.get("refresh") == "1"
-        return jsonify({"ok": True, "tasks": build_tasks(force_refresh=force),
+        tasks = build_tasks(force_refresh=force)
+        return jsonify({"ok": True, "tasks": tasks, "focus": dict(_FOCUS),
                         "summary": day_summary(force=force)})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+@app.route("/api/focus", methods=["POST"])
+def api_focus():
+    """Toggle project focus (lib/task_focus.py): focused → off; off → focus
+    the posted domain. {"domain": ""} only ever turns it off."""
+    try:
+        dom = str((request.get_json(silent=True) or {}).get("domain") or "")
+        st = _tf.toggle(dom)
+        return jsonify({"ok": True, "domain": st.get("domain", ""),
+                        "until": int(st.get("until") or 0)})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
@@ -2204,6 +2235,23 @@ function setTally(p, c){
 // place when it lands. The ↻ button spins instead (a force refresh blocks on
 // Todoist and can take seconds). loadSeq drops out-of-order responses so a
 // slow background load can't overwrite a newer forced one.
+// Project focus (lib/task_focus.py, 2026-12-06): long-press / right-click a
+// row to show only its domain; the yellow bar says so and a tap ends it.
+function showFocus(f){
+  let bar = document.getElementById('focusBar');
+  if(!f.domain){ if(bar) bar.remove(); return; }
+  if(!bar){ bar = document.createElement('div'); bar.id = 'focusBar';
+    bar.style.cssText = 'padding:6px 10px;color:#ffd54f;font-weight:bold;cursor:pointer';
+    bar.onclick = ()=>toggleFocus('');
+    list.parentNode.insertBefore(bar, list); }
+  const hh = new Date(f.until*1000).toTimeString().slice(0,5);
+  bar.textContent = '◎ ' + f.domain + ' · ' + f.hidden + ' hidden · →' + hh + ' · tap to exit';
+}
+async function toggleFocus(dom){
+  try { await fetch('/api/focus', {method:'POST', headers:{'Content-Type':'application/json'},
+                                   body: JSON.stringify({domain: dom||''})}); } catch(e){}
+  load(false);
+}
 let loadSeq = 0;
 async function load(refresh){
   const seq = ++loadSeq;
@@ -2216,6 +2264,7 @@ async function load(refresh){
     if(seq !== loadSeq) return;
     if(!d.ok) throw new Error(d.error||'fetch failed');
     allTasks = d.tasks;
+    showFocus(d.focus || {});
     render(filterTasks(allTasks, filterInput.value));
     if(d.summary) setTally(d.summary.points, d.summary.done);
   } catch(e){ if(seq === loadSeq) list.innerHTML = '<div class="empty">⚠ '+e.message+'</div>'; }
@@ -2238,6 +2287,7 @@ function render(tasks){
 function makeRow(t){
   const row = document.createElement('div');
   row.className = 'row' + (t.agent ? ' agent' : '');
+  row.addEventListener('contextmenu', e=>{ e.preventDefault(); toggleFocus(t.domain); });
   const track = document.createElement('div');
   track.className = 'track';
   // Variable-input tasks (user report 2026-10-18): the credit depends on the

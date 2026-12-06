@@ -8,6 +8,7 @@ import InkwellCore
 final class DtdStore: ObservableObject {
     @Published private(set) var tasks: [DtdTask] = []
     @Published private(set) var summary = DtdSummary(points: 0, done: 0)
+    @Published private(set) var focus = DtdFocus()
     @Published private(set) var lastError: String? = nil
     @Published private(set) var loadedOnce = false
     @Published private(set) var loading = false
@@ -96,6 +97,7 @@ final class DtdStore: ObservableObject {
     var title: String {
         "\(summary.points)分 · dtd · \(summary.done) done · \(tasks.count) left" + (pending > 0 ? " · ⇡\(pending)" : "")
             + (sort == .standard ? "" : " · \(sort.glyph) \(sort.label)")
+            + (focus.on ? " · ◎ \(focus.domain) →\(PayloadCache.clock(focus.until)) · \(focus.hidden) hidden" : "")
     }
 
     /// The list the view renders: `tasks` narrowed by the fuzzy filter box
@@ -226,6 +228,7 @@ final class DtdStore: ObservableObject {
             // started tasks and break that.
             tasks = overlay(DtdTask.visible(Parsers.tasks(j)))
             summary = Parsers.summary(j)
+            focus = Parsers.focus(j)
             PayloadCache.save("dtd", j)
             // A task that went active since the last load (e.g. claimed from
             // another client) bubbles up here — scroll so it's visible.
@@ -477,6 +480,15 @@ extension DtdStore {
         restoreRow(t, at: pos)
         Platform.haptic(.failure)
         toast.show("form not saved: \(m)", retry: { [weak self] in self?.submitForm(t, f, values: values) })
+    }
+
+    /// Project focus (2026-12-06, terminal ctrl-f): focused → off, else show
+    /// only `domain`. Shared with terminal dtd through the server.
+    func toggleFocus(_ domain: String) {
+        Platform.haptic(.key)
+        post("/api/focus", ["domain": focus.on ? "" : domain], ok: { j in
+            let d = j.string("domain"); return d.isEmpty ? "◎ focus off" : "◎ \(d) only until the block ends"
+        }, fail: "focus")
     }
 
     private func post(_ path: String, _ body: [String: Any], ok: @escaping (JSON) -> String, fail: String) {

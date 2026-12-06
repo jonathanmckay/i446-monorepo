@@ -135,6 +135,14 @@ struct DtdView: View {
                         .listRowSeparatorTint(Color(white: 0.15))
                         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneButton(t) }
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailingButtons(t) }
+                        // Long-press: project focus (terminal ctrl-f, 2026-12-06).
+                        .contextMenu {
+                            if store.focus.on {
+                                Button { store.toggleFocus("") } label: { Label("end focus on \(store.focus.domain)", systemImage: "scope") }
+                            } else if !t.domain.isEmpty {
+                                Button { store.toggleFocus(t.domain) } label: { Label("focus \(t.domain)", systemImage: "scope") }
+                            }
+                        }
                         .disabled(store.inFlight.contains(t.id))
                 }
                 if rows.isEmpty && store.loadedOnce {
