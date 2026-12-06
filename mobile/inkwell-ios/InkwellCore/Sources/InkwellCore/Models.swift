@@ -25,18 +25,19 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
     public let groupChild: Bool       // an input listed under its outcome → └, indented
     public let parentId: String       // the outcome's Todoist id for an input, else ""
     public let owner: String          // "agent" (🤖, an agent works this input) / "waiting" (🔔) / ""
+    public let ctx: String            // task context glyph 📱/🖐️/🚶, "" for 💻 (lib/task_context.py, 2026-12-05)
 
     public init(id: String, raw: String, title: String, est: Int?, points: Int?, color: String,
                 domain: String, recurring: Bool, variablePrompt: Bool, scheduledTime: Date? = nil,
                 agent: Bool = false, running: Bool = false, form: String = "", agentDone: Bool = false,
                 variableLabel: String = "", runningSince: Double = 0, prefillBaseSecs: Int = 0,
-                groupParent: Bool = false, groupChild: Bool = false, parentId: String = "", owner: String = "") {
+                groupParent: Bool = false, groupChild: Bool = false, parentId: String = "", owner: String = "", ctx: String = "") {
         self.id = id; self.raw = raw; self.title = title; self.est = est; self.points = points
         self.color = color; self.domain = domain; self.recurring = recurring; self.variablePrompt = variablePrompt
         self.scheduledTime = scheduledTime; self.agent = agent; self.running = running; self.form = form
         self.agentDone = agentDone; self.variableLabel = variableLabel
         self.runningSince = runningSince; self.prefillBaseSecs = prefillBaseSecs
-        self.groupParent = groupParent; self.groupChild = groupChild; self.parentId = parentId; self.owner = owner
+        self.groupParent = groupParent; self.groupChild = groupChild; self.parentId = parentId; self.owner = owner; self.ctx = ctx
     }
 
     /// What the value prompt opens with: the running timer's minutes so far
@@ -68,7 +69,7 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
                 scheduledTime: scheduledTime, agent: agent, running: running ?? self.running, form: form,
                 agentDone: agentDone, variableLabel: variableLabel, runningSince: runningSince,
                 prefillBaseSecs: prefillBaseSecs, groupParent: groupParent, groupChild: groupChild,
-                parentId: parentId, owner: owner)
+                parentId: parentId, owner: owner, ctx: ctx)
     }
 
     /// The rows that move with row `i`: an outcome (groupParent) takes the
@@ -180,12 +181,12 @@ extension DtdTask {
     }
 
     /// Row prefix, same order as the web page: ✅ · ▶ running · 😈 agent ·
-    /// └ input / 📦 outcome · 🤖 agent-owned · 🔔 waiting · ↻ recurring.
+    /// └ input / 📦 outcome · 🤖 agent-owned · 🔔 waiting · ↻ recurring · 📱/🖐️/🚶 context.
     public var prefix: String {
         (agentDone ? "✅ " : "") + (running ? "▶ " : "") + (agent ? "😈 " : "")
             + (groupChild ? "└ " : (groupParent ? "📦 " : ""))
             + (owner == "agent" ? "🤖 " : "") + (owner == "waiting" ? "🔔 " : "")
-            + (recurring ? "↻ " : "")
+            + (recurring ? "↻ " : "") + (ctx.isEmpty ? "" : ctx + " ")
     }
 
     /// Right-justified "(time) [value]" like the terminal and the web.

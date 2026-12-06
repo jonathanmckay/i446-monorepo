@@ -53,3 +53,21 @@ def test_state_override_and_expiry(tmp_path, monkeypatch):
     assert tc.current("tui", now=st["until"] + 1) == tc.DESK
     tc.set_state(None)
     assert tc.current("web", now=time.time()) == tc.PHONE
+
+
+def test_unlabelled_task_falls_back_to_inference():
+    assert tc.context_of({"labels": [], "content": "1 groceries (15) [20]"}) == tc.OUT
+    assert tc.context_of({"labels": [], "content": "fix the bug"}) == tc.DESK
+
+
+def test_desk_label_overrides_inference():
+    assert tc.context_of({"labels": ["💻"], "content": "call mom"}) == tc.DESK
+
+
+def test_urls_never_trigger_inference():
+    t = {"labels": [], "content": "review deck [(link)](https://x.com/call/buy-now)"}
+    assert tc.context_of(t) == tc.DESK
+
+
+def test_ping_is_not_phone():
+    assert tc.infer("ingest china docs then ping on next steps") is None

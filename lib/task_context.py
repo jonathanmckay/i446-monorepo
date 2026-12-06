@@ -12,6 +12,9 @@ what state I'm in and prioritize". Four contexts, carried as Todoist labels:
 dtd reorders by it, it never hides: within a priority tier, tasks that fit the
 current state (see CAN; 📱 fits everywhere) sort before those that don't.
 
+A task's context is its label (📱/🖐️/🚶, or 💻 to overrule a guess), else
+infer() on its text, else 💻.
+
 State = a manual override (`ctx home`, Syncthing-shared so every host's dtd
 sees it) while unexpired, else the surface's default: the terminal dtd means
 JM is at a keyboard (💻), the web/iOS dtd means the phone (📱).
@@ -32,7 +35,7 @@ from pathlib import Path
 
 DESK, PHONE, HANDS, OUT = "💻", "📱", "🖐️", "🚶"
 CONTEXTS = (DESK, PHONE, HANDS, OUT)
-LABELS = (PHONE, HANDS, OUT)          # 💻 is the absence of a label
+LABELS = (PHONE, HANDS, OUT)          # 💻 needs no label; a 💻 label overrides a wrong guess
 ALIASES = {
     "desk": DESK, "computer": DESK, "💻": DESK,
     "phone": PHONE, "📱": PHONE,
@@ -60,7 +63,7 @@ _RULES: list[tuple[str, re.Pattern]] = [
                        r"clean (the |up the )?(kitchen|house|room|garage|car|closet|fridge|"
                        r"bathroom|desk|toys)|"
                        r"(fix|repair|hang|mount) (the|a) (?!bug|test|script|build|page|card))\b")),
-    (PHONE, re.compile(r"\b(call|text|venmo|rsvp|invites?|reply to|ping|remind)\b")),
+    (PHONE, re.compile(r"\b(call|text|venmo|rsvp|invites?|reply to)\b")),
 ]
 
 
@@ -78,7 +81,8 @@ def _norm(lbl: str) -> str:
     return lbl.replace("️", "")
 
 
-_LABEL_BY_NORM = {_norm(l): l for l in LABELS}
+_LABEL_BY_NORM = {_norm(l): l for l in LABELS + (DESK,)}
+_URL = re.compile(r"\]\([^)]*\)|https?://\S+")
 
 
 def context_of(task: dict) -> str:
@@ -86,7 +90,9 @@ def context_of(task: dict) -> str:
         hit = _LABEL_BY_NORM.get(_norm(str(lbl)))
         if hit:
             return hit
-    return DESK
+    # No label: guess from the text (2026-12-05, JM saw no glyphs because
+    # nothing set labels). Links stripped so a URL can't trigger "buy"/"call".
+    return infer(_URL.sub(" ", str(task.get("content") or ""))) or DESK
 
 
 def _read_state() -> dict:

@@ -29,7 +29,8 @@ public enum Parsers {
                 groupParent: t.bool("groupParent"),
                 groupChild: t.bool("groupChild"),
                 parentId: t.string("parentId"),
-                owner: t.string("owner"))
+                owner: t.string("owner"),
+                ctx: t.string("ctx"))
         }
     }
 
