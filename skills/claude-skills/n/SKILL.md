@@ -1,25 +1,53 @@
 ---
-name: "0n"
-description: "Mark a 0₦ habit done usually on a PAST date (although sometimes the habit can be due today or tomorrow) but credit its points to TODAY. Marks the habit's cell on that date's 0n row, measures the points Excel auto-credited to that day (个 usually; 媒/m5/i9/xk/思 for domain columns; 0g's extra +9), backs them out of that day and appends them to today via the excel-http daemon (today's row is credited in place, no move). Tomorrow's row only during 戌/亥. Minute habits (hiit, 冥想, xk20, ...) take +N/=N and move whatever 0分 change Excel makes. Habit and date in either order. Usage: /0n <habit> <date> [value] [--move-only]  e.g. /0n 0l 09.18, /0n 11.02 hiit +15"
+name: "n"
+description: "Backfill a habit done on a PAST day or week and credit its points to TODAY. One entry point for both kinds: a 0₦ daily habit (0l, 0t, notes, hiit, ...) marks that date's 0n row and moves the points Excel auto-credited there to today; a 1₦+ weekly habit (groceries, 1 xk88, family, ...) marks that week's 1n+ row and appends its points to today's 0分. The habit name decides which. Habit and date in either order. Usage: /n <habit> <date|week> [value] e.g. /n 0l 09.18, /n 11.02 hiit +15, /n groceries 11/3, /n family 9.4 45"
 user-invocable: true
 ---
 
-# /0n — backfill a habit, credit today
+# /n — backfill a habit (daily or weekly), credit today
 
-`/did <habit> M/D` deliberately does NOT write 0₦ for past dates (it files a
-posthoc Todoist task). `/0n` is the explicit opposite: the habit really was
-done on that day, the row should say so, but the 分 belong to today because
-today is when the work of recording it happened.
+Replaces `/0n` (2026-12-06) and folds in `/1n`'s backfill mode (`/1n` with no
+args still makes the weekly donuts). `/did <habit> M/D` deliberately does NOT
+write 0₦ for past dates; `/n` is the explicit opposite: the habit really was
+done then, the row should say so, but the 分 belong to today.
 
 ## Run
 
 ```bash
-python3 ~/i446-monorepo/tools/did/0n-backfill.py "<habit>" <date> [value] [--move-only] [--dry-run]
+python3 ~/i446-monorepo/tools/did/n-backfill.py "<habit>" "<date|week>" [value] [flags] [--dry-run]
 ```
 
+The router looks the habit up in the 0n and 1n+ row-1 headers (disjoint sets)
+and execs `0n-backfill.py` or `1n-backfill.py` with the args habit-first. Quote
+multi-word habits (`"1 xk88"`, `"ibx i9"`). Its JSON is the underlying
+script's; the stderr line `/n → 0n backfill` / `/n → 1n backfill` says which.
+
+**`11.3` means different things on the two paths.** Daily: Nov 3. Weekly: the
+fiscal week label 11.3 (X.Y, Y 1-5; e.g. 11.3 = week of 11/15). For the week
+*containing* a date, write it `11/3`. When JM writes `M.D` for a weekly habit
+and clearly means a calendar date ("groceries 11.3, the week of the 3rd"), pass
+`11/3`; if unclear, run with `--dry-run`, show `week_of`, and confirm.
+
+# Weekly habits (1n+ path)
+
+Flags: `[minutes]` positional (required for per-minute habits: family, s897,
+业写, relax; 长冥想/长o314 need ≥30), `--points N` (when JM gives `[N]`),
+`--domain D` (headers with no 0分 column exit asking for one: ask, rerun),
+`--credit-only` (cell already marked, points never reached 0分; only when JM
+says so). Must be a past week; this week's card is still open, use `/did`.
+Nothing is backed out: 1n+ week cells feed no 0分 formula.
+
+Report: `✓ <habit> <week> (<week_of>) → +<points> to 0分!<col> today`.
+`cell_queued`, or exit 2 with `credit.error` starting `queued:`, is success
+("(queued)"): do NOT run the `recovery` command, a `--credit-only` rerun would
+double-credit. `already_credited: true` → "credit already taken for <habit> in
+<week>, no additional points".
+
+# Daily habits (0n path)
+
 Pass the user's arguments through as typed: habit and date may come in either
-order (`/0n 11.02 hiit +15` works), and `+15` / `=15` go through untouched. A
-bare whole number with no date is the value for today (`/0n nvc 15`).
+order (`/n 11.02 hiit +15` works), and `+15` / `=15` go through untouched. A
+bare whole number with no date is the value for today (`/n nvc 15`).
 
 - `<habit>`: a 0n row-1 header (`0l`, `0t`, `notes`, `ibx i9`, `早餐`, ...). Case/dash-insensitive.
 - `<date>`: `09.18`, `9/18`, `9.18`, `2026-09-18`, `today`, `yesterday`, or `tomorrow`. Usually past. Today's row works too (credited in place, nothing moves). Tomorrow's row is allowed only during 戌/亥 (18:00–22:00) — for a habit done tonight whose row carries tomorrow's date (e.g. 0l on the wake-date row). Points always land on today.

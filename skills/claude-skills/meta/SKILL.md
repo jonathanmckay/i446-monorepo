@@ -31,7 +31,7 @@ No question means: audit the loop for its single worst seam right now.
 | Pick | dtd (fzf TUI `tools/did/dtd.sh`, phone `tools/dtd/dtd.py` on Ix:5560), `卯` | `/d`, `/claim` (`tools/did/agent_claims.py`, UserPromptSubmit hook) | `task-queue.json` cache via `did-fast --refresh-cache` | Todoist |
 | Do + time | `/do`, `/tg`, janus (`tools/tg/janus.py`) | `cc` wrapper (`claude-tracked`, `llm-sessions.db`), transcript export cron | `tg-fast.py`, toggl_server MCP | Toggl |
 | Close + points | `/did`, `/fin`, dtd swipe/Enter | `/d done` (marks agent-finished, does not credit) | `tools/did/did-fast.py` → Todoist close + Neon write via excel-http daemon on Ix | Neon (0₦, 1n+, 0分) |
-| Backfill | `/0n`, `/1n`, `/2n` gap fill | — | `0n-backfill.py`, `1n-backfill.py` | Neon / Toggl |
+| Backfill | `/n` (daily+weekly), `/1n`, `/2n` gap fill | — | `n-backfill.py` → `0n-backfill.py` / `1n-backfill.py` | Neon / Toggl |
 | Rituals | `/inbound`, `/-2n`, `/ibx0`, `/ص` | — | `did-fast --ritual` | Neon 0n |
 | Review | `/0r`, `/0s`, `/1s`, `/1-1n`, `/2s`, `/3s`, `/dash`, janus | `/1-i446` vault health | personal-dashboard points cache (Ix cron) | Neon + Toggl |
 

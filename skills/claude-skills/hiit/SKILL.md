@@ -1,6 +1,6 @@
 ---
 name: "hiit"
-description: "Use when JM logs future-fit workouts with /hiit, 'hiit 1', 'did future fit', or 'hiit 2 yesterday'. Writes the number of future-fit workouts done that day to hcbi's AE column (header 'ff') on the day his text names (today by default). Not the 0n 'hiit' habit card (that is /did hiit, or /0n hiit for a past day)."
+description: "Use when JM logs future-fit workouts with /hiit, 'hiit 1', 'did future fit', or 'hiit 2 yesterday'. Writes the number of future-fit workouts done that day to hcbi's AE column (header 'ff') on the day his text names (today by default). Not the 0n 'hiit' habit card (that is /did hiit, or /n hiit for a past day)."
 user-invocable: true
 ---
 

@@ -37,7 +37,7 @@ Optional date arg = the day to close out. Default: actual yesterday.
 |---|---|
 | `/0t` | Full run for yesterday, then the time checksum |
 | `/0t --check [YYYY-MM-DD]` | Checksum only, nothing written. Rerun it after filling |
-| `/0t YYYY-MM-DD` (older than yesterday) | Same as `--check`: a past date is read-only. Credit that day with `/0n 0t <date>` |
+| `/0t YYYY-MM-DD` (older than yesterday) | Same as `--check`: a past date is read-only. Credit that day with `/n 0t <date>` |
 | `/0t fill 1,3,5` | Create the suggested entries for numbered gaps (the evidence-based ones from **Suggest fills** when this session made them), then rerun the check |
 | `/0t ok YYYY-MM-DD` | Override that day's over-150m warnings. The date is required |
 

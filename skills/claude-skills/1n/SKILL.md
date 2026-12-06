@@ -1,6 +1,6 @@
 ---
 name: "1n"
-description: "Two modes. With args, backfill a weekly 1₦+ habit: mark it done in a PAST week's 1n+ row and credit its points to TODAY's 0分 (like /0n, nothing to back out). Usage: /1n <habit> <week> [minutes] [points], e.g. /1n 1 xk88 9.5, /1n family last week 45. With no args, generate the weekly Toggl donut charts and insert them into Neon."
+description: "Two modes. With args, backfill a weekly 1₦+ habit for a PAST week and credit TODAY (same as /n, which now handles daily and weekly backfills alike). Usage: /1n <habit> <week> [minutes] [points], e.g. /1n 1 xk88 9.5. With no args, generate the weekly Toggl donut charts and insert them into Neon."
 user-invocable: true
 ---
 
@@ -12,9 +12,11 @@ Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write 
 
 # Backfill mode: weekly habit for a past week, credit today
 
+`/n` is the preferred entry point (2026-12-06): it routes weekly habits here and daily ones to the 0n path. This section stays so `/1n <habit> <week>` keeps working.
+
 The weekly card for that week is gone, so `/did` can't reach it. `/1n` marks
 the habit in that week's 1n+ row and appends its points to **today's** 0分.
-Unlike `/0n` there is nothing to back out: 1n+ week cells feed no 0分
+Unlike a daily (`/n`) backfill there is nothing to back out: 1n+ week cells feed no 0分
 formula, and /did credits weekly habits by an explicit append on the day it
 runs.
 
