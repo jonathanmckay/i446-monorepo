@@ -50,9 +50,9 @@ def test_index_has_the_reads_card_on_the_standard_background(d):
     # Same background as every other card since 2026-12-06 (JM).
     assert ".reads-card { display: block; color: var(--text);" in html
     assert '<a class="card reads-card" id="readsCard" href="/jmreads">' in html
-    # Right after the 2026 Cache card; Project Bocking sits at the bottom.
+    # Sum (slice) leads the page (2026-12-06), then 2026 Cache, reads; Bocking last.
     assert "<h2>2026 Cache</h2>" in html
-    assert html.index('id="cacheBars"') < html.index('id="readsCard"') < html.index('id="sliceFrame"') < html.index('id="emailChart"')
+    assert html.index('id="sliceFrame"') < html.index('id="cacheBars"') < html.index('id="readsCard"') < html.index('id="emailChart"')
     for el in ("readsChallenge", "readsBarFill", "readsNow", "readsLast", "offlineBadge"):
         assert f'id="{el}"' in html, el
     assert "cachedJSON('/api/reads')" in html

@@ -2900,6 +2900,13 @@ HTML = """<!DOCTYPE html>
   </div>
 </div>
 <div class="grid">
+  <!-- Points/time by project or source (replaced Points and Manual Edits
+       charts 2026-10-05). Same page as /slice, embedded; it reports its
+       height so the frame never scrolls. -->
+  <div class="card" style="grid-column: 1 / -1; padding: 0;">
+    <iframe id="sliceFrame" src="/slice?embed=1" title="slice" scrolling="no"
+            style="width:100%; height:900px; border:0; display:block; background:transparent;"></iframe>
+  </div>
   <div class="card">
     <h2>2026 Cache</h2>
     <div id="cacheBars" class="cache-bars"></div>
@@ -2931,13 +2938,6 @@ HTML = """<!DOCTYPE html>
     <h2 title="Cells detected changed outside the excel-http pipeline (ledger chain breaks + acked manual edits), distinct cells per bucket. Detection is lazy: an edit surfaces on that cell's next pipeline write or the hourly audit — a lower bound, and sync clobbers register too."><span id="neonEditsLabel">Neon Manual Edits / Day</span><span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
     <div class="chart-wrap xs"><canvas id="neonEditsChart"></canvas></div>
     <div class="summary" id="neonEditsSummary"></div>
-  </div>
-  <!-- Points/time by project or source (replaced Points and Manual Edits
-       charts 2026-10-05). Same page as /slice, embedded; it reports its
-       height so the frame never scrolls. -->
-  <div class="card" style="grid-column: 1 / -1; padding: 0;">
-    <iframe id="sliceFrame" src="/slice?embed=1" title="slice" scrolling="no"
-            style="width:100%; height:900px; border:0; display:block; background:transparent;"></iframe>
   </div>
   <div class="card">
     <h2>Project Bocking — Comms Response Time<span class="pager"><button data-dir="-1">‹</button><button data-dir="1" disabled>›</button></span></h2>
@@ -3300,6 +3300,8 @@ function renderEmailChart(data) {
 <div style="text-align:center; margin:24px 0 12px; font-size:13px; color:var(--h2);">
   <a href="/1s" style="color:var(--h2); text-decoration:none; border-bottom:1px dotted var(--h2);">→ 1s weekly</a>
   &nbsp;·&nbsp;
+  <a href="/2s" style="color:var(--h2); text-decoration:none; border-bottom:1px dotted var(--h2);">→ 2s monthly</a>
+  &nbsp;·&nbsp;
   <a href="http://ix:5555" style="color:var(--h2); text-decoration:none; border-bottom:1px dotted var(--h2);">→ jm-ai-dash</a>
   &nbsp;·&nbsp;
   <a href="http://ix:5556" style="color:var(--h2); text-decoration:none; border-bottom:1px dotted var(--h2);">→ AI Dashboard (m5x2)</a>
@@ -3645,6 +3647,60 @@ cachedJSON('/api/data').then(data => {
 </html>"""
 
 
+QUAL_HTML = """<!DOCTYPE html>
+<html>
+<head>
+<title>2s · monthly</title>
+""" + _SHARED_STYLE + """
+<style>
+.qwrap { overflow-x: auto; }
+table.q { border-collapse: collapse; font-size: 13px; }
+table.q th, table.q td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid #2a2a2a; }
+table.q th { color: var(--h2); font-weight: normal; position: sticky; top: 0; background: var(--card); }
+table.q td { color: var(--text); min-width: 140px; max-width: 280px; white-space: pre-wrap; }
+table.q td.p, table.q th.p { position: sticky; left: 0; background: var(--card); min-width: 70px; color: var(--h1); }
+table.q td.n { min-width: 50px; font-variant-numeric: tabular-nums; color: var(--h1); }
+#qfilter { background: var(--card); color: var(--text); border: 1px solid #333; border-radius: 4px; padding: 4px 8px; font-family: inherit; width: 260px; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <h1>2s MONTHLY</h1>
+  <div style="display:flex;align-items:baseline;gap:16px;">
+    <input id="qfilter" placeholder="filter months or words">
+    <a class="nav-link" href="/1s">1s</a>
+    <a class="nav-link" href="/">← DASH</a>
+  </div>
+</div>
+<div class="card qwrap"><table class="q" id="qt"></table></div>
+<div class="summary" id="qnote" style="margin:12px 0;color:var(--h2);font-size:12px;"></div>
+<script>
+let QDATA = null;
+function esc(s) { return (s || '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function render() {
+  const f = document.getElementById('qfilter').value.toLowerCase();
+  const qs = QDATA.questions;
+  let h = '<tr><th class="p">month</th><th>分/d</th>' + qs.map(q => '<th>' + esc(q.label) + '</th>').join('') + '</tr>';
+  for (const m of QDATA.months) {
+    const cells = qs.map(q => m.answers[q.key] || '');
+    if (f && !(m.period + ' ' + cells.join(' ')).toLowerCase().includes(f)) continue;
+    h += '<tr><td class="p">' + m.period + '</td><td class="n">' + (m.per_day == null ? '' : m.per_day.toLocaleString()) + '</td>'
+       + cells.map(c => '<td>' + esc(c) + '</td>').join('') + '</tr>';
+  }
+  document.getElementById('qt').innerHTML = h;
+}
+fetch('/api/2s').then(r => r.json()).then(d => {
+  QDATA = d;
+  document.getElementById('qnote').textContent = d.months.length + ' months · answers from the journal (g245/answers), entered with tools/2s/2s-qual.py · 分/d only where the points cache covers the whole label-month';
+  render();
+});
+document.getElementById('qfilter').addEventListener('input', render);
+</script>
+</body>
+</html>
+"""
+
+
 WEEKLY_HTML = """<!DOCTYPE html>
 <html>
 <head>
@@ -3799,11 +3855,13 @@ def _slice_rows(days):
     ledger = events.load_ledger(start, end, NEON_LEDGER_DIR)
     surfaces = events.SurfaceIndex(events.jmsource_rows())
     formula = events.FormulaWrites(ledger, surfaces)
-    pts = [r for r in events.points_events(ledger, col_project, surfaces, formula)
+    # Formula credits as events (lib/neon/effects); None off Ix → inference only.
+    effects = events.load_effects(start - timedelta(days=40), end, surfaces, refresh=True)
+    pts = [r for r in events.points_events(ledger, col_project, surfaces, formula, effects)
            if day_list[0] <= r["day"] <= day_list[-1]]
     labels = [c["label"] for c in POINTS_COLS.values()]
     pts += events.unattributed_points(pts, load_points_all(), labels, day_list,
-                                      formula, col_project)
+                                      formula, col_project, effects)
 
     live_days = min(days, _TOGGL_LIVE_DAYS)
     entries = _fetch_toggl_entries(live_days, end=end)
@@ -3895,6 +3953,51 @@ def api_weekly():
 @app.route("/1s")
 def weekly_page():
     return render_template_string(WEEKLY_HTML)
+
+
+_POINT_DOMAINS = ["-1₦", "0₲", "i9", "m5", "个", "媒", "思", "hcb", "xk", "社"]
+
+
+def _qual_months():
+    """/2s: the monthly survey answers (lib/answers.py journal, JM 2026-12-06)
+    beside each label-month's 分/d from the points cache, newest first. The
+    journal is read directly; the SQLite index is caught up as a side effect
+    for SQL consumers, and its failure never blanks the page."""
+    import answers
+    from neon import weeks as _weeks
+    try:
+        answers.catch_up()
+    except Exception as e:  # noqa: BLE001
+        print(f"[2s] answers index catch_up failed: {e}", file=sys.stderr)
+    data = answers.latest("2s")
+    try:
+        cache = json.loads(_POINTS_CACHE_PATH.read_text()) if _POINTS_CACHE_PATH.exists() else {}
+    except (OSError, ValueError):
+        cache = {}
+    months = []
+    for period in sorted(data, reverse=True):
+        y, m = int(period[:4]), int(period[5:7])
+        per_day = None
+        try:
+            days = [(s + timedelta(days=i)).isoformat() for s in _weeks.label_month_sundays(y, m) for i in range(7)]
+            have = [cache[d] for d in days if d in cache]
+            if len(have) == len(days):
+                per_day = round(sum(sum((row.get(k) or 0) for k in _POINT_DOMAINS) for row in have) / len(days))
+        except Exception:  # noqa: BLE001
+            per_day = None
+        months.append({"period": period, "per_day": per_day, "answers": data[period]})
+    qs = [{"key": k, "label": lbl} for k, lbl, _t, active in answers.questions("2s") if active]
+    return {"questions": qs, "months": months}
+
+
+@app.route("/api/2s")
+def api_2s():
+    return jsonify(_qual_months())
+
+
+@app.route("/2s")
+def qual_page():
+    return render_template_string(QUAL_HTML)
 
 
 @app.route("/more")

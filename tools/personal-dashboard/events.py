@@ -203,6 +203,72 @@ def _split(value: float, shares: dict[str, float], fallback: str) -> list[tuple[
     return [(s, value * w) for s, w in sorted(shares.items())]
 
 
+class Effects:
+    """Formula credits as events (lib/neon/effects, 2026-12-06): for each
+    Neon write, the change it caused to each 0分 point cell, from the book's
+    replay. A 0分 gap is handed to the writes that caused it; only the part
+    no effect explains falls back to the FormulaWrites split. Each effect is
+    used once (`take` in points_events, then `rest` in unattributed_points).
+    Direct effects (a 0分 write's own delta) and drift (edits the log never
+    saw) are not used: the first are already ledger rows, the second have no
+    write to blame."""
+
+    def __init__(self, effects: list[dict], index: SurfaceIndex | None = None):
+        self.index = index
+        self._rows = [f for f in effects if not f.get("direct") and f.get("kind") != "drift"]
+        self._cell = defaultdict(list)
+        self._day = defaultdict(list)
+        for i, f in enumerate(self._rows):
+            self._cell[(f["cell_col"], int(f["cell_row"]))].append((f["ts"], i))
+            self._day[f["day"]].append(i)
+        for v in self._cell.values():
+            v.sort()
+        self._used: set[int] = set()
+
+    def __len__(self):
+        return len(self._rows)
+
+    def take(self, col: str, row: int, after: str | None, until: str | None) -> list[dict]:
+        """Unused effects on 0分 (col, row) with ts in (after, until]."""
+        out = []
+        for t, i in self._cell.get((col, row), ()):
+            if (after and t <= after) or (until and t > until) or i in self._used:
+                continue
+            self._used.add(i)
+            out.append(self._rows[i])
+        return out
+
+    def rest(self, day: str, cols: set) -> list[dict]:
+        """Unused effects on `day`'s 0分 row in `cols`."""
+        out = []
+        for i in self._day.get(day, ()):
+            if i not in self._used and self._rows[i]["cell_col"] in cols:
+                self._used.add(i)
+                out.append(self._rows[i])
+        return out
+
+    def row(self, f: dict, day: str, project: str, count: int = 1) -> dict:
+        surface, _ = _write_surface(f, self.index)
+        return _row("points", f["ts"], day, project, surface, "formula", f["delta"],
+                    count=count, task=_task_of(f), cause=f.get("hash"))
+
+
+def load_effects(first_day: date, last_day: date, index: SurfaceIndex | None = None,
+                 refresh: bool = False) -> Effects | None:
+    """Effects for 0分 rows dated [first_day, last_day], or None when there is
+    no store on this host (the caller falls back to FormulaWrites alone).
+    `refresh` first judges any writes journaled since the last build."""
+    try:
+        from neon import effects as neon_effects
+        if refresh:
+            neon_effects.build()
+        if not neon_effects.status().get("ok"):
+            return None
+        return Effects(neon_effects.load_effects(first_day, last_day), index)
+    except Exception:
+        return None
+
+
 _NUM_APPEND = re.compile(r"^\s*([+-])\s*(\d+(?:\.\d+)?)\s*$")
 
 
@@ -220,11 +286,14 @@ def _f(v) -> float | None:
         return None
 
 
-def _row(metric, ts, day, project, source, via, value, count=1, task=None):
+def _row(metric, ts, day, project, source, via, value, count=1, task=None, cause=None):
     """`count` is 1 for a real event, 0 for synthetic remainder rows.
-    `task` is the Todoist task id the event hangs off, when journaled."""
+    `task` is the Todoist task id the event hangs off, when journaled.
+    `cause` is the ledger line hash of the write a formula credit came
+    from (an effect), None when inferred."""
     return {"metric": metric, "ts": ts, "day": day, "project": project,
-            "source": source, "via": via, "value": value, "count": count, "task": task}
+            "source": source, "via": via, "value": value, "count": count, "task": task,
+            "cause": cause}
 
 
 def source_label(r: dict) -> str:
@@ -284,7 +353,8 @@ def _entry_day(e: dict, row_days: dict) -> str:
 
 def points_events(entries: list[dict], col_project: dict[str, str],
                   index: SurfaceIndex | None = None,
-                  formula: FormulaWrites | None = None) -> list[dict]:
+                  formula: FormulaWrites | None = None,
+                  effects: Effects | None = None) -> list[dict]:
     """Ledger entries → points rows, one per attributable delta.
 
     A cell is (sheet, col, row): ritual -1n writes are row-addressed (date
@@ -306,8 +376,10 @@ def points_events(entries: list[dict], col_project: dict[str, str],
                       formula recalculating after an 0n/hcbi write (the
                       domain cells are formulas over those sheets; 2026-12-06
                       audit: every "excel" gap was one). Gaps and reconciles
-                      split across the surfaces of the FormulaWrites in the
-                      window since the cell's last known value, else auto.
+                      go to the writes whose `effects` on the cell fall in the
+                      window since its last known value (their surface and
+                      task); what effects do not explain splits across the
+                      surfaces of the FormulaWrites in that window, else auto.
                       Without before_value (pre-2026-10-05 entries): delta
                       from the previous value, or the appended literal, or
                       the whole value for a first write.
@@ -324,6 +396,12 @@ def points_events(entries: list[dict], col_project: dict[str, str],
     rows = []
 
     def outside(ts, day, project, cell, value):
+        if effects is not None and isinstance(cell[1], int):
+            for f in effects.take(cell[0], cell[1], prev_ts.get(cell), ts):
+                rows.append(effects.row(f, day, project))
+                value -= f["delta"]
+            if abs(value) <= 1e-6:
+                return
         sheets = formula.col_sheets.get(cell[0])
         for s, v in _split(value, formula.shares(day, prev_ts.get(cell), ts, sheets), S_AUTO):
             rows.append(_row("points", ts, day, project, s, "formula", v))
@@ -382,14 +460,17 @@ def points_events(entries: list[dict], col_project: dict[str, str],
 
 def unattributed_points(rows: list[dict], cache: dict, labels: list[str],
                         days: list[str], formula: FormulaWrites | None = None,
-                        col_project: dict[str, str] | None = None) -> list[dict]:
+                        col_project: dict[str, str] | None = None,
+                        effects: Effects | None = None) -> list[dict]:
     """Cache total minus ledger-attributed points, per day and project, as
     source `unknown`. Formula-driven credits (0n habit refs, hcbi refs) move
     a cell's value without any ledger write, so without this remainder the
     sliced chart wouldn't add up to the existing Points chart. The remainder
     splits across the surfaces of that day's FormulaWrites (the writes that
     moved those formulas); a day with none is auto, or unknown with no
-    FormulaWrites given at all."""
+    FormulaWrites given at all. With `effects`, the day's effects that no
+    0分 write's gap used (e.g. habit marks after the last 0分 write) become
+    rows of their own first, and only the rest of the remainder splits."""
     have = defaultdict(float)
     for r in rows:
         have[(r["day"], r["project"])] += r["value"]
@@ -401,6 +482,11 @@ def unattributed_points(rows: list[dict], cache: dict, labels: list[str],
             if not isinstance(total, (int, float)):
                 continue
             gap = round(float(total) - have[(d, lab)], 6)
+            if effects is not None:
+                cols = {c for c, p in (col_project or {}).items() if p == lab}
+                for f in effects.rest(d, cols):
+                    out.append(effects.row(f, d, lab))
+                    gap = round(gap - f["delta"], 6)
             if not gap:
                 continue
             if formula is None:

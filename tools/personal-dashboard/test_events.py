@@ -213,3 +213,64 @@ def test_journaled_host_wins_over_log_matching():
     ], COLS, events.SurfaceIndex([]))
     assert [(r["source"], r["task"]) for r in rows] == [
         ("CLI (Ix)", "T9"), ("iOS", None), ("CLI (Straylight)", None)]
+
+
+# ── effects: formula credits from the book's replay (lib/neon/effects) ──────
+
+def _fx(ts, delta, col="R", row=276, day="2026-10-05", **kw):
+    f = {"hash": "h" + ts[-5:] + col, "ts": ts, "sheet": "0n", "col": "BK", "row": 306, "kind": "write",
+         "via": "did-fast", "source": "cli", "task": None, "idem": None, "host": None, "ssh_from": None,
+         "tty": None, "claude": None, "cell_col": col, "cell_row": row, "day": day,
+         "delta": delta, "direct": 0}
+    f.update(kw)
+    return f
+
+
+def _chain():
+    return [
+        _e(kind="write", col="R", after_value="40.0", value="=40", after="='0n'!BK306+0"),
+        _e(kind="write", sheet="0n", col="BK", row=306, after_value="1", ts="2026-10-05T09:01:30", via="did-fast"),
+        _e(kind="write", sheet="0n", col="BL", row=306, after_value="1", ts="2026-10-05T09:02:10", via="janus-mobile"),
+        _e(kind="append", col="R", before_value="60.0", after_value="70.0", value="+10",
+           via="did-fast", ts="2026-10-05T09:03:00"),
+    ]
+
+
+def test_effects_hand_a_chain_gap_to_the_writes_that_caused_it():
+    # The same 20-point gap as above, but the book says the Ix write moved R
+    # by 15 and the phone's by 5: no even split, and the task comes along.
+    fx = events.Effects([
+        _fx("2026-10-05T09:01:30", 15.0, host="ix", claude=1, task="T1"),
+        _fx("2026-10-05T09:02:10", 5.0, via="janus-mobile"),
+        _fx("2026-10-05T09:03:00", 10.0, direct=1),              # the append itself: a ledger row already
+    ])
+    rows = events.points_events(_chain(), COLS, None, None, fx)
+    f = [r for r in rows if r["via"] == "formula"]
+    assert [(r["source"], r["value"], r["task"]) for r in f] == [("CLI (Ix)", 15.0, "T1"), ("iOS", 5.0, None)]
+    assert all(r["cause"] for r in f)
+    assert round(sum(r["value"] for r in rows), 6) == 70.0
+
+
+def test_effects_short_of_the_gap_leave_the_rest_to_the_inference():
+    fx = events.Effects([_fx("2026-10-05T09:01:30", 12.0, host="ix", claude=1),
+                         _fx("2026-10-05T09:02:00", 3.0, kind="drift", via="excel")])  # drift: never used
+    rows = events.points_events(_chain(), COLS, None, None, fx)
+    f = [r for r in rows if r["via"] == "formula"]
+    assert [(r["source"], r["value"], bool(r["cause"])) for r in f] == [("CLI (Ix)", 12.0, True),
+                                                                         ("iOS", 4.0, False),
+                                                                         ("unknown", 4.0, False)]
+
+
+def test_unused_effects_take_the_remainder_before_the_split():
+    # A habit mark after the day's last 0分 write: no gap reveals it, the
+    # cache total does. It is the mark's own row, not a guessed share.
+    rows = events.points_events([_e(kind="append", col="R", after_value="5.0", value="+5")], COLS)
+    fx = events.Effects([_fx("2026-10-05T21:00:00", 6.0, host="ix", tty=1, task="T9"),
+                         _fx("2026-10-05T21:00:00", 9.0, col="T"),
+                         _fx("2026-10-06T08:00:00", 4.0, day="2026-10-06")])
+    rest = events.unattributed_points(rows, {"2026-10-05": {"i9": 12, "个": 7}}, ["i9", "个"],
+                                      ["2026-10-05"], None, COLS, fx)
+    assert _by(rows + rest, "project") == {"i9": 12.0, "个": 7.0}
+    got = sorted((r["project"], r["via"], r["source"], r["value"], r["task"]) for r in rest)
+    assert got == [("i9", "formula", "CLI (Ix)", 6.0, "T9"), ("i9", "unattributed", "unknown", 1.0, None),
+                   ("个", "formula", "unknown", 9.0, None), ("个", "unattributed", "unknown", -2.0, None)]

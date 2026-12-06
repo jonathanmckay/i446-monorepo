@@ -63,7 +63,10 @@ def measure(days: int = 7) -> dict:
         if r.get("task"):
             by["task id on the write"] += abs(r["value"])
         if r["via"] in ("formula", events.UNATTRIBUTED_VIA):
-            by["formula / remainder (no write of its own)"] += abs(r["value"])
+            # a recalculation: traced to its causing write (lib/neon/effects)
+            # or still split by inference
+            key = "formula, cause traced" if r.get("cause") else "formula, inferred"
+            by[key] += abs(r["value"])
         if r["source"] not in (events.S_UNKNOWN,):
             by["surface known"] += abs(r["value"])
 
