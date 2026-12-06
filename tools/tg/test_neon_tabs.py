@@ -884,7 +884,13 @@ def test_0n_lists_open_weekly_cards_on_the_day_they_were_due(tmp_path):
     line = lambda d: next(ln for ln in _text(frags).split("\n") if ln.startswith("T " + d))
     assert ("bg:#00aaff #000000", "1 hpm") in frags and ("bg:#aa00ff #ffffff", "1 hcmc") in frags
     assert line("d39").rstrip().endswith("1 hpm") and "all done" not in line("d39")
-    assert line("d38").rstrip().endswith("nts 1s")           # after the day's own open habits
+    assert line("d38").rstrip().endswith("nts1s")            # after the day's own open habits, flush: fills differ
+    t.day_chips = lambda: {"d38": [("1s", "bg:#111111 #ffffff"), ("1x", "bg:#111111 #ffffff")]}
+    assert next(ln for ln in _text(t.render(80, 40)).split("\n")
+                if ln.startswith("T d38")).rstrip().endswith("1s 1x")   # same fill keeps a space
+    t.day_chips = lambda: {"d39": [("1 hpm", "bg:#00aaff #000000")], "d40": [("1 hcmc", "bg:#aa00ff #ffffff")],
+                           "d38": [("1s", "bg:#111111 #ffffff")], "d41": [("1 cal", "bg:#222222 #ffffff")]}
+    frags = t.render(80, 40)
     assert "1 cal" not in _text(frags)                      # tomorrow: only its date
     t.day_chips = lambda: {}
     assert "all done" in next(ln for ln in _text(t.render(80, 40)).split("\n") if ln.startswith("T d39"))
