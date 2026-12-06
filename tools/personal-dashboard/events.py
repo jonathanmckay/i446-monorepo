@@ -54,6 +54,7 @@ IOS_VIAS = {"janus-mobile", "dtd-web", "wakeup", "wakeup_server"}
 VIA_TAG_CUTOVER = "2026-12-06T07:30:00"
 _PHONE_VIAS = {"did-fast", "quick-close", "defer-fast"}
 _MATCH_WINDOW_S = 300  # did-fast logs at start, then writes; batches run long
+_CLAUDE_WINDOW_S = 900  # a skill's writes trail the prompt that started it
 
 
 def _naive_local(r: dict) -> str | None:
@@ -107,7 +108,7 @@ class SurfaceIndex:
         self._rows = {v: sorted(l) for v, l in by_via.items()}
         self._keys = {v: [t for t, _ in l] for v, l in self._rows.items()}
 
-    def match(self, via: str, ts: str | None) -> str | None:
+    def match(self, via: str, ts: str | None, window: float = _MATCH_WINDOW_S) -> str | None:
         """Surface of the latest `via` log row at or shortly before `ts`."""
         keys = self._keys.get(via)
         if not keys or not ts:
@@ -120,7 +121,7 @@ class SurfaceIndex:
             gap = (datetime.fromisoformat(ts[:19]) - datetime.fromisoformat(t)).total_seconds()
         except ValueError:
             return None
-        return surface if gap <= _MATCH_WINDOW_S else None
+        return surface if gap <= window else None
 
 
 def _write_surface(e: dict, index: SurfaceIndex | None) -> tuple[str, str]:
@@ -130,7 +131,12 @@ def _write_surface(e: dict, index: SurfaceIndex | None) -> tuple[str, str]:
         return S_AUTO, via
     if via in IOS_VIAS or e.get("source") in ("1p-app", "ios"):
         return S_IOS, via
-    m = index.match(via, e.get("ts")) if index else None
+    m = None
+    if index:
+        # Own log row first; else the Claude session that ran it. did-fast
+        # and the /0n, /1n backfills skip jmsource under CLAUDECODE, but the
+        # session logs every prompt with its host.
+        m = index.match(via, e.get("ts")) or index.match("claude", e.get("ts"), _CLAUDE_WINDOW_S)
     return (m or S_UNKNOWN), via
 
 
@@ -167,7 +173,7 @@ class FormulaWrites:
         return {s: k / n for s, k in c.items()} if n else {}
 
 
-_SHEET_REF = re.compile(r"'([^']+)'!|\b([A-Za-z][\w+]*)!")
+_SHEET_REF = re.compile(r"'([^']+)'!|\b([A-Za-z_]\w*)!")
 
 
 def _formula_sheets(f) -> set:
@@ -444,6 +450,15 @@ def jmsource_index(metric: str) -> dict[str, dict]:
         if r.get("metric") == metric and r.get("ok", True):
             out.setdefault(str(r.get("ext_id")), r)
     return out
+
+
+def jmsource_rows() -> list[dict]:
+    """Every jmsource log row (all hosts, all months); [] on any failure."""
+    try:
+        import jmsource
+        return jmsource.load()
+    except Exception:
+        return []
 
 
 def time_cutover() -> str | None:

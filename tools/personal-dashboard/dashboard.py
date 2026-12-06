@@ -3379,7 +3379,8 @@ async function load() {
   countChart = draw(countChart, 'countChart', 'countSummary', d.count, 'events');
   const notes = [];
   if (d.grain === 'block' && d.dropped) notes.push(`${Math.round(d.dropped)} ${d.unit} with no time of day (unattributed remainder, older Toggl days) left out of the block view.`);
-  if (d.dims.source.includes('unknown')) notes.push('unknown = recorded before source tracking, or (points) credited by formula with no ledger write.');
+  if (d.dims.source.includes('unknown')) notes.push('unknown = no source-log row to match (before Oct 2026, or a writer that logs nothing, e.g. /did run inside Claude).');
+  if (d.dims.source.includes('auto')) notes.push('auto = daemons, plus formula credits no write explains.');
   document.getElementById('sliceNote').textContent = notes.join(' ');
 }
 load();
@@ -3736,10 +3737,13 @@ def _slice_rows(days):
     col_project.setdefault("Z", "n156")
 
     ledger = events.load_ledger(start, end, NEON_LEDGER_DIR)
-    pts = [r for r in events.points_events(ledger, col_project)
+    surfaces = events.SurfaceIndex(events.jmsource_rows())
+    formula = events.FormulaWrites(ledger, surfaces)
+    pts = [r for r in events.points_events(ledger, col_project, surfaces, formula)
            if day_list[0] <= r["day"] <= day_list[-1]]
     labels = [c["label"] for c in POINTS_COLS.values()]
-    pts += events.unattributed_points(pts, load_points_all(), labels, day_list)
+    pts += events.unattributed_points(pts, load_points_all(), labels, day_list,
+                                      formula, col_project)
 
     live_days = min(days, _TOGGL_LIVE_DAYS)
     entries = _fetch_toggl_entries(live_days, end=end)
@@ -3762,10 +3766,10 @@ def _slice_rows(days):
 def _slice_colors():
     colors = {c["label"]: c["color"] for c in POINTS_COLS.values()}
     colors.update(PROJECT_COLORS)
-    colors.update({"cli": "#00e676", "1p-app": "#2979ff", "3p-app": "#ff9100",
-                   "3p-app · excel": "#ff9100", "3p-app · toggl": "#ffc400",
-                   "watch": "#aa00ff", "unknown": "#616161", "excel": "#ff9100",
-                   "toggl": "#ffc400", "unattributed": "#616161"})
+    colors.update({events.S_STRAYLIGHT: "#00e676", events.S_IX: "#00b0ff",
+                   events.S_COPILOT: "#aa00ff", events.S_IOS: "#ff9100",
+                   events.S_AUTO: "#9e9e9e", events.S_UNKNOWN: "#424242",
+                   "formula": "#9e9e9e", "unattributed": "#616161"})
     return colors
 
 

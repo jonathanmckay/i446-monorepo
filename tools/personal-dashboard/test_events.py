@@ -48,33 +48,66 @@ def test_baseline_sets_start_without_points():
         _e(kind="baseline", col="T", after_value="65.0"),
         _e(kind="append", col="T", after_value="95.0", value="+30", src="did x"),
     ], COLS)
-    assert [(r["source"], r["value"]) for r in rows] == [("cli", 30.0)]
+    assert [(r["source"], r["value"]) for r in rows] == [("unknown", 30.0)]  # no index to match
 
 
-def test_reconcile_is_excel_3p_app():
+def test_reconcile_with_no_formula_write_is_auto():
     rows = events.points_events([
-        _e(kind="append", col="T", after_value="123.0", value="+10", src="did x", source="cli", via="did-fast"),
+        _e(kind="append", col="T", after_value="123.0", value="+10", src="did x", source="cli", via="janus-mobile"),
         _e(kind="reconcile", col="T", before_value="123.0", after_value="170.0", source="3p-app", via="excel"),
     ], COLS)
-    assert _by(rows) == {"cli": 10.0, "3p-app": 47.0}
-    assert rows[-1]["via"] == "excel"
+    assert _by(rows) == {"iOS": 10.0, "auto": 47.0}
+    assert rows[-1]["via"] == "formula"
 
 
-def test_broken_chain_with_before_value_splits_excel_edit():
-    # Ledger last saw 40; JM typed +20 in Excel (60); then did-fast appends +10.
+def _log(via, local_ts, host="straylight-refit", **kw):
+    # `ts` stays absent so _naive_local falls back to `local` (host-tz-free test)
+    return {"local": local_ts + "-07:00", "metric": "skill", "via": via, "host": host, **kw}
+
+
+def test_broken_chain_is_a_formula_recalc_split_across_its_writers():
+    # 0分!R reads 0n: two 0n habit marks (Straylight did-fast, phone janus)
+    # move it 40 → 60 with no 0分 write; then a did-fast append +10.
+    idx = events.SurfaceIndex([_log("did-fast", "2026-10-05T09:01:00"),
+                               _log("janus-mobile", "2026-10-05T09:02:00", host="ix")])
     rows = events.points_events([
-        _e(kind="write", col="R", after_value="40.0", value="=40"),
+        _e(kind="write", col="R", after_value="40.0", value="=40", after="='0n'!BK306+0"),
+        _e(kind="write", sheet="0n", col="BK", row=306, after_value="1", ts="2026-10-05T09:01:30", via="did-fast"),
+        _e(kind="write", sheet="hcbi", col="X", row=9, after_value="1", ts="2026-10-05T09:01:40", via="plan2"),
+        _e(kind="write", sheet="0n", col="BL", row=306, after_value="1", ts="2026-10-05T09:02:10", via="janus-mobile"),
         _e(kind="append", col="R", before_value="60.0", after_value="70.0", value="+10",
-           chain="broken", source="cli", via="did-fast"),
-    ], COLS)
-    assert _by(rows) == {"cli": 50.0, "3p-app": 20.0}
+           chain="broken", via="did-fast", ts="2026-10-05T09:03:00"),
+    ], COLS, idx)
+    # hcbi isn't referenced by R's formula, so plan2 (auto) takes no share.
+    # =40 seed has no via (unknown); gap 20 splits 10/10; the +10 is Straylight did-fast.
+    assert _by(rows) == {"unknown": 40.0, "CLI (Straylight)": 20.0, "iOS": 10.0}
+
+
+def test_surface_of_hosts_and_tags():
+    so = events.surface_of
+    assert so({"host": "straylight-refit", "via": "janus"}) == "CLI (Straylight)"
+    assert so({"host": "ix", "via": "janus", "ssh_from": "100.1.1.1"}) == "CLI (Ix)"
+    assert so({"host": "ix", "via": "dtd-web", "source": "1p-app"}) == "iOS"
+    assert so({"host": "ix", "via": "build-order-daemon"}) == "auto"
+    assert so({"host": "ix", "via": "did-fast", "source": "copilot"}) == "Copilot (Straylight)"
+    # untagged Ix did-fast, no ssh/tty: before the tag cutover the hour decides
+    assert so({"host": "ix", "via": "did-fast", "local": "2026-12-01T05:10:00-08:00"}) == "auto"
+    assert so({"host": "ix", "via": "did-fast", "local": "2026-12-01T16:10:00-08:00"}) == "iOS"
+
+
+def test_unlogged_write_falls_back_to_the_claude_session():
+    idx = events.SurfaceIndex([_log("claude", "2026-10-05T08:50:00", host="ix", ssh_from="100.1.1.1")])
+    rows = events.points_events([
+        _e(kind="append", col="R", after_value="5.0", value="+5", via="0n-backfill"),
+    ], COLS, idx)
+    assert rows[0]["source"] == "CLI (Ix)"
 
 
 def test_entry_source_and_via_carry_through():
     rows = events.points_events([
         _e(kind="append", col="R", after_value="5.0", value="+5", source="1p-app", via="janus-mobile"),
     ], COLS)
-    assert (rows[0]["source"], rows[0]["via"]) == ("1p-app", "janus-mobile")
+    assert (rows[0]["source"], rows[0]["via"]) == ("iOS", "janus-mobile")
 
 
 def test_ignores_other_sheets_and_columns():
@@ -96,12 +129,13 @@ def _toggl(id_, start, dur, pid=1):
     return {"id": id_, "start": start, "duration": dur, "project_id": pid}
 
 
-def test_time_source_from_log_cutover_or_unknown():
+def test_time_source_from_log_or_unknown():
     entries = [_toggl(1, "2026-10-05T16:00:00Z", 1800), _toggl(2, "2026-10-05T17:00:00Z", 600),
                _toggl(3, "2026-10-04T17:00:00Z", 600), _toggl(4, "2026-10-05T18:00:00Z", -1)]
-    log = {"1": {"source": "1p-app", "via": "janus-mobile"}}
+    log = {"1": {"source": "1p-app", "via": "janus-mobile", "host": "ix"},
+           "2": {"source": "cli", "via": "janus", "host": "straylight-refit"}}
     rows = events.time_events(entries, log, "2026-10-05T00:00:00+00:00", lambda pid: "i9", PT)
-    assert [(r["source"], r["value"]) for r in rows] == [("1p-app", 30.0), ("3p-app", 10.0), ("unknown", 10.0)]
+    assert [(r["source"], r["value"]) for r in rows] == [("iOS", 30.0), ("CLI (Straylight)", 10.0), ("unknown", 10.0)]
     assert rows[0]["ts"].startswith("2026-10-05T09:00")  # local time
 
 
@@ -120,7 +154,7 @@ def test_query_groups_filters_and_buckets():
     d0, d1 = date(2026, 10, 4), date(2026, 10, 5)
     q = events.query(rows, "points", d0, d1, "day", group_by="source")
     assert q["labels"] == ["2026-10-04", "2026-10-05"]
-    assert q["series"] == {"cli": [0, 10], "3p-app · excel": [0, 5], "unknown": [2, 0]}
+    assert q["series"] == {"cli": [0, 10], "3p-app": [0, 5], "unknown": [2, 0]}
 
     q = events.query(rows, "points", d0, d1, "day", {"project": ["i9"]}, "source")
     assert q["totals"] == {"cli": 10, "unknown": 2}
@@ -133,12 +167,12 @@ def test_query_groups_filters_and_buckets():
     assert q["labels"] == ["2026-10-04"] and q["series"] == {"i9": [60]}
 
 
-def test_dimension_values_split_3p_by_tool():
+def test_dimension_values():
     rows = [{"metric": "time", "project": "i9", "source": "cli", "via": "tg-fast"},
             {"metric": "time", "project": "i9", "source": "3p-app", "via": "toggl"},
             {"metric": "points", "project": "个", "source": "3p-app", "via": "excel"}]
     assert events.dimension_values(rows, "time") == {
-        "project": ["i9"], "source": ["3p-app · toggl", "cli"], "tool": ["tg-fast", "toggl"]}
+        "project": ["i9"], "source": ["3p-app", "cli"], "tool": ["tg-fast", "toggl"]}
 
 
 def test_count_measure_and_tool_grouping():
@@ -151,10 +185,10 @@ def test_count_measure_and_tool_grouping():
     d = date(2026, 10, 5)
     s = events.query(rows, "points", d, d, "day", group_by="source")
     c = events.query(rows, "points", d, d, "day", group_by="source", measure="count")
-    assert s["totals"] == {"cli": 8, "unknown": 5, "3p-app · excel": 2}
-    assert c["totals"] == {"cli": 2, "3p-app · excel": 1}  # remainder is not an event
-    t = events.query(rows, "points", d, d, "day", {"source": ["3p-app · excel"]}, "tool")
-    assert t["totals"] == {"excel": 2}
+    assert s["totals"] == {"unknown": 13, "auto": 2}
+    assert c["totals"] == {"unknown": 2, "auto": 1}  # remainder is not an event
+    t = events.query(rows, "points", d, d, "day", {"source": ["auto"]}, "tool")
+    assert t["totals"] == {"formula": 2}
 
 
 def test_excel_edit_and_structural_kinds():
@@ -167,4 +201,4 @@ def test_excel_edit_and_structural_kinds():
         _e(kind="append", col="R", after_value="35.0", value="+10"),
     ], COLS)
     assert [(r["source"], r["value"]) for r in rows] == [
-        ("cli", 5.0), ("3p-app", 20.0), ("3p-app", 2.0), ("cli", 10.0)]
+        ("unknown", 5.0), ("auto", 20.0), ("auto", 2.0), ("unknown", 10.0)]
