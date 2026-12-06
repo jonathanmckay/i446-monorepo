@@ -372,3 +372,12 @@ def test_api_coverage_is_computed_in_the_background(d, monkeypatch):
         second = c.get("/api/coverage").get_json()
     assert first == {"pending": True} or "points" in first
     assert second["points"]["surface known"] == 0.99
+
+
+def test_jmmonth_is_the_4_4_5_label_month():
+    from datetime import date
+    import review
+    w = review.window("jmmonth", 1, date(2026, 12, 6))
+    assert (w["start"], w["end"]) == ("2026-11-01", "2026-11-28")   # what /2s reviews
+    w0 = review.window("jmmonth", 0, date(2026, 12, 6))
+    assert (w0["start"], w0["end"]) == ("2026-11-29", "2027-01-02")  # December: 5 weeks

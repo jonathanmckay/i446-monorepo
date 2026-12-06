@@ -10,7 +10,18 @@ user-invocable: true
 work is built: which work keeps coming back, who or what else could carry it,
 and what would raise output without raising JM's hours.
 
-**First, open the retrospective** for the reviewed month in Chrome: `http://ix:5558/review?period=month&start=YYYY-MM-DD&end=YYYY-MM-DD` with the label-month's first Sunday and last Saturday (`period=month&offset=N` alone pages calendar months, which is not JM's month).
+**First, open the retrospective** for the reviewed month in Chrome: `http://ix:5558/review?period=jmmonth&offset=1` (`jmmonth` = the 4-4-5 label-month from lib/neon/weeks; offset 1 = the last complete one, N = N back; plain `month` is calendar months, not JM's). The same link sits in the 5^2 s card's description, so dtd shows it as (link).
+
+   How (both machines; Straylight takes no inbound ssh, so never `ssh straylight-refit open`):
+   1. **Call it**: `curl -s --max-time 60 "<URL with /review replaced by /api/review>"` and keep the JSON. Its
+      `accomplished`, `goals`, `slipped`, `time`, `balances`, `returns` and `words` sections feed the review below: quote the
+      top accomplishments and the slips instead of re-deriving them.
+   2. **Open it where JM sees it**: if `cat ~/.claude/.host-name` is a straylight host, run
+      `open -a "Google Chrome" "<URL>"`. Otherwise (Ix) use Claude in Chrome on JM's own browser:
+      load the tools in one ToolSearch (`select:mcp__claude-in-chrome__select_browser,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__navigate`),
+      `select_browser` deviceId `de5944d4-daec-454f-b490-aa837735bf93` (straylight-个; match the id,
+      never the "Browser N" number), `tabs_create_mcp`, then `navigate` to the URL. If the extension
+      does not answer, print the URL and carry on: the review never waits on the browser.
 
 ```
 /2s                 # the last completed month (today, 2026-12-06: 2026-11)

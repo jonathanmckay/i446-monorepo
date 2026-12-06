@@ -36,7 +36,7 @@ _BODY = """
 <div class="topbar">
   <div class="controls">
     <h1>JM DASH · REVIEW</h1>
-    <span class="seg" id="periodSeg"><button data-v="day">DAY</button><button data-v="week">WEEK</button><button data-v="month">MONTH</button><button data-v="quarter">QUARTER</button></span>
+    <span class="seg" id="periodSeg"><button data-v="day">DAY</button><button data-v="week">WEEK</button><button data-v="month">MONTH</button><button data-v="jmmonth" title="4-4-5 label-month, as /2s counts it">4-4-5</button><button data-v="quarter">QUARTER</button></span>
     <span class="pager" style="float:none;margin:0;"><button data-dir="-1" title="earlier">‹</button><button data-dir="1" title="later">›</button></span>
     <span id="windowLabel"></span>
     <span class="tot" id="totals"></span>

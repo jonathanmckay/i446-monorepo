@@ -28,7 +28,29 @@ REVIEWS_DIR = VAULT / "g245" / "reviews"
 DEFER_DIR = VAULT / "z_ibx"
 MARK = "<!--1g-->"
 
-PERIODS = ("day", "week", "month", "quarter")
+PERIODS = ("day", "week", "month", "jmmonth", "quarter")
+
+
+def _label_month(today: date, offset: int) -> tuple[date, date, date, str]:
+    """JM's 4-4-5 label-month (lib/neon/weeks, the month /2s reviews):
+    offset 1 = the last complete one, 0 = the one in progress, N = N back.
+    → (start Sunday, end Saturday, previous month's start, label)."""
+    import sys
+    lib = str(Path.home() / "i446-monorepo" / "lib")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    from neon import weeks
+    y, m = weeks.last_complete_label_month(today)
+    step = 1 - offset          # +1 forward for 0, back offset-1 for N
+    for _ in range(abs(step)):
+        if step > 0:
+            y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+        else:
+            y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+    sundays = weeks.label_month_sundays(y, m)
+    py, pm = (y - 1, 12) if m == 1 else (y, m - 1)
+    return (sundays[0], sundays[-1] + timedelta(days=6),
+            weeks.label_month_sundays(py, pm)[0], f"{date(y, m, 1):%b %Y} (4-4-5)")
 
 # Recurring ritual / habit cards: folded into one count, not listed one by one.
 HABIT_TAGS = ("@0neon", "@1neon", "@-1neon", "@夜neon", "@5^2₦", "@posthoc")
@@ -90,6 +112,8 @@ def window(period: str, offset: int, today: date, start: date | None = None,
         s = e = today - timedelta(days=offset)
         prev_s = s - timedelta(days=1)
         label = f"{s:%a %-m/%-d/%y}"
+    elif period == "jmmonth":
+        s, e, prev_s, label = _label_month(today, offset)
     elif period == "month":
         s = _add_month(today.replace(day=1), -offset)
         e = _add_month(s, 1) - timedelta(days=1)

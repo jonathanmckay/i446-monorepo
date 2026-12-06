@@ -8,7 +8,18 @@ user-invocable: true
 
 Compare what you planned (1g goals) vs what you spent time on (Toggl) vs what you achieved (0分 points) across all domains. Writes a review to vault, then marks the 1s task done.
 
-**First, open the retrospective** for the reviewed week in Chrome: `http://ix:5558/review?period=week&offset=N` (N = weeks back from the current Sun-Sat week; last week is `offset=1`). It lists the week's completed tasks under its goals with 分 and minutes, time vs the week before, balances, slips and the 0s answers.
+**First, open the retrospective** for the reviewed week in Chrome: `http://ix:5558/review?period=week&offset=N` (N = weeks back from the current Sun-Sat week; last week is `offset=1`; the same link sits in the 1s card's description, so dtd shows it as (link)). It lists the week's completed tasks under its goals with 分 and minutes, time vs the week before, balances, slips and the 0s answers.
+
+   How (both machines; Straylight takes no inbound ssh, so never `ssh straylight-refit open`):
+   1. **Call it**: `curl -s --max-time 60 "<URL with /review replaced by /api/review>"` and keep the JSON. Its
+      `accomplished`, `goals`, `slipped`, `time`, `balances`, `returns` and `words` sections feed the review below: quote the
+      top accomplishments and the slips instead of re-deriving them.
+   2. **Open it where JM sees it**: if `cat ~/.claude/.host-name` is a straylight host, run
+      `open -a "Google Chrome" "<URL>"`. Otherwise (Ix) use Claude in Chrome on JM's own browser:
+      load the tools in one ToolSearch (`select:mcp__claude-in-chrome__select_browser,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__navigate`),
+      `select_browser` deviceId `de5944d4-daec-454f-b490-aa837735bf93` (straylight-个; match the id,
+      never the "Browser N" number), `tabs_create_mcp`, then `navigate` to the URL. If the extension
+      does not answer, print the URL and carry on: the review never waits on the browser.
 
 Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write a cell with raw AppleScript.
 
