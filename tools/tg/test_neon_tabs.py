@@ -1057,7 +1057,7 @@ def test_1n_weekly_view_numbers_for_amounts_chips_for_undone():
     assert [nt._name(sh, j) for j in binary] == ["1s", "1 f693"] and second == []
     assert nt.missing(sh, 6) == ["1 f693"] and nt.missing(sh, 5) == []
     text = _text(nt._missing_row(sh, 6, 80, 1))
-    assert text.startswith("12.1") and "sf21" not in text and "1 f693" in text and "80" in text
+    assert text.startswith("12.1") and "sf21" not in text and " f693" in text and "80" in text
 
 
 def test_1n_never_hides_or_adds_0n_queue_chips(tmp_path):
@@ -1065,4 +1065,29 @@ def test_1n_never_hides_or_adds_0n_queue_chips(tmp_path):
     t.hide_today = lambda name: True
     t.day_chips = lambda: {"12.1": [("x", "")]}
     t.select(1)
-    assert "1 f693" in _text(t.render(80, 24))
+    assert " f693" in _text(t.render(80, 24))
+
+
+def _weekly_long():
+    """_weekly() plus a 长冥想 bonus column (.5/m): 11.4 = 22.5, 12.1 = 10."""
+    sh = _weekly()
+    for row, v in zip(sh["rows"], ["长冥想", "", "", "30", ".5/m", "22.5", "10", ""]):
+        row.insert(5, [v, 0])
+    sh["cols"] = sh["cols"] + ["H"]; sh["widths"] = [5] * 8
+    return sh
+
+
+def test_1n_long_bonus_under_15_is_an_undone_chip():
+    """JM 2026-12-05: 长o314/长冥想 under 15 for a week wasn't done; the 分 stay."""
+    sh = _weekly_long()
+    assert "长冥想" not in nt.missing(sh, 5)
+    assert "长冥想" in nt.missing(sh, 6)
+    text = _text(nt._missing_row(sh, 6, 80, 1))
+    assert "10" in text and "长冥想" in text
+
+
+def test_1n_chips_drop_the_1_prefix():
+    """JM 2026-12-05: "reduce the whitespace between the undone habit tags"."""
+    sh = _weekly()
+    text = _text(nt._missing_row(sh, 6, 80, 1))
+    assert " f693" in text and "1 f693" not in text

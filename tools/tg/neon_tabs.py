@@ -111,8 +111,15 @@ MISSING = {"0n", "1n"}
 # held minutes since 2026-10. The Target and rate rows are header rows
 # (neon_grid's 1n split, header_rows 5). No delayed-habit hiding and no 1n card
 # chips: those are 0n's (a card due Saturday is not "delayed" this week).
+# "floors": amount habits that count as not done below a weekly minimum: the
+# long-session bonus 分 (JM 2026-12-05: "if it's below 15 that means it wasn't
+# done for the week"), so they also list as an undone chip; 2n1 uses the same
+# 15. "prefix": dropped from chip labels, since every 1n habit starts "1 " and
+# the doubled spaces read as gaps between chips (JM 2026-12-05: "reduce the
+# whitespace between the undone habit tags").
 WEEKLY_SPEC = {"last": "1 kids nature", "amount_rate": "/m", "amounts": ("1 kids nature",),
-               "not_habits": {"", "∑", "avg"}, "future": 2, "width": 4, "queue": False}
+               "not_habits": {"", "∑", "avg"}, "future": 2, "width": 4, "queue": False,
+               "floors": {"长o314": 15, "长冥想": 15}, "prefix": "1 "}
 LAST_HABIT = "其他人"
 AMOUNT_FROM = "xk20"
 RATINGS = ("cpap",)
@@ -1241,6 +1248,14 @@ def _done(text: str) -> bool:
     return text.strip() not in ("", "0")
 
 
+def _label(sh: dict, name: str) -> str:
+    """A missing habit's chip text: SHORT's code, minus the sheet's prefix."""
+    pre = _spec(sh).get("prefix")
+    if pre and name.startswith(pre) and len(name) > len(pre):
+        return name[len(pre):]
+    return SHORT.get(name, name)
+
+
 def _shown(sh: dict, j: int, text: str) -> bool:
     """A number cell has something to show: a rating shows its 0 too; every
     other column, the xk87 ones included, is blank at 0."""
@@ -1255,6 +1270,9 @@ def missing(sh: dict, r: int, delayed: bool = False) -> list:
     unrated = [_name(sh, j) for j in amounts               # first: a long day's tail is cut to "+N"
                if _name(sh, j) in _spec(sh).get("ratings", ()) and not sh["rows"][r][j][0].strip()]
     names = unrated + [_name(sh, j) for j in binary if not _done(sh["rows"][r][j][0])]
+    floors = _spec(sh).get("floors", {})
+    names += [_name(sh, j) for j in amounts
+              if _name(sh, j) in floors and (_num(sh["rows"][r][j][0]) or 0) < floors[_name(sh, j)]]
     if not delayed and r == sh.get("today_row") and sh.get("_hidden_today"):
         names = [n for n in names if n not in sh["_hidden_today"]]      # delayed: not asked for today
     return names
@@ -1368,7 +1386,7 @@ def _missing_lines(sh: dict, r: int, cols: int) -> list:
     starts = [lead + _amounts_w(sh), lead + sum(neon_grid.cwidth(x[1]) + 1 for x in _second_cells(sh, r))]
     lines, cur, used = [], [], starts[0]
     for name in missing(sh, r) + [label for label, _ in day_extras(sh, r)]:
-        w = neon_grid.cwidth(SHORT.get(name, name)) + 1   # chip + a gap
+        w = neon_grid.cwidth(_label(sh, name)) + 1   # chip + a gap
         if used + w > cols and (cur or used > lead):
             lines.append(cur)
             cur = []
@@ -1430,7 +1448,7 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
                 out += [(style, text), ("", " ")]
         for name in chips:
             if name in names:
-                out += [("", " "), (habit_fill(sh, names[name]), SHORT.get(name, name))]
+                out += [("", " "), (habit_fill(sh, names[name]), _label(sh, name))]
             else:
                 out += [("", " "), (extra.get(name, MISSING_STYLE), name)]     # a 1n card due that day
         if i == 0 and not any(lines) and not missing(sh, r, delayed=True):

@@ -109,3 +109,14 @@ def test_note_sections_newest_first_and_rerun_replaces():
     again = m.merge_note(note, m.section(e10, 2026, date(2026, 11, 20)), today)
     assert again.count("## 2026-10") == 1 and "run 2026-11-20" in again and again.count("---\ntitle:") == 1
     assert m.report_year(12, date(2027, 1, 3)) == 2026 and m.report_year(10, today) == 2026
+
+
+def test_long_bonus_habit_under_15_is_undone():
+    """JM 2026-12-05: a 长o314/长冥想 week under 15 分 wasn't done, though the
+    分 it stored still count as earned."""
+    s = _sheet()
+    s[0][4] = "长冥想"; s[4][4] = ".5/m"; s[3][4] = "30.0"
+    s[5][4], s[6][4], s[7][4], s[8][4] = "15.0", "10.0", "", "22.5"
+    e = m.month_efficiency(m.parse_sheet(s), 10)
+    h = {x["habit"]: x for x in e["habits"]}["长冥想"]
+    assert h["done"] == 2 and h["earned"] == 47.5

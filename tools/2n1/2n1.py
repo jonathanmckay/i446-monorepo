@@ -45,6 +45,11 @@ TZ = ZoneInfo("America/Los_Angeles")
 SHEET = "1n+"
 SHEET_RANGE = "A1:AP60"
 TARGET_ROW, RATE_ROW = 4, 5          # sheet rows: points per habit, fixed number or rate text
+# Long-session bonus habits store the week's bonus 分 (.5/m over 30m sessions);
+# a week under 15 means no qualifying session, so it counts as undone even
+# though the 分 still count as earned (JM 2026-12-05). Matches the purple
+# ≥15 conditional format on 1n+ V/AA.
+DONE_MIN = {"长o314": 15, "长冥想": 15}
 SUM_HEADER, AVG_HEADER = "∑", "avg"
 CARD_NAME = "5^2 1 n Efficiency Clearance"
 MONTHLY_HABIT = "1 ₦ efficiency"     # col B of the 2₦ block row this card credits
@@ -128,7 +133,9 @@ def month_efficiency(sheet: dict, month: int) -> dict:
             missed = (n - done) * (target or 0)
             kind = "fixed"
         elif rate != "":                                 # rate: the cells are the points
-            done = sum(1 for v in cells if (_num(v) or 0) != 0)
+            floor = DONE_MIN.get(name)
+            done = sum(1 for v in cells
+                       if ((_num(v) or 0) >= floor if floor else (_num(v) or 0) != 0))
             earned = sum(_num(v) or 0 for v in cells)
             missed = max(0.0, n * target - earned) if target is not None else 0.0
             kind = "rate"
