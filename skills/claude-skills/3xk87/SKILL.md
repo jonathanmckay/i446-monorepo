@@ -1,14 +1,51 @@
 ---
 name: "3xk87"
-description: "Log PTC / teacher feedback to xk887 quarterly progress spreadsheet. Usage: /3xk87 <child> <quarter> <teacher d359 slug>"
+description: "Use when JM runs /3xk87, opens the quarterly '3 xk87' card, or asks for the quarterly kids review or to refresh the kid profiles (Theo, Ren, Rori) for the quarter; also with args (/3xk87 <child> <quarter> <teacher>) to log a parent-teacher conference into xk887.xlsx. Not for the weekly family form (/xk887), the monthly 1:1 cards, or a one-off profile edit JM dictates."
 user-invocable: true
 ---
 
-# Log PTC Feedback (/3xk87)
+# Quarterly xk87 review (/3xk87)
+
+Two modes:
+
+- **Bare `/3xk87`** (or the `3 xk87` card is open): the quarterly review. See "Quarterly review" below. Refreshing the kid profiles is a required step of it, never optional.
+- **`/3xk87 <child> <quarter> <teacher>`**: log one teacher conference into xk887.xlsx. See "Log PTC feedback" further down.
+
+## Quarterly review
+
+The required output is the next quarter's priorities doc (format and seven questions: `~/vault/xk87/priorities-2027-q1.md`; rhythm: `~/vault/xk87/CLAUDE.md` "Quarterly Review Rhythm"). The quarter runs on JM's calendar there (2027 Q1 = Dec to Mar).
+
+1. **gather_sources** (read, never write):
+   - the current priorities doc and its `**JM:**` gaps
+   - `decision-log.md` entries since the last profile `reviewed:` date
+   - meeting notes in `~/vault/xk87/` and d359 teacher docs since that date (PTC notes especially)
+   - xk887.xlsx weekly tabs `xk20` (Theo), `xk22` (Ren), `xk26` (Rori), last ~13 weekly rows (columns: He/She is (age), New, Concerned, Well, Better, Notes, Goals, Chores); read-only with openpyxl `data_only=True`
+   - Toggl xk20 / xk22 / xk26 minutes for the quarter
+   - curriculum docs the priorities doc links (`xk23-chinese.md`, trackers)
+2. **draft_priorities**: prefill the seven questions from the sources, leave `**JM:**` where only JM can answer, then walk JM through the gaps.
+3. **refresh_profiles**: rewrite `~/vault/xk87/profiles/{theo,ren,aurora}-profile.md` per the rules below, after JM has settled the priorities, so Active Plan matches what he adopted.
+4. **report**: one line per profile with what changed, plus the open `[TODO]`s, then remind JM the card is his to close (this skill does not complete `3 xk87`: the review is not done until JM has answered).
+
+### Profile refresh rules
+
+Structure is fixed by `~/vault/xk87/CLAUDE.md`: header, Active Issues, Personality, Schedule, What's Working, Current Challenges, Interests, Developmental Notes, Active Plan, Key Docs.
+
+- **Header line**: `Born YYYY.MM.DD | <age> as of <today>`, age as `6y0m` (kids) or `8m3w` (under 1). Grade and school on the next line, for the current academic year.
+- **Frontmatter**: set `updated:` and `reviewed:` to today. `reviewed:` is what the next review reads as "since".
+- **Active Issues**: titled with the quarter it covers. Each issue is one bullet that names its source and date (`teacher 11/13`, `JM 11.4` for an xk887 week, `decision 2026-11-24`). Pull the quarter's bet and its end-of-quarter test from the priorities doc.
+- **Replace** what the sources supersede: schedule, grade, active plan, what's working, challenges. Move a resolved issue out, to the decision log if it was a decision.
+- **Keep untouched** unless a source contradicts it: Medical & Administrative, Context for Sitter (fix only the age), Sibling Comparison Trap, Watch Items.
+- **Unknowns become `[TODO: question]`**, never a guess. Keep an existing `[TODO]` until a source answers it.
+- JM's words in quotes stay verbatim, typos fixed only where meaning is unchanged.
+- No em-dashes in new text.
+
+Rori's profile follows the same rules with fewer sections (no school, no academics until the priorities doc gives her a bet).
+
+## Log PTC feedback
 
 Parse teacher conference notes from a d359 doc and populate the xk887.xlsx quarterly progress spreadsheet.
 
-## Usage
+### Usage
 
 ```
 /3xk87 <child> <quarter> <teacher d359 slug>
@@ -114,10 +151,10 @@ To find the target column:
 
 - All Excel writes go through `~/.claude/skills/_lib/ix-osa.sh`. The
   helper hard-fails with exit code 3 if Ix is unreachable; do NOT
-  fall back to local `osascript` — local writes cause OneDrive merge
+  fall back to local `osascript`: local writes cause OneDrive merge
   conflicts against the canonical workbook on Ix.
 - xk887.xlsx must be open on Ix. If not, run
   `ssh ix 'open "~/OneDrive/vault-excel/xk887.xlsx"'` first.
 - Do NOT overwrite existing cell values. If a cell already has
   content, append with newline separator.
-- Keep cell text concise — these are summary bullets, not transcripts.
+- Keep cell text concise: these are summary bullets, not transcripts.
