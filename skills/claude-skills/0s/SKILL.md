@@ -28,6 +28,11 @@ row (**today**, by default; col D).
 | 身体 (num) | M | Motivation → **following day** (today) row | D |
 | Body Notes | N | NVC · do better | AC |
 
+**caf / out check (2026-12-06):** if the reviewed day's hcbi `caf` or `out`
+(AI) cell is blank, the form adds a field for it just before "Points
+checked?"; an answer is written with `tools/ate/caf.py` / `out.py` for that
+day. Filled readings are not asked again.
+
 `霓虹 / 帮助 / 身体` and the `⌈ / ⌊ / x̄` fields are numbers, entered manually
 (no auto-computation). Empty fields are skipped on write, so blanks never
 overwrite existing cells.

@@ -253,10 +253,40 @@ def _code_is_stale(now=None) -> bool:
     if t - _stale_state["checked"] > 5.0:
         _stale_state["checked"] = t
         try:
-            _stale_state["stale"] = _SRC.stat().st_mtime > _SRC_MTIME + 1.0
+            _stale_state["stale"] = (_SRC.stat().st_mtime > _SRC_MTIME + 1.0
+                                     or _module_is_stale())
         except OSError:
             _stale_state["stale"] = False
     return _stale_state["stale"]
+
+
+# The modules janus imports from the monorepo (neon_tabs, neon_grid, lib/…)
+# count too (bug 2026-12-06: the hcb tab's "Thursday is K" fix lived in
+# neon_tabs.py; janus.py never changed, so a janus started the day before
+# kept showing "Th"). Each file's mtime is taken the first time it is seen
+# and compared on later checks.
+_MONO_ROOT = str(Path(__file__).resolve().parents[2]) if "__file__" in globals() else ""
+_MOD_MTIMES: dict = {}
+
+
+def _module_is_stale() -> bool:
+    if not _MONO_ROOT:
+        return False
+    for mod in list(sys.modules.values()):
+        f = getattr(mod, "__file__", None) or ""
+        if not f.endswith(".py"):
+            continue
+        try:
+            rf = str(Path(f).resolve())
+            if not rf.startswith(_MONO_ROOT):
+                continue
+            m = os.stat(rf).st_mtime
+        except OSError:
+            continue
+        first = _MOD_MTIMES.setdefault(rf, m)
+        if m > first + 1.0:
+            return True
+    return False
 
 
 # Idle self-restart (2026-09-29). The red "⚠ RESTART" header above was the

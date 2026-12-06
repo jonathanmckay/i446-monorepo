@@ -83,6 +83,52 @@ FIELDS = [
 ]
 
 
+# hcbi readings the 0l review checks (JM 2026-12-06: "have /0l check for
+# readings on caf and out, i.e. if nothing is in it should ask me"). A field
+# appears in the form only when the reviewed day's cell is blank; an answer
+# is written with the /caf and /out scripts (tools/ate), dated that day.
+ATE = Path.home() / "i446-monorepo" / "tools" / "ate"
+HCBI_READINGS = [
+    # (answer key, form label, neon-cols hcbi header, script)
+    ("caf", "caf 分 (blank)",          "caf", "caf.py"),
+    ("out", "out: 10 / -1 (blank)",    "AI",  "out.py"),
+]
+
+
+def blank_readings(target: _dt.date, reader=None) -> list:
+    """HCBI_READINGS whose cell on `target` is empty, as FIELDS rows. Read
+    from the Neon book (tools/tg/neon_book_reads); when the book can't
+    answer, ask for both rather than skip the check."""
+    try:
+        if reader is None:
+            tg = str(Path.home() / "i446-monorepo" / "tools" / "tg")
+            if tg not in sys.path:
+                sys.path.append(tg)
+            import neon_book_reads as reader
+        from neon import cols as _cols
+        letters = {k: _cols.col("hcbi", h) for k, _l, h, _s in HCBI_READINGS}
+        rows = reader.date_rows("hcbi", [target], list(letters.values())) or {}
+        vals = rows.get(target.isoformat())
+    except Exception:
+        vals = None
+    out = []
+    for k, label, _h, _s in HCBI_READINGS:
+        v = None if vals is None else vals.get(letters[k])
+        if vals is None or v is None or (isinstance(v, str) and not v.strip()):
+            out.append((k, label, None, None, "num"))
+    return out
+
+
+def reading_cmds(answers: dict, target: _dt.date) -> list:
+    """[(key, argv)] for the hcbi readings answered on the form."""
+    cmds = []
+    for k, _l, _h, script in HCBI_READINGS:
+        v = (answers.get(k) or "").strip()
+        if v and _is_num(v):
+            cmds.append((k, ["/usr/bin/python3", str(ATE / script), "%s %d/%d" % (v, target.month, target.day)]))
+    return cmds
+
+
 def _mdy(d: _dt.date) -> str:
     """Match col B's display format, e.g. 7/14/26 (no leading zeros, 2-digit year)."""
     return "%d/%d/%s" % (d.month, d.day, d.strftime("%y"))
@@ -254,7 +300,7 @@ def write_answers(answers: dict, target: _dt.date) -> str:
 # ---------------------------------------------------------------------------
 # Full-screen form (prompt_toolkit)
 # ---------------------------------------------------------------------------
-def run_form(target: _dt.date) -> dict | None:
+def run_form(target: _dt.date, extra: list | None = None) -> dict | None:
     from prompt_toolkit import Application
     from prompt_toolkit.key_binding import KeyBindings
     from prompt_toolkit.layout import HSplit, Layout, ScrollablePane, VSplit, Window
@@ -262,9 +308,13 @@ def run_form(target: _dt.date) -> dict | None:
     from prompt_toolkit.styles import Style
     from prompt_toolkit.widgets import Frame, TextArea
 
+    # blank hcbi readings go just before the last field (points_checked)
+    if extra is None:
+        extra = blank_readings(target)
+    fields = FIELDS[:-1] + list(extra) + FIELDS[-1:]
     areas = {}
     rows = []
-    for key, label, _col, _target, kind in FIELDS:
+    for key, label, _col, _target, kind in fields:
         ml = kind == "textml"
         area = TextArea(multiline=ml, height=(3 if ml else 1), wrap_lines=True,
                         style="class:input", scrollbar=ml)
@@ -282,7 +332,7 @@ def run_form(target: _dt.date) -> dict | None:
     body = HSplit(rows, padding=0)
     root = HSplit([Frame(ScrollablePane(body), title="0s · reviewing %s" % _mdy(target)), status])
 
-    ordered = [(k, areas[k][0], areas[k][1]) for k, *_ in FIELDS]  # (key, area, kind) in field order
+    ordered = [(k, areas[k][0], areas[k][1]) for k, *_ in fields]  # (key, area, kind) in field order
     last_idx = len(ordered) - 1
 
     def _focused_idx(app):
@@ -431,7 +481,8 @@ def main() -> int:
         return 0
 
     filled = sum(1 for k, _l, col, *_ in FIELDS if col and (answers.get(k) or "").strip())
-    if not filled and not answers.get("points_checked", "").strip() and not nvc_args(answers, target):
+    if (not filled and not answers.get("points_checked", "").strip() and not nvc_args(answers, target)
+            and not reading_cmds(answers, target)):
         # Esc on an untouched form (opened by accident from dtd): no ssh
         # round trip, no "writing 0 fields" (2026-10-16).
         print("0s → nothing filled, nothing written.")
@@ -521,6 +572,16 @@ def main() -> int:
             return "NVC %s → 0n %s" % (nvc[0].split()[1], _mdy(target))
 
         _writer.queue(_mark_nvc, tag="nvc")
+
+    for key, argv in reading_cmds(answers, target):
+        def _reading(argv=argv, key=key):
+            proc = run_bounded(argv, timeout=120)
+            line = (proc.stdout or "").strip().splitlines()[-1:] or [(proc.stderr or "no output").strip()[:200]]
+            if proc.returncode != 0:
+                raise RuntimeError(line[0])
+            return line[0]
+
+        _writer.queue(_reading, tag=key)
 
     def _write_neon():
         return write_answers(answers, target)

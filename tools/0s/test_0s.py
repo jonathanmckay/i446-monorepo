@@ -441,3 +441,33 @@ def test_nvc_only_form_is_not_treated_as_empty(monkeypatch, tmp_path):
     monkeypatch.setattr(z.sys, "argv", ["0s.py", "2026-12-03"])
     assert z.main() == 0
     assert calls and calls[0][-2:] == ["nvc 4 12/3", "--past-ok"]
+
+
+def _zs():
+    import importlib.util
+    import sys
+    spec = importlib.util.spec_from_file_location("zs_readings", Path(__file__).resolve().parent / "0s.py")
+    m = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = m
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_0l_asks_only_for_blank_caf_and_out():
+    import datetime as dt
+    m = _zs()
+
+    class Book:
+        def __init__(self, vals): self.vals = vals
+        def date_rows(self, sheet, days, cols): return {days[0].isoformat(): dict(zip(cols, self.vals))}
+
+    d = dt.date(2026, 12, 5)
+    assert [f[0] for f in m.blank_readings(d, Book([None, 10]))] == ["caf"]
+    assert m.blank_readings(d, Book([-60, 10])) == []
+
+    class Down:
+        def date_rows(self, *a): return None
+    assert [f[0] for f in m.blank_readings(d, Down())] == ["caf", "out"]   # can't tell: ask
+    cmds = m.reading_cmds({"caf": "-60", "out": "10"}, d)
+    assert [c[1][-1] for c in cmds] == ["-60 12/5", "10 12/5"]
+    assert m.reading_cmds({"caf": "", "out": "x"}, d) == []

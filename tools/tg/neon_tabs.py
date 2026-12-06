@@ -1036,8 +1036,10 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         got = sum(v or 0 for r in week for v in net_vals(r))
         v = round(got - HCBI_NET_TARGET * len(week))
         pad = neon_grid.cwidth(head) - neon_grid.cwidth(bits[-1])
+        # same face as the day-net cells below (JM 2026-12-06: "bold, no '+',
+        # highlighted if positive")
         out.append([("", _clip(" " * pad, cols)),
-                    (HCBI_NET_FILL if v > 0 else "bold", _clip("net %+d" % v, max(0, cols - pad))), ("", "\n")])
+                    (HCBI_NET_FILL if v > 0 else "bold", _clip("net %d" % v, max(0, cols - pad))), ("", "\n")])
 
     # 2. the dozen, then protein / kcal / caf / hcbp as the sheet fills them, every
     # column as wide as its total; 3. the hcb week's sums, coloured (like the
@@ -1347,8 +1349,9 @@ def _lead_w(sh: dict) -> int:
 
 
 def _missing_lead(sh: dict, r: int) -> str:
-    """'Su 11/29 ' from the day-letter and date columns (the frozen ones after A)."""
+    """'S 11/29 ' from the day-letter and date columns (the frozen ones after A)."""
     bits = [sh["rows"][r][j][0].strip() for j in range(1, sh["frozen_cols"])]
+    bits = [_DOW_OLD.get(b, b) for b in bits]       # Thursday is K (style guide, 2026-12-06)
     return " ".join(b for b in bits if b).ljust(_lead_w(sh))
 
 
@@ -1456,11 +1459,20 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
         if i == 1:
             for style, text in _second_cells(sh, r):
                 out += [(style, text), ("", " ")]
-        for name in chips:
+        # No gap between chips whose fills differ, a space only where two
+        # neighbours would merge (JM 2026-12-06: "still unnecessary spacing
+        # between the tags on the right"). The first chip keeps its space off
+        # the numbers.
+        prev = None
+        for k, name in enumerate(chips):
             if name in names:
-                out += [("", " "), (habit_fill(sh, names[name]), _label(sh, name))]
+                style, text = habit_fill(sh, names[name]), _label(sh, name)
             else:
-                out += [("", " "), (extra.get(name, MISSING_STYLE), name)]     # a 1n card due that day
+                style, text = extra.get(name, MISSING_STYLE), name     # a 1n card due that day
+            if k == 0 or style == prev:
+                out.append(("", " "))
+            out.append((style, text))
+            prev = style
         if i == 0 and not any(lines) and not missing(sh, r, delayed=True):
             out.append((ALL_DONE_STYLE, " all done"))       # not when the rest is only delayed
         if i == len(shown) - 1 and rest:
