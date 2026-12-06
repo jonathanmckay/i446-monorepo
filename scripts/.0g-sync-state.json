@@ -1,5 +1,14 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-06T05:30:07.843615-08:00"
+  "tasks": {
+    "p&ls for re": {
+      "todoist_id": "6j7X8jhg6c7VfMVR",
+      "minutes": 100
+    },
+    "asha email": {
+      "todoist_id": "6j7X8jrG7p2J4H4R",
+      "minutes": 40
+    }
+  },
+  "last_sync": "2026-12-06T05:57:14.290121-08:00"
 }
