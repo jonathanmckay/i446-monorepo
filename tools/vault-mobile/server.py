@@ -439,7 +439,15 @@ def _put_locked(target: str, cid: str, body: str, base_sha: str, created: dateti
     sha = hashlib.sha256(new_bytes).hexdigest()
     _snapshot(target, new_bytes, sha)
     seen.add(cid)
-    ledger["last"][last_key] = sha
+    # Only a put that landed as sent is this device's "own last put". A merged
+    # result is text the phone has not seen yet: its next queued put still
+    # carries the old base, and treating that as a strict successor replaced
+    # the merge with the stale buffer (2026-12-05: an o314 fragment and a draft
+    # email vanished from new-notes). Forget it, so that put merges again.
+    if conflict:
+        ledger["last"].pop(last_key, None)
+    else:
+        ledger["last"][last_key] = sha
     _save_ledger(seen, ledger["last"])
     _snapshot_prune(target, set(ledger["last"].values()) | {sha, cur_sha})
     manifests.invalidate()

@@ -243,6 +243,28 @@ def test_drop_put_own_successor_is_a_plain_replace(client, vault):
     assert not list((v / "z_ibx/archive").rglob("*.conflict-*")) if (v / "z_ibx/archive").exists() else True
 
 
+def test_drop_put_stale_queued_put_after_merge_does_not_drop_desktop_text(client, vault):
+    """2026-12-05: the phone woke with two queued puts from the day before,
+    both on the old base. The first merged in the desktop's additions; the
+    second was taken as the device's own successor and replaced the merge
+    with the stale buffer. It must merge again instead."""
+    import hashlib
+    v, _ = vault
+    p = v / "z_ibx/new-notes.md"
+    p.write_text("h\n")
+    base = hashlib.sha256(b"h\n").hexdigest()
+    client.get("/file", query_string={"p": "z_ibx/new-notes.md"})
+    p.write_text("h\n\ndesktop journal\n")
+    a = {"id": "abab1111-0000-0000-0000-000000000001", "created_at": "2026-12-04T16:06:00",
+         "body": "h\n\nphone\n", "target": "z_ibx/new-notes.md", "mode": "put", "base_sha": base}
+    assert client.post("/drop", json=a).get_json()["merged"]
+    assert "desktop journal" in p.read_text()
+    b = dict(a, id="abab1111-0000-0000-0000-000000000002", created_at="2026-12-04T16:06:09",
+             body="h\n\nphone\nmore\n")
+    j = client.post("/drop", json=b).get_json()
+    assert j.get("merged") and "desktop journal" in p.read_text() and "more" in p.read_text()
+
+
 def test_drop_put_unknown_base_keeps_phone_text_and_archives_server_copy(client, vault):
     """A base this server never served or wrote cannot be merged: the phone's
     text wins (as before 2026-10-21) and the server copy is archived."""
