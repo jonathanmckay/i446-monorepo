@@ -2393,7 +2393,7 @@ def write_0n_via_daemon(writes: list[RouteResult], target_date: str,
     body = []
     for w in writes:
         body.append({"col": neon_cols.col_letter(w.col_num), "value": w.write_value,
-                     "mode": "add" if _adds_0n(w) else "set"})
+                     "mode": "add" if _adds_0n(w) else "set", **_task_field(w)})
     try:
         # fallback=False: with the daemon unreachable the client must not write
         # on its own (its per-cell ssh fallback is a second, unjournaled
@@ -2532,6 +2532,7 @@ def write_1n_via_daemon(writes: list[RouteResult], week_mw: str,
             body.append({"col": w.col_letter, "value": f"+{w.write_value or 1}", "mode": "append"})
         else:
             body.append({"col": w.col_letter, "value": w.write_value or 1, "mode": "set"})
+        body[-1].update(_task_field(w))
     try:
         # fallback=False (bug 2026-11-25): with the daemon unreachable the
         # client's own ssh fallback appended each cell, and the caller's raw
@@ -2720,6 +2721,18 @@ def _idem_key(tag: str, r, target_date: str, col: str) -> Optional[str]:
     return f"{tag}:{tid}@{target_date}:{col}" if tid else None
 
 
+def _idem_task(key: str) -> str:
+    """The Todoist task id inside an _idem_key ("tag:<tid>@day:col...")."""
+    return key.split(":", 1)[-1].split("@", 1)[0]
+
+
+def _task_field(r) -> dict:
+    """{"task": <Todoist id>} for a routed write whose card is known, else {}.
+    Journaled per cell so the Neon ledger hangs off tasks (2026-12-06)."""
+    tid = ((getattr(r, "todoist_task", None) or {}).get("id")) if r is not None else None
+    return {"task": str(tid)} if tid else {}
+
+
 def _batch_landed(result) -> bool:
     """A batch CompletedProcess means "written" only on rc 0 AND no ERROR
     echo: append_0fen_batch returns rc 0 with stdout "ERROR: date … not
@@ -2750,7 +2763,9 @@ def append_0fen_batch(appends: list[tuple[str, object]], target_date: str,
     values = [(col, v if isinstance(v, str) else (f"+{v}" if v >= 0 else f"{v}"))
               for col, v in appends]
     if idem and any(idem):
-        values = [{"col": c, "value": v, **({"idem": k} if k else {})}
+        # The idem key embeds the Todoist task id (_idem_key): journal it as
+        # the write's task too (JM Dash: everything hangs off tasks).
+        values = [{"col": c, "value": v, **({"idem": k, "task": _idem_task(k)} if k else {})}
                   for (c, v), k in zip(values, idem)]
     try:
         resp = neon_excel.batch_append("0分", values, date=target_date,

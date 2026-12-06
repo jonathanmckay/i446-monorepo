@@ -82,7 +82,7 @@ def surface_of(r: dict) -> str:
         return S_COPILOT
     host = (r.get("host") or "").lower()
     if host == "ix":
-        if r.get("ssh_from") or r.get("tty") or via not in _PHONE_VIAS:
+        if r.get("claude") or r.get("ssh_from") or r.get("tty") or via not in _PHONE_VIAS:
             return S_IX
         t = _naive_local(r) or ""
         if t and t < VIA_TAG_CUTOVER:
@@ -124,9 +124,23 @@ class SurfaceIndex:
         return surface if gap <= window else None
 
 
+def _task_of(e: dict) -> str | None:
+    """Todoist task id of a ledger write: its own `task` field (2026-12-06+),
+    else the one did-fast's idem key embeds ("0fen:<tid>@M/D:col")."""
+    if e.get("task"):
+        return str(e["task"])
+    k = str(e.get("idem") or "")
+    m = re.match(r"[^:]+:([^@:]+)@", k)
+    return m.group(1) if m else None
+
+
 def _write_surface(e: dict, index: SurfaceIndex | None) -> tuple[str, str]:
-    """A ledger write → (surface, via)."""
+    """A ledger write → (surface, via). Since 2026-12-06 writes journal their
+    own host/ssh_from/tty/claude (lib/jmsource.write_context): read those
+    directly; older writes are matched against the source log."""
     via = e.get("via") or (str(e.get("src") or "").split(" ")[0])
+    if e.get("host"):
+        return surface_of({**e, "via": via}), via
     if via in AUTO_VIAS:
         return S_AUTO, via
     if via in IOS_VIAS or e.get("source") in ("1p-app", "ios"):
@@ -206,10 +220,11 @@ def _f(v) -> float | None:
         return None
 
 
-def _row(metric, ts, day, project, source, via, value, count=1):
-    """`count` is 1 for a real event, 0 for synthetic remainder rows."""
+def _row(metric, ts, day, project, source, via, value, count=1, task=None):
+    """`count` is 1 for a real event, 0 for synthetic remainder rows.
+    `task` is the Todoist task id the event hangs off, when journaled."""
     return {"metric": metric, "ts": ts, "day": day, "project": project,
-            "source": source, "via": via, "value": value, "count": count}
+            "source": source, "via": via, "value": value, "count": count, "task": task}
 
 
 def source_label(r: dict) -> str:
@@ -360,7 +375,7 @@ def points_events(entries: list[dict], col_project: dict[str, str],
             m = _NUM_APPEND.match(str(e.get("value") or "")) if kind == "append" else None
             delta = (float(m.group(2)) * (-1 if m.group(1) == "-" else 1)) if m else after
         if delta:
-            rows.append(_row("points", ts, day, project, src, via, delta))
+            rows.append(_row("points", ts, day, project, src, via, delta, task=_task_of(e)))
         prev[cell], prev_ts[cell] = after, ts
     return rows
 

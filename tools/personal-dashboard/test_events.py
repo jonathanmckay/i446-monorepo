@@ -202,3 +202,14 @@ def test_excel_edit_and_structural_kinds():
     ], COLS)
     assert [(r["source"], r["value"]) for r in rows] == [
         ("unknown", 5.0), ("auto", 20.0), ("auto", 2.0), ("unknown", 10.0)]
+
+
+def test_journaled_host_wins_over_log_matching():
+    rows = events.points_events([
+        _e(kind="append", col="R", after_value="5.0", value="+5", via="did-fast",
+           host="ix", claude=True, task="T9"),
+        _e(kind="append", col="R", after_value="8.0", value="+3", via="dtd-web", source="1p-app", host="ix"),
+        _e(kind="append", col="R", after_value="9.0", value="+1", via="janus", host="straylight-refit"),
+    ], COLS, events.SurfaceIndex([]))
+    assert [(r["source"], r["task"]) for r in rows] == [
+        ("CLI (Ix)", "T9"), ("iOS", None), ("CLI (Straylight)", None)]

@@ -41,4 +41,5 @@ def test_batch_sends_idem_to_daemon(monkeypatch):
     res = df.append_0fen_batch([("U", 25)], "10/12", ["validate no yt"], "0fen",
                                ["0fen:T1@10/12:U"])
     assert res.returncode == 0
-    assert sent["appends"] == [{"col": "U", "value": "+25", "idem": "0fen:T1@10/12:U"}]
+    # the idem key carries the task id, journaled as the write's task too (2026-12-06)
+    assert sent["appends"] == [{"col": "U", "value": "+25", "idem": "0fen:T1@10/12:U", "task": "T1"}]

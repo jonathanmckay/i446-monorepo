@@ -486,6 +486,65 @@ CACHE_CARDS = [
     {"label": "其他人", "col": "AS", "row": 375, "period": "2026", "color": "#673ab7"},
 ]
 
+# Balances with no cell in the sheet (2026-12-06, JM): logged − target × days,
+# computed here from the same Neon book. A day counts once it has passed, or
+# today once something is logged (the o314/其他人 rule in 0n row 373). Kid
+# minutes are charged from the first logged day, not Jan 1, since the
+# columns only started in April. i9 = 0分 i9 points against 480 a workday
+# (Mon-Fri), counted from Jan 1.
+TARGET_CACHE_CARDS = [
+    {"label": "xk20", "sheet": "0n", "col": "AJ", "target": 40, "color": "#ff6d00"},
+    {"label": "xk22", "sheet": "0n", "col": "AK", "target": 30, "color": "#ff9100"},
+    {"label": "xk26", "sheet": "0n", "col": "AL", "target": 10, "color": "#ffab40"},
+    {"label": "i9",   "points": "i9", "target": 480, "workdays": True, "since": "2026-01-01", "color": "#00a4ef"},
+]
+
+
+def _target_balance(values: dict, card: dict, today: date):
+    """values {ISO day: number or None} → logged − target × counted days."""
+    days = sorted(d for d in values if d <= today.isoformat())
+    since = card.get("since") or next(
+        (d for d in days if isinstance(values[d], (int, float)) and values[d]), None)
+    if since is None:
+        return None
+    total, n = 0.0, 0
+    for d in days:
+        if d < since:
+            continue
+        v = values[d]
+        logged = isinstance(v, (int, float)) and not isinstance(v, bool)
+        if card.get("workdays") and date.fromisoformat(d).weekday() >= 5:
+            total += v if logged else 0.0   # weekend work still counts, no charge
+            continue
+        if d < today.isoformat() or (logged and v):
+            n += 1
+        total += v if logged else 0.0
+    return round(total - card["target"] * n, 1)
+
+
+def load_target_cache():
+    """{label: balance or None} for TARGET_CACHE_CARDS."""
+    today = date.today()
+    year = [date(today.year, 1, 1) + timedelta(days=i)
+            for i in range((today - date(today.year, 1, 1)).days + 1)]
+    out = {c["label"]: None for c in TARGET_CACHE_CARDS}
+    sheet_cards = [c for c in TARGET_CACHE_CARDS if "sheet" in c]
+    try:
+        rows = _neon_book_reads().date_rows("0n", year, [c["col"] for c in sheet_cards]) or {}
+        for c in sheet_cards:
+            out[c["label"]] = _target_balance({d: r.get(c["col"]) for d, r in rows.items()}, c, today)
+    except Exception as e:
+        print(f"load_target_cache 0n failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    try:
+        pts = load_points_all()
+        for c in TARGET_CACHE_CARDS:
+            if "points" in c:
+                vals = {d.isoformat(): (pts.get(d.isoformat()) or {}).get(c["points"]) for d in year}
+                out[c["label"]] = _target_balance(vals, c, today)
+    except Exception as e:
+        print(f"load_target_cache points failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+    return out
+
 
 def _cache_from_book():
     """The Cache card's cells from the Neon book: the seeded workbook plus
@@ -2438,6 +2497,7 @@ def _build_api_data():
         cache_raw = load_cache_data()
     except Exception:
         cache_raw = {card["label"]: None for card in CACHE_CARDS}
+    cache_raw.update(load_target_cache())
 
     loaders = {
         "toggl": load_toggl_data,
@@ -2603,9 +2663,9 @@ def _build_api_data():
             "label":  card["label"],
             "value":  cache_raw.get(card["label"]),
             "color":  card["color"],
-            "period": card["period"],
+            "period": card.get("period", "2026"),
         }
-        for card in CACHE_CARDS
+        for card in CACHE_CARDS + TARGET_CACHE_CARDS
     ]
 
     return {

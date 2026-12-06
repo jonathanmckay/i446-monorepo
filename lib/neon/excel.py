@@ -236,15 +236,19 @@ def _send_write(path: str, body: dict) -> tuple[dict | None, bool]:
 
 # ── Public API ────────────────────────────────────────────────────────────────
 
-def _surface() -> dict[str, str]:
-    """source/via for the ledger (JM Dash's source dimension, lib/jmsource).
+def _surface() -> dict[str, Any]:
+    """Where this write came from, for the ledger (JM Dash's source
+    dimension, lib/jmsource): source/via, plus since 2026-12-06 the raw facts
+    the dashboard derives the surface from at read time (host, ssh_from,
+    tty, claude) and the Todoist task in $JMSOURCE_TASK when a caller sets
+    it. Facts, not labels, so the taxonomy can change without a backfill.
     Best-effort: a missing jmsource just leaves the fields off."""
     try:
         lib = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         if lib not in sys.path:
             sys.path.insert(0, lib)
         import jmsource
-        return {"source": jmsource.default_source(), "via": jmsource.default_via()}
+        return jmsource.write_context()
     except Exception:
         return {}
 

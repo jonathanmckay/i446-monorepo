@@ -141,6 +141,29 @@ def _context() -> dict:
     return ctx
 
 
+def write_context() -> dict:
+    """Fields a Neon write carries to the ledger (lib/neon/excel._surface):
+    source, via, host, ssh_from, tty, claude (inside a Claude Code session),
+    task ($JMSOURCE_TASK). Never raises; missing facts are left out."""
+    out = {"source": default_source(), "via": default_via()}
+    try:
+        out["host"] = _host()
+        ssh = os.environ.get("SSH_CONNECTION", "").split()
+        if ssh:
+            out["ssh_from"] = ssh[0]
+        try:
+            out["tty"] = sys.stdin.isatty()
+        except Exception:
+            pass
+        if os.environ.get("CLAUDECODE"):
+            out["claude"] = True
+        if os.environ.get("JMSOURCE_TASK"):
+            out["task"] = os.environ["JMSOURCE_TASK"]
+    except Exception:
+        pass
+    return out
+
+
 def _local_iso(now: datetime) -> str:
     """`now` in the active zone (lib/daytime, honors /travel), with offset, so
     the dashboard buckets each event by the local day it happened in even

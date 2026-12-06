@@ -605,8 +605,11 @@ def _journal_and_respond(kind: str, req: dict, row: int,
         # With the previous entry's after_value, a broken chain's
         # before_value - expected value is the outside (Excel) edit in points.
         entry["before_value"] = before_value
-    for k in ("source", "via", "idem", "week", "mode"):  # source/via: JM Dash dimension (lib/jmsource)
-        if req.get(k):
+    # source/via + host/ssh_from/tty/claude/task (2026-12-06): JM Dash's
+    # source dimension (lib/jmsource.write_context). Facts the dashboard
+    # derives the surface from, and the Todoist task the write belongs to.
+    for k in ("source", "via", "idem", "week", "mode") + _CTX_KEYS:
+        if req.get(k) not in (None, ""):
             entry[k] = req[k]
     if req.get("_intent"):
         # Write queue: which request this entry applied (APPLIED), when it was
@@ -654,6 +657,7 @@ def do_batch(req: dict) -> dict:
                "idem": item.get("idem"),
                "src": item.get("src") or req.get("src"),
                "source": req.get("source"), "via": req.get("via"),
+               **_ctx(req, item),
                "_intent": req.get("_intent"), "_item": n,
                "_requested_ts": req.get("_requested_ts"), "_reapply": req.get("_reapply")}
         if not sub["col"]:
@@ -768,6 +772,7 @@ end tell
         sub = {"sheet": sheet, "col": col, "row": row, "date": req.get("date"),
                "value": value, "src": w.get("src") or req.get("src"),
                "source": req.get("source"), "via": req.get("via"),
+               **_ctx(req, w),
                "_intent": req.get("_intent"), "_item": k,
                "_requested_ts": req.get("_requested_ts"), "_reapply": req.get("_reapply")}
         if mode in ("add", "text"):
@@ -1317,12 +1322,23 @@ def _stable_read(sheet: str, col: str, row: int) -> tuple[str, str] | None:
     return a if b is not None and a == b else None
 
 
+_CTX_KEYS = ("host", "ssh_from", "tty", "claude", "task")
+
+
+def _ctx(req: dict, item: dict) -> dict:
+    """Write-context fields for one batch item: the request's, with the
+    item's own task (per-cell Todoist task) winning."""
+    out = {k: req.get(k) for k in _CTX_KEYS if req.get(k) not in (None, "")}
+    if (item or {}).get("task"):
+        out["task"] = item["task"]
+    return out
+
 def _gap_items(intent: dict) -> list[tuple[int, dict, str]]:
     """Non-idempotent items of an intent that are not journaled yet:
     [(item index, single-cell request, "append" | "add")]. Sets and text
     writes are left out: re-applying them is harmless."""
     path, body, iid = intent["path"], intent["body"], intent["id"]
-    base = {k: body.get(k) for k in ("sheet", "date", "row", "source", "via")}
+    base = {k: body.get(k) for k in ("sheet", "date", "row", "source", "via") + _CTX_KEYS}
     out = []
     if path == "/append":
         out.append((0, dict(body), "append"))
