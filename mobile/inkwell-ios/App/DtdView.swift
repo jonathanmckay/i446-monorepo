@@ -304,18 +304,20 @@ private struct DelayDialog: ViewModifier {
     }
 }
 
-/// Color bar + title in the domain color, right-justified (time)[value] like
-/// the terminal and the web.
+/// Title in the domain color, right-justified (time)[value] like the terminal
+/// and the web.
 struct TaskRow: View {
     let task: DtdTask
     var body: some View {
         // Agent-claimed rows go grey with 😈 (web: .row.agent); the task whose
         // timer is live gets ▶ and a brighter bar (2026-10-20 phone request).
         // An input an agent owns (🤖) is dimmed too, as in terminal dtd.
-        let color: Color = (task.agent || task.owner == "agent") ? Theme.dim : Color(hex: task.color)
+        let agentRow = task.agent || task.owner == "agent"
+        let color: Color = agentRow ? Theme.dim : Color(hex: task.color)
+        // No left color bar (JM 2026-12-07: "don't need the color bar on the
+        // left"; it was not a tap target). The title carries the domain color;
+        // a grey agent row keeps it on its meta instead.
         HStack(spacing: 10) {
-            RoundedRectangle(cornerRadius: 2).fill(Color(hex: task.color))
-                .frame(width: task.running ? 6 : 4, height: 22)
             Text(task.prefix + task.title)
                 .font(Theme.mono).foregroundStyle(color).lineLimit(2)
                 // A group input sits under its 📦 outcome, indented with └ (web: 1.2em).
@@ -325,7 +327,8 @@ struct TaskRow: View {
             // Time/value meta at the task-text size (wave 2 #2, 2026-10-22):
             // the (time)[pts] column was monoSmall against a mono title and
             // read as an afterthought; match it to the title.
-            Text(task.meta).font(Theme.mono).foregroundStyle(Theme.dim)
+            Text(task.meta).font(Theme.mono)
+                .foregroundStyle(agentRow ? Color(hex: task.color) : Theme.dim)
         }
         .padding(.vertical, 4)
     }
