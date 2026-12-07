@@ -794,6 +794,7 @@ STATE = State()
 # left open can never change what render_all() returns under test.
 import neon_tabs  # noqa: E402
 import janus_ate  # noqa: E402  /ate from the input box
+import janus_skill  # noqa: E402  /<skill> from the input box opens a Claude session
 import neon_book_reads  # noqa: E402
 if sys.stdout.isatty():
     NEON = neon_tabs.Tabs()
@@ -8378,6 +8379,21 @@ def _on_enter(event):
             _request_refresh(event.app, "habits")
 
         _enqueue_work(event.app, "/s" + (f" {s_count}" if s_count else ""), _s_run)
+        return
+
+    # /<skill> (JM 2026-12-07, "/-1l from the text box"): an installed Claude
+    # skill opens a session in a new tmux window instead of becoming a timer
+    # named "/-1l". After /ate and /s, which janus answers itself.
+    skill = janus_skill.parse(text)
+    if skill:
+        flash(f"$ /{skill[0]} → opening a Claude session…", 6.0)
+        event.app.invalidate()
+
+        async def _skill_run():
+            flash(await asyncio.to_thread(janus_skill.launch, *skill), 6.0)
+            event.app.invalidate()
+
+        event.app.create_background_task(_guarded(event.app, _skill_run(), quiet=True))
         return
 
     # Project-code typo guard (2026-10-17: "@9" cost a Toggl 400 and a
