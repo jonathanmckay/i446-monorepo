@@ -706,9 +706,11 @@ __SHARED_STYLE__
 .story-av { background: #e3120b; color: #fff; font-family: Georgia, serif; font-size: 16px; letter-spacing: 0; }
 .story-av-alt { background: #2b6cb0; }
 .thumbs { display: flex; gap: 6px; margin: -4px 0 14px; }
-.thumb { background: none; border: 1px solid var(--grid); border-radius: 12px; padding: 1px 9px; font-size: 13px; cursor: pointer; opacity: .45; filter: grayscale(1); }
-.thumb:hover { opacity: .8; }
-.thumb.on { opacity: 1; filter: none; border-color: currentColor; }
+.thumb { background: none; border: 1px solid #c9c9c9; border-radius: 14px; padding: 2px 12px; font-size: 15px; cursor: pointer; }
+.story-bullets .thumbs { margin: 6px 0 4px; }
+.thumb:hover { border-color: #888; }
+.thumb.on[data-v="1"] { background: #dff3e4; border-color: #2e9d55; }
+.thumb.on[data-v="-1"] { background: #fbe3e1; border-color: #d0453a; }
 .story-bullets { font-family: Georgia, serif; font-size: 14px; line-height: 1.55; margin: 8px 0 10px; padding-left: 18px; }
 .story-bullets li { margin-bottom: 6px; }
 .ev.story-row { padding: 10px 0; align-items: center; }
@@ -885,7 +887,9 @@ function vote(btn) {
   const it = s && s.sections.flatMap(x => x.items).find(x => x.key === box.dataset.key);
   if (!it) return;
   const prev = it.vote || 0, want = Number(btn.dataset.v), next = prev === want ? 0 : want;
-  const paint = v => box.querySelectorAll('.thumb').forEach(t => t.classList.toggle('on', Number(t.dataset.v) === v));
+  // The same item can show twice (feed card + Read dialog): paint every copy.
+  const boxes = [...document.querySelectorAll('.thumbs')].filter(b => b.dataset.sid === box.dataset.sid && b.dataset.key === box.dataset.key);
+  const paint = v => boxes.forEach(bx => bx.querySelectorAll('.thumb').forEach(t => t.classList.toggle('on', Number(t.dataset.v) === v)));
   it.vote = next; paint(next);
   fetch(PREFIX + '/jmreads/vote', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({story: box.dataset.sid, key: box.dataset.key, vote: next})})
@@ -966,7 +970,7 @@ cachedJSON('/api/reads').then(d => {   // offline-capable, mount-prefix aware (d
           <div class="head"><div class="who"><b>${esc(s.source)}</b> · ${esc(s.kind)}</div>
             <div class="when">${esc(ago(e.date))}</div></div>
           <div class="hl">${esc(s.title)}</div>
-          <ul class="story-bullets">${lead.slice(0, 3).map(x => `<li><b>${esc(x.title)}</b>${leadSec.lead ? '' : ' — '}${esc(x.text.split(/\\n\\s*\\n/)[0])}</li>`).join('')}</ul>
+          <ul class="story-bullets">${lead.slice(0, 3).map(x => `<li><b>${esc(x.title)}</b>${leadSec.lead ? '' : ' — '}${esc(x.text.split(/\\n\\s*\\n/)[0])}${x.key ? thumbs(s.id, x) : ''}</li>`).join('')}</ul>
           <div class="links">${read}<span class="muted">${lead.length > 3 ? `+${lead.length - 3} more` : ''}${others ? ' · ' + others : ''}</span></div>
         </div>
       </div>`;
