@@ -10,7 +10,8 @@ a 0 means the thumb was cleared.
 Prints, per source, the up/down counts and the voted titles over the window,
 which is the input to editing techmeme_brief.py (TOP_N, the prompt, filters).
 
-Usage: feedback_report.py [--days N] [--file PATH]
+Usage: feedback_report.py [--days N | --since YYYY-MM-DD --until YYYY-MM-DD] [--file PATH]
+(/1hcmc passes the review week as --since/--until.)
 """
 from __future__ import annotations
 
@@ -39,17 +40,20 @@ def latest(path: Path) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=14)
+    ap.add_argument("--since", help="first story date (ISO), overrides --days")
+    ap.add_argument("--until", help="last story date (ISO), inclusive")
     ap.add_argument("--file", type=Path, default=LEDGER)
     a = ap.parse_args()
-    floor = (date.today() - timedelta(days=a.days - 1)).isoformat()
-    votes = [e for e in latest(a.file).values() if e.get("vote") and e.get("date", "") >= floor]
+    floor = a.since or (date.today() - timedelta(days=a.days - 1)).isoformat()
+    ceil = a.until or "9999-12-31"
+    votes = [e for e in latest(a.file).values() if e.get("vote") and floor <= e.get("date", "") <= ceil]
     if not votes:
-        print(f"No votes in the last {a.days} days ({a.file}).")
+        print(f"No votes {floor} to {ceil if a.until else 'today'} ({a.file}).")
         return
     by_src: dict = defaultdict(list)
     for e in votes:
         by_src[e.get("source") or "?"].append(e)
-    print(f"jm reads feedback, last {a.days} days (since {floor})\n")
+    print(f"jm reads feedback, {floor} to {ceil if a.until else 'today'}\n")
     for src, es in sorted(by_src.items()):
         up = [e for e in es if e["vote"] > 0]
         down = [e for e in es if e["vote"] < 0]

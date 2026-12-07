@@ -1,6 +1,6 @@
 ---
 name: "1hcmc"
-description: "Weekly media review (the 1 hcmc card). Reports which books were started and finished during the target week (same Wed-Tue week convention as /1s897), audits media-tag credits, asks whether anything else was read or consumed that week (each book named goes through /book: started, finished, or both), then asks what you learned about media consumption this week and how to do better next week, writes the answer to Neon 1分+1s!AO and closes the card. Usage: /1hcmc [M.W or YYYY-MM-DD]"
+description: "Weekly media review (the 1 hcmc card). Reports which books were started and finished during the target week (same Wed-Tue week convention as /1s897), audits media-tag credits, asks whether anything else was read or consumed that week (each book named goes through /book: started, finished, or both), reviews the week's jm reads thumbs and edits the feed sources JM approves, then asks what you learned about media consumption this week and how to do better next week, writes the answer to Neon 1分+1s!AO and closes the card. Usage: /1hcmc [M.W or YYYY-MM-DD]"
 user-invocable: true
 ---
 
@@ -127,6 +127,33 @@ whatever `hcmc-survey.py --books` still lists. Do it without asking:
   gave a rating in chat (`***` = 3 stars). Never set the rating on Goodreads
   or in the review file here; that is `/bookreview`.
 - Add one `+ write review: <Title>` line per task to the Step 3 report.
+
+### Step 2c4: jm reads feed review (2026-12-07)
+
+The jm reads iPhone app (and the desktop /jmreads page) carries thumbs on
+every item: the Techmeme brief, the Economist brief, Letters (newsletters and
+Nintendo investor Q&A) and the daily Mary Oliver poem. The votes exist so the
+feed gets edited; this step is where that happens. Run it for the target week:
+
+```bash
+python3 ~/i446-monorepo/tools/jmreads-brief/feedback_report.py --since <week_start> --until <week_end>
+```
+
+Show the output, then propose concrete cuts and keeps, one numbered decision
+at a time, and wait for each answer:
+
+- A newsletter with more 👎 than 👍, or 2+ issues and no 👍: propose dropping
+  it from `RSS` / `MAIL` in `tools/jmreads-brief/letters.py`.
+- Techmeme 👎 clustered on one kind of story (funding rounds, a company, a
+  topic): propose the filter or prompt change in `techmeme_brief.py`.
+- A poem title with 👎 (often: not in *Devotions*): remove it from `OLIVER`
+  in `letters.py`.
+- Sources with 👍 and nothing to change: say so in one line.
+
+Make only the edits JM approves. "No votes" is a normal result: say it, and
+ask whether he read the feed at all that week, because no votes usually means
+it went unread, and that belongs in the Step 2d note. Carry the decisions into
+the Step 2d media note as one line (`jm reads: cut X, kept Y`).
 
 ### Step 2d: Media survey (the card's manual part, 2026-10-17)
 
