@@ -701,8 +701,10 @@ def brief():
                     "kind": str(rec.get("kind") or ""), "title": str(rec.get("title") or rec.get("kind") or ""),
                     "minutes": rec.get("minutes") if isinstance(rec.get("minutes"), int) else None,
                     "sections": [x for x in sections if x["items"]]})
-    # Newest day first; within a day the Techmeme brief (the morning read) leads.
-    out.sort(key=lambda st: (st["date"], st["source"] == "Techmeme", st["id"]), reverse=True)
+    # Newest day first; within a day the poem (read first, on paper) leads,
+    # then the Techmeme brief (the morning read), then the rest.
+    lead = {"Mary Oliver": 2, "Techmeme": 1}
+    out.sort(key=lambda st: (st["date"], lead.get(st["source"], 0), st["id"]), reverse=True)
     resp = jsonify({"stories": out})
     resp.headers["Cache-Control"] = "no-cache"
     return resp
