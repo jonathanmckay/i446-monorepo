@@ -489,11 +489,13 @@ def _credits(data: dict | None) -> list[dict]:
             add("0g", r["curly_q"])
             got = True
         hc = r.get("hcbi")
-        if isinstance(hc, dict) and not got:
-            if hc.get("pts") is not None:
-                add("hcb", hc["pts"]); got = True
-            elif hc.get("mins") is not None:
-                add("hcb", hc["mins"]); got = True
+        # hcbi-routed points ("pts") always count: an @hcbp #xk87 item also
+        # carries a 0fen bonus (did-fast FAMILY_HCBP_TAG, 2026-12-06). Only
+        # an hcbi MINUTES write (bball) is already priced by its 0fen.
+        if isinstance(hc, dict) and hc.get("pts") is not None:
+            add("hcb", hc["pts"]); got = True
+        elif isinstance(hc, dict) and not got and hc.get("mins") is not None:
+            add("hcb", hc["mins"]); got = True
         if not got and r.get("step") == "0n" and r.get("value") is not None:
             name = str(r.get("name") or "0n")
             v = r.get("value")

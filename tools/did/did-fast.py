@@ -195,6 +195,15 @@ PROJECT_COMPANION_TAG = "xk87"
 SOCIAL_HCBP_PROJECT = "hcbp"
 SOCIAL_HCBP_TAGS = {"xk88", "xk20", "xk22", "s897", "家"}
 SOCIAL_HCBP_HABIT = "s+hcbp"
+# Exercise with the family (JM 2026-12-06: "I want the points to go to s897,
+# with bonus xk87 points"). An @hcbp item tagged #xk87 keeps its own points,
+# credits the weekly s897 habit for its minutes (not s+hcbp: #xk87 is not a
+# SOCIAL_HCBP_TAGS member) and adds a points-only 1分/min bonus to the xk87
+# 0分 column as an extra column on the item itself (fen_extra, the
+# multi-domain split's path). Never the "family" habit: that is 家's, and
+# would log minutes to its week cell and close its card.
+FAMILY_HCBP_TAG = "xk87"
+FAMILY_HCBP_HABIT = "s897"
 # Points formulas from 1n+ row 5 ("expected points"): value = base + rate×min.
 # Default rate is 1/min ("1/m"); entries here override (".5/m", "15+1/m").
 # Keys are header_normalize()d (lowercase).
@@ -4398,6 +4407,24 @@ def _is_later_split_part(r) -> bool:
     return bool(r.item.split_part and r.item.split_part[0] > 0)
 
 
+def _family_hcbp_bonus(r) -> None:
+    """The xk87 1分/min bonus of an @hcbp #xk87 item (FAMILY_HCBP_TAG), added
+    to the item's own fen_extra so step 5 appends it to the xk87 0分 column
+    and the block total counts it. tag_habit_companions runs once per batch,
+    so this is one bonus per item. An hcbp item never splits
+    per block (its points go through hcbi), so no clone copies it twice."""
+    it = r.item
+    minutes = (time_range_minutes(*it.time_range) if it.time_range
+               else it.time_value)
+    col = LABEL_TO_0FEN[FAMILY_HCBP_TAG]
+    if not minutes or minutes <= 0:
+        print(f"⚠ {it.name}: #{FAMILY_HCBP_TAG} @hcbp earns a 1分/min xk87 "
+              f"bonus but this item has no range or minutes — bonus NOT "
+              f"credited", file=sys.stderr)
+        return
+    r.fen_extra = list(r.fen_extra) + [(col, int(minutes))]
+
+
 def tag_habit_companions(routes: list, headers: dict, tq: dict, *,
                          skip_todoist: bool = False, past_ok: bool = False,
                          past_target: bool = False) -> list:
@@ -4429,6 +4456,10 @@ def tag_habit_companions(routes: list, headers: dict, tq: dict, *,
         _social = [t for t in it.toggl_tags or [] if t in SOCIAL_HCBP_TAGS]
         if _social and (it.project_override or "").lower() == SOCIAL_HCBP_PROJECT:
             earners.append((f"{_social[0]} @{SOCIAL_HCBP_PROJECT}", SOCIAL_HCBP_HABIT))
+        if ((it.project_override or "").lower() == SOCIAL_HCBP_PROJECT
+                and FAMILY_HCBP_TAG in {str(t).lower() for t in it.toggl_tags or []}):
+            earners.append((f"{FAMILY_HCBP_TAG} @{SOCIAL_HCBP_PROJECT}", FAMILY_HCBP_HABIT))
+            _family_hcbp_bonus(r)
         for tag, habit in earners:
             # `have` holds alias-RESOLVED headers ("relax {60}"), so resolve
             # the habit the same way or "x #relax, relax 90" (janus's shape)
@@ -5698,6 +5729,14 @@ def main():
                     fen_entry["extra"] = [{"col": c, "points": p} for c, p in r.fen_extra if p > 0]
                     fen_entry["total"] = r.fen_points + sum(p for _, p in r.fen_extra)
                 entry["0fen"] = fen_entry
+        elif _hcbi_domain_col(r.fen_col) and any(p > 0 for _, p in r.fen_extra):
+            # An hcbi-routed item's extra 0分 columns (the @hcbp #xk87 bonus,
+            # FAMILY_HCBP_TAG): its own points sit under "hcbi", the extras
+            # here so undo-fast strips them and janus counts them.
+            _xs = [(c, p) for c, p in r.fen_extra if p > 0]
+            entry["0fen"] = {"col": _xs[0][0], "points": _xs[0][1]}
+            if len(_xs) > 1:
+                entry["0fen"]["extra"] = [{"col": c, "points": p} for c, p in _xs[1:]]
         if r.item.time_range and _toggl_key(r) in toggl_created:
             entry["toggl"] = toggl_created[_toggl_key(r)]
         if r.item.name in night_hcmc_results:

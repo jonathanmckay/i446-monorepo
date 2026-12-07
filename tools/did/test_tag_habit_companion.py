@@ -279,3 +279,52 @@ def test_no_s_hcbp_without_both_the_project_and_a_person_tag(df, text):
 def test_two_person_tags_are_one_s_hcbp_credit(df):
     _, comps = _soc(df, "tennis 1649-1722 @hcbp #xk88 #s897 [40]")
     assert len([c for c in comps if c.item.name == "s+hcbp"]) == 1
+
+
+# Exercise with the family (JM 2026-12-06: "I want the points to go to s897,
+# with bonus xk87 points"): @hcbp #xk87 earns the s897 habit plus a 1分/min
+# points-only bonus in the xk87 0分 column, never the 家 "family" habit.
+def test_xk87_on_an_hcbp_entry_earns_s897_and_an_xk87_bonus(df):
+    routes, comps = _soc(df, "bike ride 1400-1500 @hcbp #xk87")
+    (parent,) = routes
+    assert parent.fen_col == "hcbi:Y"                 # the ride's own hcbp points
+    assert parent.fen_extra == [("X", 60)]            # +60 to 0分!X
+    (c,) = comps
+    assert c.item.name == "s897" and c.step == "1n" and c.col_letter == "AG"
+    assert c.write_value == 60 and c.fen_col == "Y"
+    assert c.item.tag_companion_of == "bike ride"
+    assert not [x for x in comps if x.item.name in ("family", "s+hcbp")]
+
+
+def test_xk87_hcbp_bonus_lands_in_x_and_counts_once(df):
+    routes, _ = _soc(df, "bike ride 1400-1500 @hcbp #xk87 #xk20")
+    # #xk20 is a person tag (s+hcbp); #xk87 still adds exactly one X bonus.
+    assert routes[0].fen_extra == [("X", 60)]
+
+
+def test_xk87_hcbp_s897_not_doubled_when_typed_too(df):
+    _, comps = _soc(df, "bike ride 1400-1500 @hcbp #xk87, s897 60")
+    assert [c for c in comps if c.item.name == "s897"] == []
+
+
+@pytest.mark.parametrize("text", [
+    "bike ride 1400-1500 @hcbp [40]",             # no tag
+    "dinner 1400-1500 @s897 #xk87 [40]",          # not exercise
+])
+def test_no_xk87_bonus_without_both_hcbp_and_the_tag(df, text):
+    routes, comps = _soc(df, text)
+    assert ("X", 60) not in routes[0].fen_extra
+    assert not [c for c in comps if c.item.name == "s897"
+                and c.item.tag_companion_of]
+
+
+def test_xk87_hcbp_without_minutes_warns_and_skips_bonus(df, capsys):
+    routes, comps = _soc(df, "bike ride @hcbp #xk87")
+    assert routes[0].fen_extra == []
+    assert "xk87 bonus" in capsys.readouterr().err
+
+
+def test_hcbi_routed_bonus_is_reported_so_undo_strips_it():
+    src = (_HERE / "did-fast.py").read_text()
+    rec = src[src.index('entry["0fen"] = fen_entry'):]
+    assert "elif _hcbi_domain_col(r.fen_col) and any(p > 0 for _, p in r.fen_extra)" in rec[:400]

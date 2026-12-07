@@ -268,3 +268,14 @@ def test_recorded_zero_on_flat_task_stays_zero(jm, monkeypatch):
     monkeypatch.setattr(jm, "_fetch_today", lambda: [e])
     row = next(r for r in jm.build_timeline(lite=True)["rows"] if r["type"] == "entry")
     assert row["logged_points"] == 0
+
+
+def test_credits_hcbp_xk87_bonus_counts_both_hcb_and_xk87(jm):
+    # did-fast 2026-12-06: an @hcbp #xk87 ride reports its own points under
+    # "hcbi" and the 1分/min xk87 bonus under "0fen"; the toast shows both.
+    c = jm._credits({"results": [
+        {"name": "bike ride", "step": "variable", "hcbi": {"col": "Y", "pts": 30},
+         "0fen": {"col": "X", "points": 60}},
+    ]})
+    pts = {x["col"]: x["points"] for x in c}
+    assert pts.get("hcb") == 30 and sum(pts.values()) == 90
