@@ -76,11 +76,11 @@ CHARGE_ALL_FROM = _dt.date(2026, 9, 28)
 REPORT_LAST_ROW = 400       # day rows end at 369, the ledger rows sit below
 # hcbi E..O, Daily Dozen order, codes as in /ate: gr is greens, g is grains.
 # Grains have no goal (JM 2026-11-05), but AA still scores their servings, so
-# the report's total keeps them; the goals sum to 18 of AA's 21.
+# the report's total keeps them; the goals sum to 17 of AA's 21.
 FOOD_GROUPS = (("bn", "beans", 3), ("br", "berries", 1), ("fr", "fruit", 3),
                ("cr", "cruciferous", 1), ("gr", "greens", 2), ("vg", "vegetables", 2),
                ("fx", "flax", 1), ("g", "grains", None), ("nt", "nuts", 1),
-               ("sp", "spices", 1), ("wtr", "water", 3))
+               ("sp", "spices", 1), ("wtr", "water", 2))  # water 3 -> 2 (JM 2026-12-07)
 ANALYSIS_MODEL = "claude-opus-5-5"
 ANALYSIS_TIMEOUT = 30       # s; the survey must not wait on it for long
 KEY_FILES = (Path.home() / "vault" / ".env", Path.home() / ".zshrc")

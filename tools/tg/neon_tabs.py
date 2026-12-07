@@ -859,7 +859,7 @@ def _grouped_pages(sh: dict, cols: int, max_lines: int) -> list | None:
 HCBI_DOZEN = ("E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O")   # bn br fr cr gr vg fx g nt sp wtr
 # Daily targets, tools/1hcb/1hcb.py's (FOOD_GROUPS, PROTEIN_TARGET, CAL_CEILING);
 # test_neon_tabs holds the two in step. Grains and caffeine have no goal.
-HCBI_DOZEN_TARGETS = (3, 1, 3, 1, 2, 2, 1, None, 1, 1, 3)
+HCBI_DOZEN_TARGETS = (3, 1, 3, 1, 2, 2, 1, None, 1, 1, 2)  # water 2 (JM 2026-12-07)
 # protein g, kcal (a ceiling), caf, hcbp 分 (JM 2026-11-26: "can you show the hcbp column?")
 HCBI_EXTRA = (("P", 140, ">="), ("U", 1800, "<="), ("W", None, None), ("Y", 45, ">="))
 HCBI_MET = "bg:#5fd75f #000000"     # on pace / reached, in a column the sheet left unfilled all week

@@ -178,7 +178,7 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     assert lines[3] == "11/22 K  " + "   3   1 0.5" + " " * 8 + "  12" + " " * 22 + "120  1810  60"
     assert lines[6] == "∑        " + "  10   4 1.5   0   0  12" + "   0" * 5 + "  310  4210   0"
     # Δ: over / under the pace for the 3 days so far (JM 2026-12-07: beans 10 - 9 = 1); grains has no target
-    assert lines[7] == "Δ        " + "   1   1  -8  -3  -6   6  -3      -3  -3  -9" + " -110 -1190    "
+    assert lines[7] == "Δ        " + "   1   1  -8  -3  -6   6  -3      -3  -3  -6" + " -110 -1190    "
     assert (nt.DATE_STYLE, "11/22 K  ") in frags and "11/21 W" not in "".join(lines[:9])   # last week is not shown
     assert (nt.TODAY_STYLE, "11/24 S  ") in frags
     assert ("bg:#660200 #ffffff", "   3") in frags          # the sheet's own fill
@@ -252,7 +252,7 @@ def test_hcbi_thursday_sums_thursday_through_thursday_and_shows_hcbp():
     assert lines[9] == "11/26 K             3" + " " * 39 + "1800      "
     assert lines[10] == "∑          21   6   3" + "   0" * 8 + "  600 14.4k 0 315"
     # Δ against the pace: 7 days' for a goal, all eight days' for the kcal ceiling
-    assert lines[11] == "Δ           0  -1 -18  -7 -14 -14  -7      -7  -7 -21 -380     0     0"
+    assert lines[11] == "Δ           0  -1 -18  -7 -14 -14  -7      -7  -7 -14 -380     0     0"
     assert (nt.DATE_STYLE, "11/19 K  ") in frags and (nt.TODAY_STYLE, "11/26 K  ") in frags
     assert ("bg:#660200 #ffffff bold", "  21") in frags and ("bg:#660200 #ffffff", "   0") in frags      # beans: met
     assert ("bg:#ffc7ce #000000 bold", " 315") in frags and ("bg:#ffc7ce #000000", "   0") in frags      # hcbp: met

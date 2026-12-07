@@ -82,7 +82,7 @@ def test_food_groups_vs_daily_dozen():
     rows = [l.split() for l in out if re.match(r" {7}[a-z]", l)]
     # worst ratio first: beans 5 servings / 7 days = 0.7 of 3
     assert rows[0] == ["beans", "0.7", "/", "3"], rows
-    assert ["water", "2.0", "/", "3"] in rows, rows
+    assert ["water", "2.0", "/", "2"] in rows, rows
     assert len(rows) == 10, rows
 
 
