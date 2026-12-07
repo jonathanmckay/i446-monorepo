@@ -219,8 +219,9 @@ def _devices():
     return cfg, kind_by_ip, kind_by_host, lans
 
 
-def classify_row(r, kind_by_ip, kind_by_host, lans, daemon_vias):
-    """One source-log row -> DESK, MOBILE or None (no device signal)."""
+def classify_row(r, kind_by_ip, kind_by_host, lans, daemon_vias, laptop_home=False):
+    """One source-log row -> DESK, MOBILE or None (no device signal).
+    `laptop_home`: the laptop logged itself on highgarden in this block."""
     import ipaddress
     if r.get('via') in daemon_vias or r.get('ok') is False:
         return None
@@ -240,6 +241,8 @@ def classify_row(r, kind_by_ip, kind_by_host, lans, daemon_vias):
             return MOBILE
         if k == 'desk':
             return DESK
+        if k == 'laptop' and laptop_home:
+            return DESK       # laptop over Tailscale, but its own rows put it on highgarden
         try:
             if any(ipaddress.ip_address(ssh) in n for n in lans):
                 return DESK   # client on the home LAN = on highgarden
@@ -336,11 +339,18 @@ def add_device(dev, start, end):
             if b is None or day < start or day > end:
                 continue
             rows.append((r, ts, day, b))
+    # Blocks where the laptop itself reported net == highgarden (any of its
+    # own rows, tty or not: location is a fact about the machine, not about
+    # who typed). An ssh row's `net` is the server's network, so this is the
+    # only evidence for where a laptop driving ix over Tailscale was.
+    laptop_home = {(day, b) for r, ts, day, b in rows
+                   if by_host.get(r.get('host')) == 'laptop'
+                   and r.get('net') == 'highgarden' and r.get('ok') is not False}
     headless = legacy_headless_sessions([(r, ts) for r, ts, _, _ in rows], _local_log_host())
     for r, ts, day, b in rows:
         if r.get('metric') == 'prompt' and str(r.get('ext_id')) in headless:
             continue
-        g = classify_row(r, by_ip, by_host, lans, daemons)
+        g = classify_row(r, by_ip, by_host, lans, daemons, (day, b) in laptop_home)
         if g:
             dev[day][b].add(g)
     # Phone-app captures: YYYY-MM-DD-HHMMSS-<id>-<device>.md, inbox or archive.

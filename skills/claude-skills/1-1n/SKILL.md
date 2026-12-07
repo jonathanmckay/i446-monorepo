@@ -80,7 +80,8 @@ and LAN, and daemon vias live in `config/devices.json`.
 
 - 📱: `1p-app`/`watch` source (janus-mobile, /卯), ssh from a phone IP, phone captures.
 - 🖥️: interactive use on ix; laptop only when `net == highgarden` or ssh'd in from the home LAN (JM's rule).
-- Ignored: daemon vias, non-tty writes, laptop over Tailscale/off-network, Todoist/Toggl's own apps (no device info).
+  A laptop ssh'd into ix over Tailscale counts as 🖥️ when the laptop's own source-log rows report `net == highgarden` in the same block (an ssh row's `net` is ix's network, not the client's). Before 2026-12-07 these were dropped, so 🖥️ in earlier reports is undercounted.
+- Ignored: daemon vias, non-tty writes, laptop over Tailscale with no highgarden row from it that block, laptop off-network, Todoist/Toggl's own apps (no device info).
 - Headless Claude runs (`claude -p` from cron or a daemon) are non-tty: `ai-timing-log.sh` logs them `tty: false` since 2026-11-16, and earlier rows are corrected from the session transcripts on the host that ran them (entrypoint `sdk-cli`). Before that the hourly d357-auto-file cron lit 🖥️ in every block, so 🖥️ figures in reports up to 2026.11.16 are inflated.
 - `net`/`ssh_from`/`tty` exist only from 2026-11-02, so earlier laptop work is unclassified.
 
