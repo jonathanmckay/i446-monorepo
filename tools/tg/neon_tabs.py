@@ -284,6 +284,7 @@ class Tabs:
         if snap is None:
             return False
         current = self.names()[self.tab] if self.snap is not None and self.tab < len(self.names()) else None
+        _tidy_hcbi(snap)
         self.snap, self.snap_mtime, self._memo = snap, m, None
         if current is not None:
             names = self.names()
@@ -882,6 +883,10 @@ HCBI_NET = ("AA", HCBI_HCBP)
 HCBI_HCBP_CAPPED = "Z"
 HCBI_NET_TARGET = 131
 HCBI_NET_FILL = "bg:#f81d78 #ffffff bold"     # janus PROJECT_COLORS["hcb"]
+# Grains have no target: one grey for the day cells, the ∑ and the year (JM
+# 2026-12-07: "grains should just be grey both in the week and the longer term view")
+HCBI_GRAINS = "L"
+HCBI_GREY = "bg:#bfbfbf #000000"
 HCBI_TOTAL = (388, "X")         # the sheet's combined hcbc+hcbp cell (janus.HCBI_HCB_TOTAL_CELL)
 # Column C's weekday of the first day of an hcb week, /1hcb's Th-W frame. A
 # Thursday is summed with the week it closes, Thursday through Thursday, eight
@@ -953,6 +958,31 @@ def _hcbi_dow(sh: dict, r: int) -> str:
         if best is None or abs((cand - today).days) < abs((best - today).days):
             best = cand
     return _DOW[best.weekday()] if best else ""
+
+
+def _hcbi_week_sum(sh: dict):
+    """The sheet's 周 sum for today's Sunday week: column A on the row under the
+    latest "12.2"-style label at or above today. None when there is none."""
+    if "A" not in sh["cols"] or sh.get("today_row") is None:
+        return None
+    a, rows = sh["cols"].index("A"), sh["rows"]
+    for r in range(sh["today_row"], sh["header_rows"] - 1, -1):
+        if _WEEK_LABEL.match(rows[r][a][0].strip()):
+            return _num(rows[r + 1][a][0]) if r + 1 < len(rows) else None
+    return None
+
+
+def _tidy_hcbi(snap: dict) -> None:
+    """The log's "d" column (hcbi C) as "Σ", 2 characters narrower (JM
+    2026-12-07: "too much whitespace in column d, we should be able to reduce it
+    by 2. We should also just call that the sum"). Done once per snapshot load."""
+    sheets = (snap or {}).get("sheets") or []
+    for sh in (sheets.values() if isinstance(sheets, dict) else sheets):
+        if sh.get("name") == "hcbi" and "C" in sh.get("cols", []):
+            c = sh["cols"].index("C")
+            sh["widths"][c] = max(1, sh["widths"][c] - 2)
+            if sh.get("header_rows") and sh["rows"]:
+                sh["rows"][0][c][0] = "Σ"
 
 
 def _hcbi_window(sh: dict) -> tuple:
@@ -1027,28 +1057,22 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
             if v is not None:
                 bits.append("hcbp %s %+d" % (quarter, round(v)))
             break
-    def counted(r):                                     # capped Z, else Y
-        z = (_num(rows[r][ci(HCBI_HCBP_CAPPED)][0])
-             if HCBI_HCBP_CAPPED in sh["cols"] else None)
-        return z if z is not None else _num(rows[r][y][0])
-
-    def net_vals(r):
-        return [counted(r) if c == HCBI_HCBP else _num(rows[r][ci(c)][0]) for c in HCBI_NET]
-
-    bits.append("week %+d" % round(sum(counted(r) or 0 for r in week)))
-    head = " " + MEAL_SEP.join(bits)
-    out = [[("bold", _clip(head, cols)), ("", "\n")]]
-    # Under "week": the week's net hcb 分, ∑(AA + Y) over the hcb week so far
-    # less HCBI_NET_TARGET for every day of it, today included (JM 2026-12-04:
-    # "total points - 131 daily average expected pace").
-    if all(c in sh["cols"] for c in HCBI_NET):
-        got = sum(v or 0 for r in week for v in net_vals(r))
-        v = round(got - HCBI_NET_TARGET * len(week))
-        pad = neon_grid.cwidth(head) - neon_grid.cwidth(bits[-1])
-        # same face as the day-net cells below (JM 2026-12-06: "bold, no '+',
-        # highlighted if positive")
-        out.append([("", _clip(" " * pad, cols)),
-                    (HCBI_NET_FILL if v > 0 else "bold", _clip("net %d" % v, max(0, cols - pad))), ("", "\n")])
+    # "week" is the sheet's own 周 sum for this Sunday week (column A under its
+    # "12.2" label), so the header agrees with the log below it (JM 2026-12-07:
+    # "the week line at the top does not agree with what is in the 12.2 on the
+    # 周 column"); no sign, pink above 0. The separate "net N" line is gone
+    # (JM 2026-12-07: "that should not be on its own line").
+    line = [("bold", " " + MEAL_SEP.join(bits))]
+    wk = _hcbi_week_sum(sh)
+    if wk is not None:
+        line += [("bold", (MEAL_SEP if bits else "") + "week "),
+                 (HCBI_NET_FILL if round(wk) > 0 else "bold", "%d" % round(wk))]
+    room, clipped = cols, []
+    for st, t in line:
+        t = _clip(t, max(0, room))
+        room -= neon_grid.cwidth(t)
+        clipped.append((st, t))
+    out = [clipped + [("", "\n")]]
 
     # 2. the dozen, then protein / kcal / caf / hcbp as the sheet fills them, every
     # column as wide as its total; 3. the hcb week's sums, coloured (like the
@@ -1064,7 +1088,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         fill = _cell_style(sh, max(cells, key=lambda x: x[0])[1]) if cells else ""
         fill = fill if "bg:" in fill else HCBI_MET
         if target is None:
-            sums.append((_big(total), "bold"))
+            sums.append((_big(total), HCBI_GREY if col == HCBI_GRAINS else "bold"))
             goals.append(("", ""))
             texts.append([rows[r][ci(col)][0].strip().replace(",", "") if r <= today else "" for r in days])
             continue
@@ -1072,13 +1096,18 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         # (kcal) grows with them, or a Thursday's eighth day would be eaten free
         n = len(week)
         if kind == ">=":
-            pace, full = target * min(n, HCBI_WEEK), target * HCBI_WEEK
-            on_pace, done = total >= pace, total >= full
+            pace = target * min(n, HCBI_WEEK)
+            on_pace = total >= pace
         else:
-            pace, full = target * n, target * max(n, HCBI_WEEK)
-            on_pace, done = 0 < total <= pace, n >= HCBI_WEEK and 0 < total <= full
+            pace = target * n
+            on_pace = 0 < total <= pace
         sums.append((_big(total), (fill + " bold") if on_pace else "bold"))
-        goals.append((("≤" if kind == "<=" else "") + _big(full), fill if done else _DIM))
+        # Δ: over (+) or under (-) the pace for the days so far, whole numbers
+        # (JM 2026-12-07: "beans should be -11 (15 for 5 days so far in the
+        # week) - 4 eaten this week"); filled like the ∑ when on pace, which
+        # is also how water fills ("water should be filled in based on
+        # current pace"). Replaces the week's flat targets.
+        goals.append(("%d" % round(total - pace), fill if on_pace else "bold"))
         texts.append([rows[r][ci(col)][0].strip().replace(",", "") if r <= today else "" for r in days])
     # 3b. the year's standing against its targets (JM 2026-11-26: "also show
     # the annual total targets below target but above the food area"): the
@@ -1090,7 +1119,8 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         if len(label) == 4 and label.isdigit():
             for col, _t, _k in plan:
                 cell = next((x for x in (rows[r][ci(col)], rows[r + 1][ci(col)]) if x[0].strip()), None)
-                annual.append((cell[0].strip().replace(",", ""), _cell_style(sh, cell))
+                annual.append((cell[0].strip().replace(",", ""),
+                               HCBI_GREY if col == HCBI_GRAINS else _cell_style(sh, cell))
                               if cell and col in HCBI_DOZEN else ("", ""))
             year = label
             break
@@ -1100,19 +1130,20 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     widths = [max(w, 1 + neon_grid.cwidth(annual[k][0]) if annual else 0) for k in range(nd)]
     widths += [1 + max(neon_grid.cwidth(t) for t in texts[k] + [sums[k][0], goals[k][0]])
                for k in range(nd, len(plan))]
-    # the day's net 分 (HCBI_NET), its own column between the weekday and beans
-    net, net_sum, nw = None, None, 0
-    if all(c in sh["cols"] for c in HCBI_NET):
-        def day_net(r):
-            vals = net_vals(r)
-            return (None if r > today or all(v is None for v in vals)
-                    else sum(v or 0 for v in vals) - HCBI_NET_TARGET)
-        def cell(v):
-            # no sign; pink = the day hit HCBI_NET_TARGET (JM 2026-12-05)
-            return ("", "") if v is None else ("%d" % round(v), HCBI_NET_FILL if round(v) >= 0 else "bold")
-        net = [cell(day_net(r)) for r in days]
-        net_sum = cell(sum(day_net(r) or 0 for r in week))
-        nw = 1 + max(neon_grid.cwidth(t) for t, _ in net + [net_sum])
+    # the day's net 分, its own column between the weekday and beans: the
+    # sheet's own column C ("-17 M": AA-86+hcbp, less the 45 hcbp hurdle once
+    # the day is over or has hcbp), so it agrees with the log below (JM
+    # 2026-12-07: "why do points for today disagree?"). Was AA+hcbp-131, which
+    # charged today's hurdle before any exercise. No sign; pink at 0 or above.
+    def day_net(r):
+        t = rows[r][c_][0].split()
+        return _num(t[0]) if r <= today and len(t) == 2 and t[1].isalpha() else None
+    vals = [day_net(r) for r in days]
+    net, nw = None, 0
+    if any(v is not None for v in vals):
+        net = [("", "") if v is None else ("%d" % round(v), HCBI_NET_FILL if round(v) >= 0 else "bold")
+               for v in vals]
+        nw = 1 + max(neon_grid.cwidth(t) for t, _ in net)
     fit, used = 0, gutter + nw                              # a pane too narrow drops the last columns
     while fit < len(plan) and used + widths[fit] <= cols:
         used += widths[fit]
@@ -1122,16 +1153,14 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         mid = [(n[1], _rpad(n[0], nw))] if nw else []
         return [lead] + mid + [(st, _rpad(t, widths[k])) for k, (t, st) in enumerate(items[:fit])] + [("", "\n")]
 
-    if len(out) == 1:
-        out.append([("", "\n")])                          # the weekly net line, when there is one, is the gap
+    out.append([("", "\n")])
     for i, r in enumerate(days):
-        out.append(cells_line(date(i, r), [(texts[k][i], _cell_style(sh, rows[r][ci(plan[k][0])]) if r <= today else "")
+        out.append(cells_line(date(i, r), [(texts[k][i], "" if r > today else HCBI_GREY if plan[k][0] == HCBI_GRAINS
+                                            else _cell_style(sh, rows[r][ci(plan[k][0])]))
                                            for k in range(len(plan))],
                               net[i] if net else ("", "")))
-    # no net on the ∑ row: the "net" line under the header already has the
-    # week's sum (JM 2026-12-05: "the sums appear twice")
     out.append(cells_line((_DIM, "∑".ljust(gutter)), sums))
-    out.append(cells_line((_DIM, "target".ljust(gutter)), goals))
+    out.append(cells_line((_DIM, "Δ".ljust(gutter)), goals))
     if year:
         out.append(cells_line((_DIM, year.ljust(gutter)), annual))
     out.append([("", "\n")])
