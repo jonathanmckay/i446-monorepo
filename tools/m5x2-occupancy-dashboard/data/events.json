@@ -10038,5 +10038,45 @@
     "unit": "7",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-07",
+    "effective": "2026-12-07",
+    "kind": "movein",
+    "unit_id": "383",
+    "prop": "ps25",
+    "unit": "D25",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-07",
+    "effective": "2026-12-07",
+    "kind": "movein",
+    "unit_id": "584",
+    "prop": "rl16",
+    "unit": "C23",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-07",
+    "effective": "2026-12-07",
+    "kind": "movein",
+    "unit_id": "1438",
+    "prop": "c702",
+    "unit": "K106",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-07",
+    "effective": "2026-12-07",
+    "kind": "movein",
+    "unit_id": "1317",
+    "prop": "c702",
+    "unit": "C207",
+    "tenant": null,
+    "baseline": false
   }
 ]
