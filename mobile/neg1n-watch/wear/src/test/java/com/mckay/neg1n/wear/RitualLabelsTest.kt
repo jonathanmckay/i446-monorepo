@@ -6,8 +6,8 @@ import org.junit.Test
 class RitualLabelsTest {
     @Test
     fun ibxRowCarriesTheDtdBadgeOnASecondLine() {
-        assertEquals("😈 -1ibx\ne5:1 e个:0 s5:0",
-            RitualLabels.rowLabel("-1ibx", "😈 -1ibx", "e5:1 e个:0 s5:0"))
+        assertEquals("😈 -1ibx\nem:1 e个:0 sm:0",
+            RitualLabels.rowLabel("-1ibx", "😈 -1ibx", "em:1 e个:0 sm:0"))
     }
 
     @Test
@@ -18,6 +18,6 @@ class RitualLabelsTest {
 
     @Test
     fun otherRitualsNeverShowIt() {
-        assertEquals("😈 -1g", RitualLabels.rowLabel("-1g", "😈 -1g", "e5:1"))
+        assertEquals("😈 -1g", RitualLabels.rowLabel("-1g", "😈 -1g", "em:1"))
     }
 }

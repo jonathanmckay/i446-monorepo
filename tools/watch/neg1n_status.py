@@ -95,7 +95,7 @@ def block_header_line(text: str, glyph: str) -> str | None:
 
 
 def ibx_badge() -> str:
-    """dtd's -1ibx card badge, e.g. "e5:1 e个:0 s5:0 s9:2" ('' when no fresh
+    """dtd's -1ibx card badge, e.g. "em:1 e个:0 sm:0 si:2" ('' when no fresh
     snapshot). prefer_host is this host, as dtd running here passes."""
     try:
         badges = inbox_counts.read_badges(prefer_host=inbox_counts.host_slug())

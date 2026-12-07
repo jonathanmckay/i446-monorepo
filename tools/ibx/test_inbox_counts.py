@@ -148,9 +148,9 @@ def test_card_badge_ritual_one_count_per_inbox():
     # and i9 Slacks; Outlook and Teams stay off this card
     badges = {"slack m5x2": _b(2), "ibx m5x2": _b(42), "ibx s897": _b(3),
               "slack i9": _b(7), "ibx i9": _b(11), "teams": _b(5)}
-    assert ic.card_badge("\U0001F608 -1ibx", badges) == "e5:42 e个:3 s5:2 s9:7"
+    assert ic.card_badge("\U0001F608 -1ibx", badges) == "em:42 e个:3 sm:2 si:7"
     # an inbox no host reports is left out
-    assert ic.card_badge("\U0001F608 -1ibx", {"slack m5x2": _b(0)}) == "s5:0"
+    assert ic.card_badge("\U0001F608 -1ibx", {"slack m5x2": _b(0)}) == "sm:0"
 
 
 def test_card_badge_ritual_matches_the_numbers_on_the_inbox_cards(tmp_path):
@@ -160,13 +160,13 @@ def test_card_badge_ritual_matches_the_numbers_on_the_inbox_cards(tmp_path):
     ic.write_snapshot(ic.build_snapshot(items, ok, host="h", now=1000.0), tmp_path)
     b = ic.read_badges(tmp_path, now=1001.0)
     assert [ic.card_badge(h, b) for h in ("ibx m5x2", "ibx s897", "slack m5x2")] == ["\u27091"] * 3
-    assert ic.card_badge("-1ibx", b) == "e5:1 e个:1 s5:1"
+    assert ic.card_badge("-1ibx", b) == "em:1 e个:1 sm:1"
 
 
 def test_card_badge_ritual_leaves_out_a_failed_ping():
     # separate counts, so a failed inbox drops out instead of blanking the card
-    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "ibx m5x2": _b(0, ok=False)}) == "s5:2"
-    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "slack i9": _b(0, ok=False)}) == "s5:2"
+    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "ibx m5x2": _b(0, ok=False)}) == "sm:2"
+    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "slack i9": _b(0, ok=False)}) == "sm:2"
     assert ic.card_badge("-1ibx", {"ibx i9": _b(50)}) == ""
     assert ic.card_badge("-1ibx", {}) == ""
 

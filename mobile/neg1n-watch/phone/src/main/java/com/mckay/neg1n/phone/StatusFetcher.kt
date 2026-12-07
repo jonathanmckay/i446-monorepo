@@ -12,7 +12,7 @@ data class Neg1nStatus(
     val block: String?,      // null = outside the 04:00-22:00 block window
     val done: List<String>,
     val notDone: List<String>,
-    /** dtd's -1ibx inbox badge, e.g. "e5:1 e个:0 s5:0" (server ibx_badge). */
+    /** dtd's -1ibx inbox badge, e.g. "em:1 e个:0 sm:0" (server ibx_badge). */
     val ibxBadge: String = "",
 )
 

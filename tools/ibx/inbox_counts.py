@@ -241,11 +241,13 @@ def badge_text(rec: dict | None) -> str:
 
 # The 😈 -1ibx block-ritual card: one count per inbox, labelled by account
 # (JM 2026-12-07: "-1ibx should show e5 and e个 for the m5x2 and 个人 emails
-# respectively", "s9 and s5 for m5x2 and i9 slacks"), so "e5:4 e个:1 s5:0
-# s9:2". Was the e/s sums over ibx s897, ibx m5x2 and slack m5x2 (2026-11-22);
+# respectively", "s9 and s5 for m5x2 and i9 slacks"), so "em:4 e个:1 sm:0
+# si:2". Letters, not digits, in the labels so they never read as counts
+# (JM 2026-12-07: "em rather than e5 - I want to be able to use my eye to
+# search for numbers"). Was the e/s sums over ibx s897, ibx m5x2 and slack m5x2 (2026-11-22);
 # i9 Slack is back in.
 RITUAL_HABITS: tuple[tuple[str, str], ...] = (
-    ("ibx m5x2", "e5"), ("ibx s897", "e个"), ("slack m5x2", "s5"), ("slack i9", "s9"),
+    ("ibx m5x2", "em"), ("ibx s897", "e个"), ("slack m5x2", "sm"), ("slack i9", "si"),
 )
 
 
