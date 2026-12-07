@@ -22,7 +22,11 @@ Endpoints (all but /healthz require `Authorization: Bearer <device token>`):
                            outbox-depth / "did it land" UI)
   GET  /brief[?days=N]     the jmreads daily briefs (Techmeme, The Economist)
                            of the last N days (default 3, max 14), newest first,
-                           for the jmreads iPhone app (2026-12-07)
+                           for the jmreads iPhone app (2026-12-07); each item
+                           carries a server-computed `key` and JM's `vote`
+  POST /brief/feedback     {story, key, vote: 1|-1|0}: thumbs on one brief
+                           item, appended to the jmreads feedback ledger
+                           (last entry per story+key wins)
 
 Tokens: ~/.config/vault-mobile/tokens.json  {"<device>": "<hex>"}; mint with
 `python3 server.py token <device>`; revoke by deleting the entry. Compare is
@@ -34,6 +38,7 @@ files, so there is nothing to merge across Syncthing / git / Obsidian Sync.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import logging
@@ -62,6 +67,16 @@ CAPTURE_DIR = "z_ibx/phone"
 # Written by tools/jmreads-brief/techmeme_brief.py and ~/code/x953-hcmc0
 # (feed_writer.py); read-only here. Outside the vault on purpose.
 STORIES_DIR = Path(os.environ.get("VAULT_MOBILE_STORIES", Path.home() / ".local" / "state" / "jmreads" / "stories"))
+FEEDBACK_RATE_PER_MIN = 120
+_STORY_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_feedback_lock = threading.Lock()
+
+
+def feedback_file() -> Path:
+    """jmreads thumbs ledger, next to the stories dir. Resolved per call so a
+    test that repoints STORIES_DIR never writes JM's real ledger."""
+    env = os.environ.get("VAULT_MOBILE_FEEDBACK")
+    return Path(env) if env else STORIES_DIR.parent / "feedback.jsonl"
 # Append-in-place targets (2026-10-20: "new-notes editable, just keep
 # appending"). The ONLY vault files the phone may modify; everything else
 # still lands as a new capture file. Idempotent on capture id via a ledger.
@@ -619,6 +634,40 @@ def captures():
     return jsonify({"captures": names})
 
 
+def _brief_items(rec: dict):
+    """(section index, section name, item) triples of a story with a stable per-item `key`: a
+    short hash of title + text, suffixed on the rare exact duplicate. The
+    server is the only place keys are made; the phone just echoes them."""
+    seen: Dict[str, int] = {}
+    for si, sec in enumerate(rec.get("sections") or []):
+        if not isinstance(sec, dict):
+            continue
+        for i in sec.get("items") or []:
+            if not isinstance(i, dict):
+                continue
+            title, text = str(i.get("title") or ""), str(i.get("text") or "")
+            key = hashlib.sha1(f"{title}\n{text}".encode()).hexdigest()[:12]
+            n = seen.get(key, 0)
+            seen[key] = n + 1
+            yield si, str(sec.get("name") or ""), {"title": title, "text": text, "key": key if n == 0 else f"{key}-{n}"}
+
+
+def _votes() -> Dict[tuple, int]:
+    """Latest vote per (story, key) from the ledger; bad lines are skipped."""
+    out: Dict[tuple, int] = {}
+    try:
+        lines = feedback_file().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            e = json.loads(line)
+            out[(e["story"], e["key"])] = int(e["vote"])
+        except (ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
 @app.route("/brief")
 def brief():
     """Daily brief stories, newest first. A malformed file is skipped. Only
@@ -629,6 +678,7 @@ def brief():
     except ValueError:
         days = 3
     floor = (datetime.now().date() - timedelta(days=days - 1)).isoformat()
+    votes = _votes()
     out = []
     for path in STORIES_DIR.glob("*.json") if STORIES_DIR.is_dir() else []:
         try:
@@ -639,11 +689,14 @@ def brief():
             continue
         if day < floor:
             continue
-        sections = [{"name": str(sec.get("name") or ""), "sub": str(sec.get("sub") or ""),
-                     "rtl": bool(sec.get("rtl")),
-                     "items": [{"title": str(i.get("title") or ""), "text": str(i.get("text") or "")}
-                               for i in sec.get("items") or [] if isinstance(i, dict)]}
-                    for sec in rec.get("sections") or [] if isinstance(sec, dict)]
+        keyed = list(_brief_items(rec))  # keys are story-wide, as /brief/feedback sees them
+        sections = []
+        for si, sec in enumerate(rec.get("sections") or []):
+            if not isinstance(sec, dict):
+                continue
+            items = [dict(it, vote=votes.get((path.stem, it["key"]), 0)) for i, _, it in keyed if i == si]
+            sections.append({"name": str(sec.get("name") or ""), "sub": str(sec.get("sub") or ""),
+                             "rtl": bool(sec.get("rtl")), "items": items})
         out.append({"id": path.stem, "date": day, "source": str(rec.get("source") or ""),
                     "kind": str(rec.get("kind") or ""), "title": str(rec.get("title") or rec.get("kind") or ""),
                     "minutes": rec.get("minutes") if isinstance(rec.get("minutes"), int) else None,
@@ -653,6 +706,37 @@ def brief():
     resp = jsonify({"stories": out})
     resp.headers["Cache-Control"] = "no-cache"
     return resp
+
+
+@app.route("/brief/feedback", methods=["POST"])
+def brief_feedback():
+    """Thumbs up/down on one brief item. Appends to the ledger with enough
+    context (source, date, section, title) for a later review of what the
+    brief should carry. 404 when the item is gone (story rewritten): the
+    phone drops the vote rather than retrying forever."""
+    if not _rate_ok(f"feedback:{g.device}", FEEDBACK_RATE_PER_MIN):
+        abort(429)
+    j = request.get_json(silent=True) or {}
+    story, key, vote = str(j.get("story") or ""), str(j.get("key") or ""), j.get("vote")
+    if not _STORY_RE.match(story) or not re.fullmatch(r"[0-9a-f]{12}(-\d+)?", key) \
+            or isinstance(vote, bool) or vote not in (1, -1, 0):
+        return jsonify({"error": "need story, key, vote in 1/-1/0"}), 400
+    try:
+        rec = json.loads((STORIES_DIR / f"{story}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return jsonify({"error": "no such story"}), 404
+    hit = next(((name, it) for _, name, it in _brief_items(rec) if it["key"] == key), None)
+    if hit is None:
+        return jsonify({"error": "no such item"}), 404
+    entry = {"ts": datetime.now().isoformat(timespec="seconds"), "device": g.device, "story": story,
+             "key": key, "vote": vote, "date": str(rec.get("date") or ""), "source": str(rec.get("source") or ""),
+             "section": hit[0], "title": hit[1]["title"] or hit[1]["text"][:100]}
+    f = feedback_file()
+    with _feedback_lock:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        with f.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return jsonify({"ok": True})
 
 
 @app.errorhandler(401)

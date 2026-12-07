@@ -54,6 +54,7 @@ def vault(tmp_path, monkeypatch):
     monkeypatch.setenv("VAULT_MOBILE_CACHE", str(tmp_path / "cache.json"))
     monkeypatch.setenv("VAULT_MOBILE_APPENDS", str(tmp_path / "appends.json"))
     monkeypatch.setenv("VAULT_MOBILE_VERSIONS", str(tmp_path / "versions"))
+    monkeypatch.setenv("VAULT_MOBILE_STORIES", str(tmp_path / "jmreads" / "stories"))
     for m in ("server", "manifest"):
         sys.modules.pop(m, None)
     import server  # noqa
@@ -431,3 +432,46 @@ def test_brief_serves_recent_stories_newest_first_techmeme_leading(vault, tmp_pa
     assert got[0]["minutes"] == 14
     assert "url" not in got[0]["sections"][0]["items"][0]
     assert len(c.get("/brief?days=14").get_json()["stories"]) == 3
+
+
+def _feedback_setup(vault, tmp_path):
+    import json as _json
+    from datetime import date
+    v, server = vault
+    d = server.STORIES_DIR
+    d.mkdir(parents=True)
+    today = date.today().isoformat()
+    items = [{"title": "Same", "text": "x"}, {"title": "Same", "text": "x"}, {"title": "Other", "text": "y"}]
+    (d / f"techmeme-{today}.json").write_text(_json.dumps(
+        {"date": today, "source": "Techmeme", "sections": [{"name": "A", "items": items[:2]}, {"name": "B", "items": items[2:]}]}))
+    c = server.app.test_client()
+    c.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {server.mint_token('imago-c')}"
+    return server, c, f"techmeme-{today}"
+
+
+def test_brief_feedback_ledger_and_votes(vault, tmp_path):
+    server, c, sid = _feedback_setup(vault, tmp_path)
+    assert server.feedback_file() == tmp_path / "jmreads" / "feedback.jsonl"
+    items = [i for sec in c.get("/brief").get_json()["stories"][0]["sections"] for i in sec["items"]]
+    keys = [i["key"] for i in items]
+    assert len(set(keys)) == 3 and keys[1] == keys[0] + "-1"  # exact duplicates stay distinct
+    assert all(i["vote"] == 0 for i in items)
+    assert c.post("/brief/feedback", json={"story": sid, "key": keys[2], "vote": 1}).status_code == 200
+    assert c.post("/brief/feedback", json={"story": sid, "key": keys[1], "vote": -1}).status_code == 200
+    assert c.post("/brief/feedback", json={"story": sid, "key": keys[2], "vote": 0}).status_code == 200
+    got = [i["vote"] for sec in c.get("/brief").get_json()["stories"][0]["sections"] for i in sec["items"]]
+    assert got == [0, -1, 0]  # last vote wins
+    import json as _json
+    rows = [_json.loads(l) for l in server.feedback_file().read_text().splitlines()]
+    assert rows[1]["section"] == "A" and rows[1]["source"] == "Techmeme" and rows[1]["title"] == "Same"
+
+
+def test_brief_feedback_rejects_bad_input(vault, tmp_path):
+    server, c, sid = _feedback_setup(vault, tmp_path)
+    key = c.get("/brief").get_json()["stories"][0]["sections"][0]["items"][0]["key"]
+    assert c.post("/brief/feedback", json={"story": sid, "key": key, "vote": 2}).status_code == 400
+    assert c.post("/brief/feedback", json={"story": sid, "key": key, "vote": True}).status_code == 400
+    assert c.post("/brief/feedback", json={"story": "../x", "key": key, "vote": 1}).status_code == 400
+    assert c.post("/brief/feedback", json={"story": "techmeme-1999-01-01", "key": key, "vote": 1}).status_code == 404
+    assert c.post("/brief/feedback", json={"story": sid, "key": "0" * 12, "vote": 1}).status_code == 404
+    assert not server.feedback_file().exists()

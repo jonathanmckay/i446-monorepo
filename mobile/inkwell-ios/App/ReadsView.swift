@@ -12,7 +12,9 @@ import InkwellCore
 /// good payload is kept on disk, so the reader opens offline too.
 
 struct BriefStory: Decodable, Identifiable, Hashable {
-    struct Item: Decodable, Hashable { let title: String; let text: String }
+    /// `key` is made by the server (a hash of title + text); the app only
+    /// echoes it back. Optional so a payload cached before feedback decodes.
+    struct Item: Decodable, Hashable { let title: String; let text: String; let key: String?; let vote: Int? }
     struct Section: Decodable, Hashable { let name: String; let sub: String; let rtl: Bool; let items: [Item] }
     let id: String
     let date: String
@@ -38,7 +40,14 @@ final class ReadsStore: ObservableObject {
     @Published var stories: [BriefStory] = []
     @Published var status = "loading…"
     @Published var selected: String?
+    /// Thumbs, "story|key" → 1 / -1 / 0. Server votes overlaid by unsent ones.
+    @Published var votes: [String: Int] = [:]
+    /// Unsent votes, latest value per item only, persisted so a vote made
+    /// offline in bed reaches the ledger on the next load.
+    private var pending: [String: Int] = UserDefaults.standard.dictionary(forKey: "jmreads.pendingVotes") as? [String: Int] ?? [:]
+    private var flushing = false
     private var lastLoad: Date?
+    static let feedbackURL = URL(string: "https://\(InkwellConfig.funnelHost):\(InkwellConfig.funnelPort)/vault/brief/feedback")!
 
     static let url = URL(string: "https://\(InkwellConfig.funnelHost):\(InkwellConfig.funnelPort)/vault/brief")!
     static var cacheFile: URL {
@@ -55,7 +64,43 @@ final class ReadsStore: ObservableObject {
         Task { await load() }
     }
 
+    func vote(story: String, key: String, _ v: Int) {
+        let k = story + "|" + key
+        let next = votes[k] == v ? 0 : v   // tapping the lit thumb clears it
+        votes[k] = next
+        pending[k] = next
+        savePending()
+        Task { await flush() }
+    }
+
+    /// One flush at a time. An entry leaves the queue only if it still holds
+    /// the value that was sent; 400/404 (item gone after a rerun) drop it,
+    /// network errors and 429 keep it for the next load.
+    func flush() async {
+        guard !flushing else { return }
+        flushing = true
+        defer { flushing = false }
+        for (k, v) in pending {
+            let parts = k.split(separator: "|", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { pending[k] = nil; continue }
+            var req = URLRequest(url: Self.feedbackURL, timeoutInterval: 15)
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if let tok = InkwellConfig.bearer(for: Self.feedbackURL) { req.setValue("Bearer " + tok, forHTTPHeaderField: "Authorization") }
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["story": parts[0], "key": parts[1], "vote": v])
+            guard let (_, resp) = try? await URLSession.shared.data(for: req) else { break }
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 200 || code == 400 || code == 404 {
+                if pending[k] == v { pending[k] = nil }
+            } else { break }
+        }
+        savePending()
+    }
+
+    private func savePending() { UserDefaults.standard.set(pending, forKey: "jmreads.pendingVotes") }
+
     func load() async {
+        await flush()
         var req = URLRequest(url: Self.url, timeoutInterval: 15)
         if let tok = InkwellConfig.bearer(for: Self.url) { req.setValue("Bearer " + tok, forHTTPHeaderField: "Authorization") }
         do {
@@ -76,6 +121,12 @@ final class ReadsStore: ObservableObject {
     private func apply(_ data: Data, live: Bool) -> Bool {
         guard let p = try? JSONDecoder().decode(Payload.self, from: data) else { return false }
         stories = p.stories
+        var v: [String: Int] = [:]
+        for st in p.stories { for sec in st.sections { for it in sec.items {
+            if let k = it.key { v[st.id + "|" + k] = it.vote ?? 0 }
+        } } }
+        for (k, x) in pending { v[k] = x }
+        votes = v
         // Keep the reader on the story JM had open; otherwise the newest (Techmeme first).
         if selected == nil || !p.stories.contains(where: { $0.id == selected }) { selected = p.stories.first?.id }
         status = live ? "updated " + Self.stamp(Date()) : "cached"
@@ -107,7 +158,9 @@ struct ReadsView: View {
             if store.stories.count > 1 { chips }
             if let s = store.stories.first(where: { $0.id == store.selected }) {
                 // Keyed by story, so switching chips opens the new one at the top.
-                ScrollView { StoryBody(story: s) }
+                ScrollView {
+                    StoryBody(story: s, votes: store.votes) { key, v in store.vote(story: s.id, key: key, v) }
+                }
                     .id(s.id)
                     .refreshable { await store.load() }
             } else {
@@ -140,6 +193,8 @@ struct ReadsView: View {
 /// Serif, generous leading, no links: a page, not a feed.
 private struct StoryBody: View {
     let story: BriefStory
+    let votes: [String: Int]
+    let onVote: (String, Int) -> Void
     private let bodyFont = Font.system(size: 18, weight: .regular, design: .serif)
 
     var body: some View {
@@ -175,6 +230,7 @@ private struct StoryBody: View {
                     ForEach(Array(paragraphs(it.text).enumerated()), id: \.offset) { _, p in
                         Text(p).font(bodyFont).lineSpacing(5).foregroundStyle(Theme.fg.opacity(0.92))
                     }
+                    if let key = it.key { thumbs(key) }
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -182,6 +238,25 @@ private struct StoryBody: View {
             }
         }
         .environment(\.layoutDirection, sec.rtl ? .rightToLeft : .leftToRight)
+    }
+
+    /// Feedback on whether this item belongs in the brief; reviewed with
+    /// tools/jmreads-brief/feedback_report.py.
+    private func thumbs(_ key: String) -> some View {
+        let v = votes[story.id + "|" + key] ?? 0
+        return HStack(spacing: 22) {
+            Button { onVote(key, 1) } label: {
+                Image(systemName: v == 1 ? "hand.thumbsup.fill" : "hand.thumbsup")
+                    .foregroundStyle(v == 1 ? Theme.accent : Theme.dim)
+            }
+            Button { onVote(key, -1) } label: {
+                Image(systemName: v == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                    .foregroundStyle(v == -1 ? Theme.accent : Theme.dim)
+            }
+        }
+        .buttonStyle(.plain).font(.system(size: 15))
+        .environment(\.layoutDirection, .leftToRight)
+        .padding(.top, 2)
     }
 
     private func paragraphs(_ s: String) -> [String] {
