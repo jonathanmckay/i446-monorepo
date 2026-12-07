@@ -54,3 +54,16 @@ def test_did_fast_failure_hides_habit_chips_without_raising():
     mod._HABIT_CHIP_TAGS = None
     with patch.object(mod, "_df_tags_mod", side_effect=RuntimeError("boom")):
         assert mod._visible_tags(["业写", "-1"]) == ["-1"]
+
+
+def test_display_only_and_chinese_habit_tags_show_as_chips():
+    """JM 2026-12-06: #自然 (display-only, earns nothing) and #放松 (pays relax)
+    both show on a block row; 自然 shows even when did-fast fails to load."""
+    mod = _load_tui()
+    mod._HABIT_CHIP_TAGS = None
+    assert mod._visible_tags(["放松", "自然", "random"]) == ["放松", "自然"]
+    assert mod._tag_chip_style("自然").startswith("bold bg:")
+    mod._HABIT_CHIP_TAGS = None
+    with patch.object(mod, "_df_tags_mod", side_effect=RuntimeError("boom")):
+        assert mod._visible_tags(["自然"]) == ["自然"]
+    mod._HABIT_CHIP_TAGS = None

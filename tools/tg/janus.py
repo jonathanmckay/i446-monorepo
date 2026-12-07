@@ -1511,6 +1511,11 @@ def _kid_tags(tags) -> frozenset:
 HABIT_TAG_COLOR = "#6d4c41"
 _HABIT_CHIP_TAGS = None
 
+# Display-only tags (JM 2026-12-06: "can we have the #自然 and #放松 tags show
+# up in janus?"): tags worth seeing on a row that earn nothing by themselves.
+# 放松 already shows via _habit_chip_tags (it pays relax); 自然 pays nothing.
+DISPLAY_TAG_COLORS = {"自然": "#2e7d32"}
+
 
 def _habit_chip_tags() -> frozenset:
     global _HABIT_CHIP_TAGS
@@ -1534,11 +1539,13 @@ def _visible_tags(tags) -> list[str]:
     habits = _habit_chip_tags()
     return [t for t in (tags or [])
             if t in VALUE_TAG_COLORS or t in PROJECT_COLORS
-            or str(t).lower() in kids or t in habits]
+            or str(t).lower() in kids or t in habits
+            or t in DISPLAY_TAG_COLORS]
 
 
 def _tag_chip_style(tag: str) -> str:
-    hexv = VALUE_TAG_COLORS.get(tag) or PROJECT_COLORS.get(tag)
+    hexv = (VALUE_TAG_COLORS.get(tag) or PROJECT_COLORS.get(tag)
+            or DISPLAY_TAG_COLORS.get(tag))
     if hexv:
         return f"bold bg:{hexv} #ffffff"
     if str(tag).lower() in _kid_codes():
