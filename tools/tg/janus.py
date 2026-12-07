@@ -646,6 +646,10 @@ class State:
         self.last_current_fetch = 0.0
         self.last_points_fetch = 0.0
         self.points_day = None  # date the points state belongs to (cross-day guard)
+        # Day whose G:O row block_points was last adopted from. A closed block
+        # reads "0分" only when this matches the viewed day: before that read,
+        # 0 means "unknown", not "earned nothing" (2026-12-07).
+        self.block_points_day = None
         # When Toggl returns a 402 (free-tier rate limit), back off until this
         # monotonic time instead of hammering every tick/keypress — continuing to
         # call during the limit only prolongs it.
@@ -2087,6 +2091,7 @@ def fetch_points():
         if STATE.points_day is not None and STATE.points_day != now.date():
             STATE.today_points = 0
             STATE.block_points = {}
+            STATE.block_points_day = None
             STATE.domain_points = {}
         STATE.points_day = now.date()
 
@@ -2260,6 +2265,7 @@ end tell'''
             if (total_ok and _blocks_consistent(STATE.today_points, bp_excel)
                     and _blocks_plausible(bp_excel)):
                 STATE.block_points = bp_excel
+                STATE.block_points_day = now.date()
             else:
                 # Torn read (implausible total, or daemon lock / did-fast append
                 # in flight): keep last good values and leave evidence for diagnosis.
@@ -3830,6 +3836,9 @@ def _compact_block_lines(blk_name, blk_sh, picks, pts, emojis, cont=None,
     else:
         body_picks = picks
         pts_str = f"{int(round(pts))}分" if pts else ""  # never print a float repr
+        zero = not pts and _block_zero_closed(blk_name, blk_sh)
+        if zero:
+            pts_str = "0分"
         # The -1n score sits at the RIGHT edge beside the block's 分, not after the block
         # name (user request 2026-07-21: "in the block lines... not in the
         # header"): `辰:00              ₦9 73分`.
@@ -3979,7 +3988,7 @@ def _compact_block_lines(blk_name, blk_sh, picks, pts, emojis, cont=None,
                     if pts_str:
                         out.append(("class:dim", " "))
                 if pts_str:
-                    out.append(("bold #ffffff", pts_str))
+                    out.append((ZERO_PTS_STYLE if zero else "bold #ffffff", pts_str))
             out.append(("class:dim", "\n"))
         elif head0 is not None:
             body_picks = [p for p in picks if p is not head0]
@@ -4069,7 +4078,7 @@ def _compact_block_lines(blk_name, blk_sh, picks, pts, emojis, cont=None,
                     if pts_str:
                         out.append(_frag("class:dim", " ", head0_click))
                 if pts_str:
-                    out.append(_frag("bold #ffffff", pts_str, head0_click))
+                    out.append(_frag(ZERO_PTS_STYLE if zero else "bold #ffffff", pts_str, head0_click))
             out.append(_frag("class:dim", "\n", head0_click))
         else:
             trail = max(1, WIDTH_HINT - dwidth(left) - dwidth(right))
@@ -4090,7 +4099,7 @@ def _compact_block_lines(blk_name, blk_sh, picks, pts, emojis, cont=None,
                 if pts_str:
                     out.append(("class:dim", " "))
             if pts_str:
-                out.append(("bold #ffffff", pts_str))
+                out.append((ZERO_PTS_STYLE if zero else "bold #ffffff", pts_str))
             out.append(("class:dim", "\n"))
 
     # ── body: later slot marks after :00, entries on their slots ──
@@ -5161,6 +5170,25 @@ def _block_display_pts(name: str) -> int:
             else min(v, _MAX_PLAUSIBLE_TOTAL))
 
 
+# Blocks with a 0分 G:O cell (卯..亥); 子 is never scored.
+_SCORED_BLOCKS = ("卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥")
+ZERO_PTS_STYLE = "bold #ff5f5f"
+
+
+def _block_zero_closed(name: str, blk_sh: int) -> bool:
+    """A scored block that has ENDED with 0分 on a confirmed Neon read (JM
+    2026-12-07: "when I get 0 points can you surface that for the block?").
+    Blank stays blank for the in-progress block and before the viewed day's
+    G:O row has been read."""
+    if name not in _SCORED_BLOCKS or _block_display_pts(name):
+        return False
+    now = view_now()
+    if STATE.block_points_day != now.date():
+        return False
+    end = now.replace(hour=0, minute=0, second=0, microsecond=0) + dt.timedelta(hours=blk_sh + 2)
+    return now >= end
+
+
 def _detail_merge_past(win_start, win_end) -> list[dict]:
     """Toggl entries overlapping [win_start, win_end), clipped to the window and
     with consecutive same-desc fragments (stop/resume splits ≤60s apart) merged
@@ -5745,8 +5773,9 @@ def render_block_view() -> list[tuple[str, str]]:
                       .total_seconds() // 60) for e in entries)
     pts = _block_display_pts(name)
     left = f"{name} {sh:02d}:00–{(sh + 2) % 24:02d}:00  {day:%a %m/%d}"
+    zero = not pts and _block_zero_closed(name, sh)
     right = f"{len(entries)} entries · {fmt_dur(tracked)} tracked" + (
-        f" · {int(round(pts))}分" if pts else "")
+        f" · {int(round(pts))}分" if pts else (" · 0分" if zero else ""))
     out: list[tuple[str, str]] = [
         ("class:header", left),
         ("class:dim", " " * max(1, WIDTH_HINT - dwidth(left) - dwidth(right)) + right + "\n"),
