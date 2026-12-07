@@ -143,29 +143,30 @@ def test_card_badge_habit_shows_zero():
 # ibx m5x2 showed \u270942 and ibx s897 \u27093. JM: "-1ibx should be the sum of the
 # number we see in slack and ibx for s897 and m5x2". i9 is not part of it.
 
-def test_card_badge_ritual_sums_slack_and_ibx_for_s897_and_m5x2():
+def test_card_badge_ritual_one_count_per_inbox():
+    # JM 2026-12-07: e5 / e个 for the m5x2 and 个人 Gmail, s5 / s9 for the m5x2
+    # and i9 Slacks; Outlook and Teams stay off this card
     badges = {"slack m5x2": _b(2), "ibx m5x2": _b(42), "ibx s897": _b(3),
               "slack i9": _b(7), "ibx i9": _b(11), "teams": _b(5)}
-    assert ic.card_badge("\U0001F608 -1ibx", badges) == "e45 s2"
-    # a habit no host reports is left out
-    assert ic.card_badge("\U0001F608 -1ibx", {"slack m5x2": _b(0)}) == "s0"
+    assert ic.card_badge("\U0001F608 -1ibx", badges) == "e5:42 e个:3 s5:2 s9:7"
+    # an inbox no host reports is left out
+    assert ic.card_badge("\U0001F608 -1ibx", {"slack m5x2": _b(0)}) == "s5:0"
 
 
-def test_card_badge_ritual_matches_the_s897_number_shown_on_its_card(tmp_path):
-    # s897's card shows badge_count (Gmail only), so the ritual sums that too
+def test_card_badge_ritual_matches_the_numbers_on_the_inbox_cards(tmp_path):
+    # s897's card shows badge_count (Gmail only), so the ritual shows that too
     items = [_email("gmail"), {"type": "imsg", "_data": {}}, _email("m5c7"), _slack("m5x2")]
     ok = {"gmail:gmail": True, "imsg": False, "gmail:m5c7": True, "slack:m5x2": True}
     ic.write_snapshot(ic.build_snapshot(items, ok, host="h", now=1000.0), tmp_path)
     b = ic.read_badges(tmp_path, now=1001.0)
-    shown = sum(int(ic.card_badge(h, b)[1:]) for h in ("ibx s897", "ibx m5x2", "slack m5x2"))
-    assert shown == 3
-    assert ic.card_badge("-1ibx", b) == "e2 s1"   # e + s = what the three cards show
+    assert [ic.card_badge(h, b) for h in ("ibx m5x2", "ibx s897", "slack m5x2")] == ["\u27091"] * 3
+    assert ic.card_badge("-1ibx", b) == "e5:1 e个:1 s5:1"
 
 
-def test_card_badge_ritual_blank_on_failed_ping_or_nothing_reported():
-    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "ibx m5x2": _b(0, ok=False)}) == ""
-    # an i9 failure is not this card's business
-    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "slack i9": _b(0, ok=False)}) == "s2"
+def test_card_badge_ritual_leaves_out_a_failed_ping():
+    # separate counts, so a failed inbox drops out instead of blanking the card
+    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "ibx m5x2": _b(0, ok=False)}) == "s5:2"
+    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "slack i9": _b(0, ok=False)}) == "s5:2"
     assert ic.card_badge("-1ibx", {"ibx i9": _b(50)}) == ""
     assert ic.card_badge("-1ibx", {}) == ""
 

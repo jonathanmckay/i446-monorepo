@@ -239,38 +239,32 @@ def badge_text(rec: dict | None) -> str:
     return "✉" + str(rec["count"])
 
 
-# Habits the 😈 -1ibx block-ritual card totals: Slack and ibx for s897 and
-# m5x2, i.e. the sum of the ✉N shown on those three cards (JM, 2026-11-22;
-# was Slack-only incl. i9 from 2026-11-15). s897 has no Slack. i9 is out.
-RITUAL_HABITS: tuple[str, ...] = ("ibx s897", "ibx m5x2", "slack m5x2")
+# The 😈 -1ibx block-ritual card: one count per inbox, labelled by account
+# (JM 2026-12-07: "-1ibx should show e5 and e个 for the m5x2 and 个人 emails
+# respectively", "s9 and s5 for m5x2 and i9 slacks"), so "e5:4 e个:1 s5:0
+# s9:2". Was the e/s sums over ibx s897, ibx m5x2 and slack m5x2 (2026-11-22);
+# i9 Slack is back in.
+RITUAL_HABITS: tuple[tuple[str, str], ...] = (
+    ("ibx m5x2", "e5"), ("ibx s897", "e个"), ("slack m5x2", "s5"), ("slack i9", "s9"),
+)
 
 
 def card_badge(name: str, badges: dict[str, dict]) -> str:
     """Badge for any dtd card name (annotations already stripped).
 
-    An inbox habit gets its own count. The -1ibx ritual card gets the sums over
-    RITUAL_HABITS, split by kind ("e13 s2": 13 email, 2 Slack): habits no host reports are left out, but one that reported
-    a failed ping blanks the badge, because a partial sum would read as a
-    full count.
+    An inbox habit gets its own count. The -1ibx ritual card gets each
+    RITUAL_HABITS inbox under its label. An inbox no host reports, or whose
+    ping failed, is left out: with separate counts nothing is summed, so a
+    missing part can no longer pass for a full total (the reason the old sum
+    blanked on any failure).
     """
     if not badges:
         return ""
     key = norm(name.replace("\U0001F608", " "))
     if "-1ibx" in key.split():
-        recs = [badges[h] for h in RITUAL_HABITS if h in badges]
-        if not recs or not all(r.get("ok") for r in recs):
-            return ""
-        # e = the ibx habits, s = the Slack ones (JM 2026-11-24: "show it as
-        # the number that is the sum, use s for slack e for email"). A kind no
-        # host reports is left out, so the parts always add up to what the
-        # habit cards show.
-        parts = []
-        for letter, kind in (("e", "ibx "), ("s", "slack ")):
-            got = [int(badges[h]["count"]) for h in RITUAL_HABITS
-                   if h.startswith(kind) and h in badges]
-            if got:
-                parts.append(letter + str(sum(got)))
-        return " ".join(parts)
+        return " ".join("%s:%d" % (label, int(badges[h]["count"]))
+                        for h, label in RITUAL_HABITS
+                        if h in badges and badges[h].get("ok"))
     return badge_text(badges.get(key))
 
 
