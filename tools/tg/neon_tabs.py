@@ -1519,7 +1519,7 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
     return out + [("", "\n")] * (per - len(shown))
 
 
-_WEEK_LABEL = re.compile(r"^\d+\.\d+$")
+_WEEK_LABEL = re.compile(r"^(1[0-2]|[1-9])\.[1-6]$")   # 周 labels: month.week ("12.2"), never a sum like 111.4
 
 
 def _hcbi_net_cell(sh: dict, r: int, c: int, text: str):
