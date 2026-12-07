@@ -162,7 +162,7 @@ def cmd_start(args):
 
 # Starting an ibx timer kicks off the agent pre-filter for that inbox
 # (tools/ibx/agent_triage.py), detached so the start stays instant.
-_AGENT_TRIAGE = {"ibx i9": "i9", "ibx m5x2": "m5x2"}
+_AGENT_TRIAGE = {"ibx i9": "i9", "ibx m5x2": "m5x2", "ibx s897": "jbm"}
 
 
 def _maybe_agent_triage(desc):

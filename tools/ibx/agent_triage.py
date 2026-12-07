@@ -6,6 +6,7 @@ timer starts (hook in mcp/toggl_server/toggl_cli.py cmd_start).
   ibx i9    → Outlook (work) via Agency mail MCP; classified by
               `agency copilot -p`, so work mail stays on Microsoft's agent.
   ibx m5x2  → Gmail m5c7; classified by `claude -p`.
+  ibx s897  → Gmail jbm (ibx account "gmail", personal); `claude -p` (2026-12-06).
 
 The agent only classifies. It receives the emails as text and answers with
 JSON; this script does the filtering, so neither agent can reply, delete or
@@ -16,10 +17,10 @@ same non-destructive move as the rest of ibx:
 Every filtered email is appended to ~/.config/ibx/agent_filtered.jsonl so a
 bad call can be found and undone.
 
-Usage: agent_triage.py i9|m5x2 [--dry-run] [--all] [--days N] [--recheck]
+Usage: agent_triage.py i9|m5x2|jbm [--dry-run] [--all] [--days N] [--recheck]
        agent_triage.py cost [--days N]
-  --all      m5x2: classify read inbox mail too, not just unread
-  --days N   m5x2: how far back to look (default 30)
+  --all      Gmail: classify read inbox mail too, not just unread
+  --days N   Gmail: how far back to look (default 30)
   --recheck  ask the agent about every email again, ignoring the keep cache
   cost       what the agent calls cost, per day and source (default 30 days)
 
@@ -54,7 +55,7 @@ COST_FILE = STATE_DIR / "agent_cost.jsonl"   # one row per agent call
 KEEP_DAYS = 45       # cached keeps older than this are dropped (window is 30)
 BODY_CHARS = 800
 BATCH = 20           # emails per agent call
-DEFAULT_DAYS = 30    # m5x2 look-back window
+DEFAULT_DAYS = 30    # Gmail look-back window
 
 CRITERIA = """For each email decide whether it needs a response or action from me (Jonathan McKay, the recipient).
 
@@ -72,6 +73,7 @@ EMAILS:
 EXTRA = {
     "i9": "Context: this is my Microsoft (Xbox) work inbox. Mail from my manager, skip-level, direct reports or a named teammate is keep unless clearly automated.",
     "m5x2": "Context: this is my real-estate company inbox (McKay Capital / m5x2). Property-management email (tenants, maintenance, inspections, leasing, owners, lenders, investors, introductions) is keep, including threads where my team is replying, unless the thread is plainly closed. Hiring is keep too: job applications (including automated applicant notices), recruiter replies and any thread I started about a role I am filling. Weekly updates from my team are keep.",
+    "jbm": "Context: this is my personal Gmail. Family, my kids' schools and activities, doctors and medical, bills, banks, insurance, taxes, government, travel bookings and anything from a friend or relative is keep. Retail promotions, newsletters, social-network notifications and routine receipts are skip.",
 }
 
 
@@ -278,9 +280,9 @@ def filter_i9(e):
 _gmail = {}
 
 
-def fetch_m5x2():
+def fetch_gmail(account):
     import ibx
-    acct = next(a for a in ibx.ACCOUNTS if a["name"] == "m5c7")
+    acct = next(a for a in ibx.ACCOUNTS if a["name"] == account)
     svc = _gmail["svc"] = ibx.get_gmail_service(acct["tokens"], acct["creds"])
     _gmail["label"] = ibx.get_or_create_label(svc, ibx.TRIAGE_LABEL)
     out = []
@@ -303,7 +305,7 @@ def fetch_m5x2():
     return out
 
 
-def filter_m5x2(e):
+def filter_gmail(e):
     _gmail["svc"].users().messages().modify(
         userId="me", id=e["id"],
         body={"addLabelIds": [_gmail["label"]], "removeLabelIds": ["INBOX"]},
@@ -312,7 +314,8 @@ def filter_m5x2(e):
 
 SOURCES = {
     "i9": (fetch_i9, ask_agency, filter_i9),
-    "m5x2": (fetch_m5x2, ask_claude, filter_m5x2),
+    "m5x2": (lambda: fetch_gmail("m5c7"), ask_claude, filter_gmail),
+    "jbm": (lambda: fetch_gmail("gmail"), ask_claude, filter_gmail),
 }
 
 
@@ -405,7 +408,7 @@ def main():
         print("\n".join(cost_report(days)))
         return
     if not args or args[0] not in SOURCES:
-        sys.exit("Usage: agent_triage.py i9|m5x2 [--dry-run] [--all] [--days N] [--recheck]\n"
+        sys.exit("Usage: agent_triage.py i9|m5x2|jbm [--dry-run] [--all] [--days N] [--recheck]\n"
                  "       agent_triage.py cost [--days N]")
     source, dry = args[0], "--dry-run" in args
     _gmail["all"] = "--all" in args
@@ -427,8 +430,9 @@ def main():
     except Exception as ex:
         log(f"{source}: triage failed: {ex}")
         notify(f"ibx {source}", "agent triage failed, see agent_triage.log")
-        return
-    if total:
+        sys.exit(1)   # nonzero so the launchd wrapper's cron-alert fires
+    # --all re-reads every kept email, so total alone would banner every run.
+    if filtered:
         notify(f"ibx {source}", f"agent filtered {filtered} of {total}; {total - filtered} need you")
 
 

@@ -17,6 +17,11 @@ nothing new; that is expected. In the report, add one line for what the
 background runs filed today (m5x2 rows in `~/.config/ibx/agent_filtered.jsonl`
 with today's `ts`), listing their subjects like the triage's own.
 
+The same timer also runs `agent_triage.py jbm --all` on JM's personal Gmail
+(jonathan.b.mckay@gmail.com, the `ibx s897` card; set 2026-12-06), with
+personal-inbox criteria and no sender rules. Its filings are `jbm` rows in the
+same audit log; this skill's manual run and report stay m5x2-only.
+
 ## Run
 
 With `--dry-run` in the arguments, pass `--dry-run` to both commands and only

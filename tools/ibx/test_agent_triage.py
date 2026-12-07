@@ -1,5 +1,5 @@
 """agent_triage: verdict parsing must fail closed (keep), and only ibx i9 /
-ibx m5x2 timer starts may spawn a triage."""
+ibx m5x2 / ibx s897 timer starts may spawn a triage."""
 import importlib.util
 import sys
 from pathlib import Path
@@ -49,11 +49,12 @@ def test_parse_last_array_wins():
 
 def test_trigger_matches_ibx_timers_only():
     with mock.patch("subprocess.Popen") as popen:
-        for desc in ("ibx i9", "ibx - i9", "IBX M5X2", "ibx  -  m5x2"):
+        for desc in ("ibx i9", "ibx - i9", "IBX M5X2", "ibx  -  m5x2", "ibx s897"):
             toggl_cli._maybe_agent_triage(desc)
-        assert [c.args[0][2] for c in popen.call_args_list] == ["i9", "i9", "m5x2", "m5x2"]
+        assert [c.args[0][2] if c.args[0][0] != "ssh" else c.args[0][-1].split("agent_triage.py ")[1].split()[0]
+                for c in popen.call_args_list] == ["i9", "i9", "m5x2", "m5x2", "jbm"]
         popen.reset_mock()
-        for desc in ("ibx s897", "ibx i9 review", "teams", "ibx"):
+        for desc in ("ibx i9 review", "teams", "ibx"):
             toggl_cli._maybe_agent_triage(desc)
         popen.assert_not_called()
 
