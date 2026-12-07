@@ -101,7 +101,7 @@ def test_entry_grant_points_handler_uses_fallback_chain_in_source():
     the bare, no-safety-net proj_code() the original bug used."""
     m = _load_tui()
     src = inspect.getsource(m)
-    handler_start = src.index('@kb.add("escape", "enter")')
+    handler_start = src.index('def _done_entry_row(')  # the ⌥↵ tracked-entry path
     handler_src = src[handler_start:handler_start + 5200]
     assert "code = toggl_project_code(item.get(\"project_id\"), desc)" in handler_src
     assert "code = _calendar_fallback_code(desc, start, end)" in handler_src
