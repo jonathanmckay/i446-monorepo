@@ -25,6 +25,7 @@ object DataLayerPush {
             dataMap.putString(Neg1nConfig.KEY_DONE, status.done.joinToString(","))
             dataMap.putString(Neg1nConfig.KEY_NOT_DONE, status.notDone.joinToString(","))
             dataMap.putString(Neg1nConfig.KEY_ENDPOINT, endpoint)
+            dataMap.putString(Neg1nConfig.KEY_IBX_BADGE, status.ibxBadge)
             dataMap.putLong(Neg1nConfig.KEY_UPDATED_AT, updatedAtMillis)
         }.asPutDataRequest().setUrgent()
         dataClient.putDataItem(putRequest).await()

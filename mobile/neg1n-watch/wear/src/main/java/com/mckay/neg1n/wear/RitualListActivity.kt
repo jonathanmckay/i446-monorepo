@@ -109,9 +109,11 @@ class RitualListActivity : Activity() {
             // readLatest already applies the persisted swipe overlay.
             val status = DataLayerReader.readLatest(applicationContext)
             currentBlock = status.block
-            val items = status.notDone.mapNotNull { tag -> labelOf[tag]?.let { tag to it } }
+            val items = status.notDone.mapNotNull { tag ->
+                labelOf[tag]?.let { tag to RitualLabels.rowLabel(tag, it, status.ibxBadge) }
+            }
             Log.i(TAG, "RitualListActivity: loaded block=${status.block} not_done=${status.notDone} " +
-                "endpoint=${status.endpoint} -> ${items.size} row(s)")
+                "ibx=\"${status.ibxBadge}\" endpoint=${status.endpoint} -> ${items.size} row(s)")
             adapter.setItems(items)
             updateEmptyState()
         }

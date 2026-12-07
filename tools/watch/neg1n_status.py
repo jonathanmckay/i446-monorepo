@@ -43,6 +43,14 @@ DID_FAST = REPO / "tools" / "did" / "did-fast.py"
 sys.path.insert(0, str(REPO / "lib"))
 from neon import view as neon_view  # noqa: E402
 
+# dtd's inbox counters (2026-12-07, JM: "can -1 ibx use the counters that I'm
+# putting in dtd?"): the same badge dtd draws on the 😈 -1ibx card, from the
+# same per-host snapshots, so the watch's -1ibx row matches dtd on Ix.
+sys.path.insert(0, str(REPO / "tools" / "ibx"))
+import inbox_counts  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cardio_log  # noqa: E402
+
 # Block start hour (24h local) -> glyph. A block runs from its start hour up
 # to (not including) the next block's start hour. Mirrors g245/CLAUDE.md's
 # "-1₦ Block Rituals" table exactly (even-hour boundaries, not the
@@ -86,7 +94,24 @@ def block_header_line(text: str, glyph: str) -> str | None:
     return m.group(0) if m else None
 
 
+def ibx_badge() -> str:
+    """dtd's -1ibx card badge, e.g. "e5:1 e个:0 s5:0 s9:2" ('' when no fresh
+    snapshot). prefer_host is this host, as dtd running here passes."""
+    try:
+        badges = inbox_counts.read_badges(prefer_host=inbox_counts.host_slug())
+        return inbox_counts.card_badge("\U0001F608 -1ibx", badges)
+    except Exception:  # noqa: BLE001 — a badge must never break status
+        return ""
+
+
 def compute_status(now: datetime | None = None) -> dict:
+    out = _compute_status(now)
+    if "error" not in out:
+        out["ibx_badge"] = ibx_badge()
+    return out
+
+
+def _compute_status(now: datetime | None = None) -> dict:
     glyph = current_block(now)
     rituals = load_rituals()
     if glyph is None:
@@ -443,6 +468,21 @@ def api_hcmp():
         "prayers": _int(w.get("prayers")),
         "hcmp_minutes": _int(w.get("hcmp_minutes")),
     })
+
+
+@app.route("/api/cardio", methods=["POST"])
+def api_cardio():
+    """VO2max + resting HR from the phone's Health Connect (phone
+    CardioSync.kt): {"readings": [{"kind": "vo2max"|"rhr", "time_ms", "value",
+    "source"}]}. Merged into vault hcbi/hcbp/cardio-fitness.md (cardio_log)."""
+    body = request.get_json(silent=True) or {}
+    readings = body.get("readings")
+    if not isinstance(readings, list) or len(readings) > 5000:
+        return jsonify({"ok": False, "error": "readings must be a list"}), 400
+    try:
+        return jsonify({"ok": True, **cardio_log.apply_upload(readings)})
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(e)}), 500
 
 
 # The watch's own route when no phone is connected (2026-11-30, wear

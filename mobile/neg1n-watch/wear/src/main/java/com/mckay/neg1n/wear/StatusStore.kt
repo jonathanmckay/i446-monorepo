@@ -13,6 +13,8 @@ data class Neg1nStatus(
     val notDone: List<String>,
     val updatedAtMillis: Long,
     val endpoint: String?,
+    /** dtd's -1ibx inbox badge (RitualLabels), "" when none. */
+    val ibxBadge: String = "",
 )
 
 object StatusStore {
@@ -21,15 +23,17 @@ object StatusStore {
     private const val KEY_NOT_DONE = "not_done"
     private const val KEY_UPDATED_AT = "updated_at"
     private const val KEY_ENDPOINT = "endpoint"
+    private const val KEY_IBX_BADGE = "ibx_badge"
 
     fun save(context: Context, block: String?, done: List<String>, notDone: List<String>,
-              updatedAtMillis: Long, endpoint: String?) {
+              updatedAtMillis: Long, endpoint: String?, ibxBadge: String = "") {
         context.getSharedPreferences(Neg1nConfig.PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_BLOCK, block ?: "")
             .putString(KEY_DONE, done.joinToString(","))
             .putString(KEY_NOT_DONE, notDone.joinToString(","))
             .putLong(KEY_UPDATED_AT, updatedAtMillis)
             .putString(KEY_ENDPOINT, endpoint ?: "")
+            .putString(KEY_IBX_BADGE, ibxBadge)
             .apply()
     }
 
@@ -42,6 +46,7 @@ object StatusStore {
             .split(",").filter { it.isNotBlank() }
         val updatedAt = prefs.getLong(KEY_UPDATED_AT, 0L)
         val endpoint = prefs.getString(KEY_ENDPOINT, "")?.ifBlank { null }
-        return Neg1nStatus(block, done, notDone, updatedAt, endpoint)
+        val ibxBadge = prefs.getString(KEY_IBX_BADGE, "") ?: ""
+        return Neg1nStatus(block, done, notDone, updatedAt, endpoint, ibxBadge)
     }
 }

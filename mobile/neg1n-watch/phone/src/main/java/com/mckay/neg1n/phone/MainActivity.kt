@@ -48,6 +48,39 @@ class MainActivity : AppCompatActivity() {
 
         SyncScheduler.schedulePeriodic(this)
         handleEndpointExtra(intent)
+        cardioOnOpen()
+    }
+
+    /** Health Connect access for VO2max + resting HR (CardioSync): ask once
+     * per open until granted, then upload in the foreground, where a read is
+     * always allowed (the worker's background read needs the extra grant). */
+    private val healthPermissionRequest = registerForActivityResult(
+        androidx.health.connect.client.PermissionController.createRequestPermissionResultContract()
+    ) { granted ->
+        Log.i(TAG, "Health Connect grant result: $granted")
+        cardioUpload()
+    }
+
+    private fun cardioOnOpen() {
+        lifecycleScope.launch {
+            if (!CardioSync.available(this@MainActivity)) {
+                Log.e(TAG, "Health Connect unavailable on this phone")
+                return@launch
+            }
+            val missing = try { CardioSync.missingPermissions(this@MainActivity) } catch (e: Exception) {
+                Log.e(TAG, "Health Connect permission check failed", e); emptySet()
+            }
+            if (missing.isNotEmpty()) healthPermissionRequest.launch(missing) else cardioUpload()
+        }
+    }
+
+    private fun cardioUpload() {
+        val url = prefs.getString(Neg1nConfig.PREF_ENDPOINT, Neg1nConfig.DEFAULT_ENDPOINT)!!
+        lifecycleScope.launch {
+            val msg = withContext(Dispatchers.IO) { CardioSync.sync(this@MainActivity, url, force = true) }
+            Log.i(TAG, "MainActivity: $msg")
+            statusText.append("\n$msg")
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

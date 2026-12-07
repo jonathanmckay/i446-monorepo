@@ -51,7 +51,7 @@ object DirectApi {
             // its own fetch time: NudgeLogic only asks "how old is this".
             val now = System.currentTimeMillis()
             if (now >= StatusStore.load(context).updatedAtMillis) {
-                StatusStore.save(context, block, done, notDone, now, "direct")
+                StatusStore.save(context, block, done, notDone, now, "direct", j.optString("ibx_badge"))
             }
             Log.i(TAG, "DirectApi: status block=$block done=$done")
             true

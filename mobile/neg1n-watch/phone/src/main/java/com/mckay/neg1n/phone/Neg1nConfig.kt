@@ -13,6 +13,7 @@ object Neg1nConfig {
     const val KEY_NOT_DONE = "not_done"
     const val KEY_UPDATED_AT = "updated_at"
     const val KEY_ENDPOINT = "endpoint"
+    const val KEY_IBX_BADGE = "ibx_badge" // dtd's -1ibx inbox badge (tools/ibx/inbox_counts.py)
 
     const val PREFS_NAME = "neg1n_prefs"
     const val PREF_ENDPOINT = "endpoint_url"

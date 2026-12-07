@@ -58,4 +58,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
+    // VO2max + resting HR (CardioSync). alpha07: the newest that builds
+    // against compileSdk 34, the only platform installed on the build Macs.
+    implementation("androidx.health.connect:connect-client:1.1.0-alpha07")
 }

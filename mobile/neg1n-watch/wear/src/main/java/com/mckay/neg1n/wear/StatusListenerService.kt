@@ -37,7 +37,8 @@ class StatusListenerService : WearableListenerService() {
                         .split(",").filter { it.isNotBlank() }
                     val updatedAt = map.getLong(Neg1nConfig.KEY_UPDATED_AT)
                     val endpoint = map.getString(Neg1nConfig.KEY_ENDPOINT)?.ifBlank { null }
-                    StatusStore.save(applicationContext, block, done, notDone, updatedAt, endpoint)
+                    val ibxBadge = map.getString(Neg1nConfig.KEY_IBX_BADGE) ?: ""
+                    StatusStore.save(applicationContext, block, done, notDone, updatedAt, endpoint, ibxBadge)
                     neg1nChanged = true
                 }
                 Neg1nConfig.DATA_PATH_DAY_POINTS,

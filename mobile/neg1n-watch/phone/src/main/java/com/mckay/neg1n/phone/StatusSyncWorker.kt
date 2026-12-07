@@ -71,6 +71,10 @@ class StatusSyncWorker(appContext: Context, params: WorkerParameters) :
             DataLayerPush.pushHcmp(applicationContext, s)
         }
 
+        // VO2max + resting HR (CardioSync): throttled to every 3 h, never
+        // affects the -1n result.
+        Log.i(TAG, "Worker: " + CardioSync.sync(applicationContext, endpoint, force = false))
+
         return neg1nResult
     }
 

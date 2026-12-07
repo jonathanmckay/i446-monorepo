@@ -68,7 +68,8 @@ object DataLayerReader {
                             .split(",").filter { it.isNotBlank() }
                         val updatedAt = map.getLong(Neg1nConfig.KEY_UPDATED_AT)
                         val endpoint = map.getString(Neg1nConfig.KEY_ENDPOINT)?.ifBlank { null }
-                        val status = Neg1nStatus(block, done.toSet(), notDone, updatedAt, endpoint)
+                        val ibxBadge = map.getString(Neg1nConfig.KEY_IBX_BADGE) ?: ""
+                        val status = Neg1nStatus(block, done.toSet(), notDone, updatedAt, endpoint, ibxBadge)
                         // Keep StatusStore warm as a fallback for whenever
                         // the Data Layer client itself is unavailable — but
                         // only if this remote value is actually newer, so it
@@ -76,7 +77,7 @@ object DataLayerReader {
                         // readLatest's comment).
                         val local = StatusStore.load(context)
                         if (updatedAt >= local.updatedAtMillis) {
-                            StatusStore.save(context, block, done, notDone, updatedAt, endpoint)
+                            StatusStore.save(context, block, done, notDone, updatedAt, endpoint, ibxBadge)
                         }
                         return status
                     }
