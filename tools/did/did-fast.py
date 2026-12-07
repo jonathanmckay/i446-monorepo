@@ -204,6 +204,12 @@ SOCIAL_HCBP_HABIT = "s+hcbp"
 # would log minutes to its week cell and close its card.
 FAMILY_HCBP_TAG = "xk87"
 FAMILY_HCBP_HABIT = "s897"
+# Social time with the family along (JM 2026-12-06, "christmas cais thing
+# @s897 #xk87 should be 2x"): an @s897 item tagged #xk87 keeps its own s897
+# points and gets the same xk87 bonus, but no s897 companion (its own points
+# already are s897's). 一起饭 @s897 #xk87 is excluded: PROJECT_1N_COMPANIONS
+# already pays it to X and s897.
+FAMILY_BONUS_PROJECTS = {"s897"}
 # Points formulas from 1n+ row 5 ("expected points"): value = base + rate×min.
 # Default rate is 1/min ("1/m"); entries here override (".5/m", "15+1/m").
 # Keys are header_normalize()d (lowercase).
@@ -4408,19 +4414,26 @@ def _is_later_split_part(r) -> bool:
 
 
 def _family_hcbp_bonus(r) -> None:
-    """The xk87 1分/min bonus of an @hcbp #xk87 item (FAMILY_HCBP_TAG), added
-    to the item's own fen_extra so step 5 appends it to the xk87 0分 column
-    and the block total counts it. tag_habit_companions runs once per batch,
-    so this is one bonus per item. An hcbp item never splits
-    per block (its points go through hcbi), so no clone copies it twice."""
+    """The xk87 1分/min bonus of an @hcbp or @s897 item tagged #xk87
+    (FAMILY_HCBP_TAG / FAMILY_BONUS_PROJECTS), added to the item's own
+    fen_extra so step 5 appends it to the xk87 0分 column and the block total
+    counts it. tag_habit_companions runs once per batch, so this is one bonus
+    per item; split_results_by_block prorates fen_extra across its per-block
+    clones. When the item's own points already go to X (a matched card
+    labelled xk87), the bonus merges into fen_points instead: a second
+    (X, n) would share the 0fen:{tid}@{date}:X idempotency key and the
+    daemon would drop it as a replay (rubber duck 2026-12-06)."""
     it = r.item
     minutes = (time_range_minutes(*it.time_range) if it.time_range
                else it.time_value)
     col = LABEL_TO_0FEN[FAMILY_HCBP_TAG]
     if not minutes or minutes <= 0:
-        print(f"⚠ {it.name}: #{FAMILY_HCBP_TAG} @hcbp earns a 1分/min xk87 "
+        print(f"⚠ {it.name}: #{FAMILY_HCBP_TAG} @{it.project_override} earns a 1分/min xk87 "
               f"bonus but this item has no range or minutes — bonus NOT "
               f"credited", file=sys.stderr)
+        return
+    if r.fen_col == col:
+        r.fen_points = (r.fen_points or 0) + int(minutes)
         return
     r.fen_extra = list(r.fen_extra) + [(col, int(minutes))]
 
@@ -4459,6 +4472,11 @@ def tag_habit_companions(routes: list, headers: dict, tq: dict, *,
         if ((it.project_override or "").lower() == SOCIAL_HCBP_PROJECT
                 and FAMILY_HCBP_TAG in {str(t).lower() for t in it.toggl_tags or []}):
             earners.append((f"{FAMILY_HCBP_TAG} @{SOCIAL_HCBP_PROJECT}", FAMILY_HCBP_HABIT))
+            _family_hcbp_bonus(r)
+        elif ((it.project_override or "").lower() in FAMILY_BONUS_PROJECTS
+                and not _proj_habit
+                and FAMILY_HCBP_TAG in {str(t).lower() for t in it.toggl_tags or []}):
+            # @s897 #xk87: its own points are already s897's, so bonus only.
             _family_hcbp_bonus(r)
         for tag, habit in earners:
             # `have` holds alias-RESOLVED headers ("relax {60}"), so resolve
@@ -4543,7 +4561,13 @@ def split_results_by_block(fast: list) -> list:
                 c_item.points_override = seg_pts
             c = copy.copy(r)
             c.item = c_item
-            c.fen_extra = list(r.fen_extra)
+            # Prorate the extra columns like seg_pts (the last segment takes
+            # the remainder): a copied list paid an @s897 #xk87 bonus once
+            # per block (rubber duck 2026-12-06).
+            c.fen_extra = [(col, pts - sum(pts * time_range_minutes(*s_[1:]) // total_min
+                                           for s_ in segs[:-1]) if last
+                            else pts * seg_min // total_min)
+                           for col, pts in r.fen_extra]
             if r.step in ("variable", "todoist"):
                 if not _0n_domain_header(r.fen_col):
                     c.fen_points = seg_pts

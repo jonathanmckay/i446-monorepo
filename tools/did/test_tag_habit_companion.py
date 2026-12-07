@@ -309,7 +309,7 @@ def test_xk87_hcbp_s897_not_doubled_when_typed_too(df):
 
 @pytest.mark.parametrize("text", [
     "bike ride 1400-1500 @hcbp [40]",             # no tag
-    "dinner 1400-1500 @s897 #xk87 [40]",          # not exercise
+    "dinner 1400-1500 @s897 [40]",                # no tag
 ])
 def test_no_xk87_bonus_without_both_hcbp_and_the_tag(df, text):
     routes, comps = _soc(df, text)
@@ -328,3 +328,36 @@ def test_hcbi_routed_bonus_is_reported_so_undo_strips_it():
     src = (_HERE / "did-fast.py").read_text()
     rec = src[src.index('entry["0fen"] = fen_entry'):]
     assert "elif _hcbi_domain_col(r.fen_col) and any(p > 0 for _, p in r.fen_extra)" in rec[:400]
+
+
+# @s897 #xk87 (JM 2026-12-06: "christmas cais thing should be 2x"): own s897
+# points plus the xk87 bonus, no s897 companion.
+def test_xk87_on_an_s897_entry_earns_an_xk87_bonus_only(df):
+    routes, comps = _soc(df, "christmas cais thing 1448-1531 @s897 #xk87")
+    (parent,) = routes
+    assert parent.fen_col == "Y"
+    assert parent.fen_extra == [("X", 43)]
+    assert comps == []
+
+
+def test_meal_at_s897_with_xk87_gets_no_extra_bonus(df):
+    routes, comps = _meal(df, "一起饭 60 @s897 #xk87")
+    assert routes[0].fen_extra == []                  # 一起饭 already pays X
+
+
+def test_bonus_merges_when_own_points_already_go_to_x(df):
+    """A matched xk87-labelled card puts the item's own points in X; a second
+    (X, n) extra would share its idempotency key and be dropped."""
+    items = df.parse_input("cais thing 1448-1531 @s897 #xk87")
+    df.infer_range_blocks(items)
+    (r,) = df.route_items(items, SOC_HEADERS, SOC_TQ, skip_todoist=True)
+    r.fen_col, before = "X", r.fen_points
+    df._family_hcbp_bonus(r)
+    assert r.fen_extra == [] and r.fen_points == before + 43
+
+
+def test_split_prorates_the_bonus_instead_of_copying_it(df):
+    routes, _ = _soc(df, "cais gala 1400-1630 @s897 #xk87")   # 未 → 申, 150 min
+    parts = df.split_results_by_block(routes)
+    assert len(parts) == 2
+    assert sum(p for x in parts for c, p in x.fen_extra if c == "X") == 150
