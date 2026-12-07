@@ -10,9 +10,11 @@ The m5x2 inbox is Gmail on the m5c7 account (m5x2.com mail lands there).
 Read `tools/ibx/PRINCIPLES.md` once if you haven't: filing is conservative,
 reversible (label + remove INBOX, never delete) and logged; when in doubt, keep.
 
-**This pass also runs on its own** every 5 min, 06:00–22:59 (launchd
-`com.jm.ibxm5x2-auto` → `scripts/ibxm5x2-auto.sh`, log
-`~/Library/Logs/ibxm5x2-auto.log`; set 2026-12-01). A manual run mostly finds
+**This pass also runs on its own** whenever new mail lands, 06:00–22:59: the
+60 s counts cycle (`ibx0.py --counts`) starts `scripts/ibxm5x2-auto.sh` for the
+account that got it, and launchd `com.jm.ibxm5x2-auto` runs it every 30 min as
+a safety net (log `~/Library/Logs/ibxm5x2-auto.log`; set 2026-12-01, new-mail
+trigger 2026-12-07). A manual run mostly finds
 nothing new; that is expected. In the report, add one line for what the
 background runs filed today (m5x2 rows in `~/.config/ibx/agent_filtered.jsonl`
 with today's `ts`), listing their subjects like the triage's own.

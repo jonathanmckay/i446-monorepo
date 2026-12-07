@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <!-- /ibxm5x2 on a timer (2026-12-01): weekly-update links, agent triage of the
-     m5x2 inbox, badge refresh, every 5 min; the script skips 23:00–05:59.
+     m5x2 inbox, badge refresh, every 30 min as a safety net behind the new-mail trigger in ibx0.py --counts (2026-12-07); the script skips 23:00–05:59.
      Install: cp to ~/Library/LaunchAgents, launchctl bootstrap gui/$(id -u) <plist> -->
 <dict>
 	<key>EnvironmentVariables</key>
@@ -24,7 +24,7 @@
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StartInterval</key>
-	<integer>300</integer>
+	<integer>1800</integer>
 	<key>ProcessType</key>
 	<string>Background</string>
 	<key>StandardErrorPath</key>

@@ -2145,10 +2145,82 @@ def _own_snapshot():
 UNCHANGED_REWRITE_S = 270
 
 
+# New-mail triage trigger (JM 2026-12-07: run the inbox filter "based on" new
+# mail rather than every 5 min, "but still gives me the right freshness"). The
+# 60 s counts cycle already lists each Gmail inbox; when an account shows a
+# message id it has not triggered on, it starts scripts/ibxm5x2-auto.sh for
+# that account in the background. com.jm.ibxm5x2-auto stays as a 30 min
+# safety net for a run that fails after its ids were recorded.
+TRIAGE_ACCOUNTS = {"m5c7": "m5x2", "gmail": "jbm"}      # Gmail account -> agent_triage source
+TRIAGE_STATE = Path.home() / ".config" / "ibx" / "triage-trigger.json"
+TRIAGE_LOCK = Path.home() / ".config" / "ibx" / "agent_triage.{}.lock"   # agent_triage's own
+TRIAGE_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "ibxm5x2-auto.sh"
+TRIAGE_LOG = Path.home() / "Library" / "Logs" / "ibxm5x2-auto.log"
+TRIAGE_HOURS = (6, 23)                                   # the script's own gate: 06:00-22:59
+
+
+def _triage_busy(source):
+    """True while agent_triage holds its lock for `source` (a timer, triggered
+    or manual /ibxm5x2 run). Probed without blocking, then released."""
+    import fcntl
+    path = Path(str(TRIAGE_LOCK).format(source))
+    if not path.exists():
+        return False
+    with open(path, "a") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(f, fcntl.LOCK_UN)
+    return False
+
+
+def _trigger_triage(items, channel_ok, now=None, spawn=None):
+    """Start triage for each Gmail account showing a message id not seen at its
+    last trigger. Skips an account whose fetch failed this cycle, one whose
+    triage is already running (its ids stay unrecorded, so the next cycle
+    retries), and the hours the script itself skips (overnight mail then
+    triggers on the first cycle after 06:00). Returns the sources started."""
+    now = now or datetime.now()
+    if not (TRIAGE_HOURS[0] <= now.hour < TRIAGE_HOURS[1]):
+        return []
+    ids = {acct: set() for acct in TRIAGE_ACCOUNTS}
+    for it in items or []:
+        if it.get("type") != "email":
+            continue
+        em = (it.get("_data") or {}).get("email") or {}
+        if em.get("_account") in ids and em.get("id"):
+            ids[em["_account"]].add(em["id"])
+    try:
+        seen = json.loads(TRIAGE_STATE.read_text())
+    except Exception:
+        seen = {}
+    due = [acct for acct, cur in ids.items()
+           if channel_ok.get(f"gmail:{acct}") and cur - set(seen.get(acct, []))
+           and not _triage_busy(TRIAGE_ACCOUNTS[acct])]
+    if not due:
+        return []
+    sources = [TRIAGE_ACCOUNTS[a] for a in due]
+    if spawn is None:
+        env = {k: v for k, v in os.environ.items() if k != "IBX_HEADLESS"}
+        env["IBX_NO_TRIGGER"] = "1"
+        with open(TRIAGE_LOG, "a") as log:
+            subprocess.Popen(["/bin/bash", str(TRIAGE_SCRIPT), *sources], stdout=log, stderr=log,
+                             stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+    else:
+        spawn(sources)
+    for acct in due:
+        seen[acct] = sorted(ids[acct])
+    TRIAGE_STATE.parent.mkdir(parents=True, exist_ok=True)
+    TRIAGE_STATE.write_text(json.dumps(seen))
+    print(json.dumps({"triggered": sources}))
+    return sources
+
+
 def headless_counts(timeout=60, if_older=0):
     """--counts: one quiet fetch cycle, write the per-habit snapshot for dtd,
     never close anything (see the auto-close rules above). Run by launchd on
-    ix every 5 min (scripts/launchd/com.jm.ibx-counts.plist; not cron, whose
+    ix every 60 s (scripts/launchd/com.jm.ibx-counts.plist; not cron, whose
     install hangs on a macOS permission dialog) so the badges stay fresh while
     no ibx tab is open.
 
@@ -2169,8 +2241,8 @@ def headless_counts(timeout=60, if_older=0):
         return
     os.environ["IBX_HEADLESS"] = "1"
     signal.signal(signal.SIGALRM, lambda *_: os._exit(3))
-    # Never hang a launchd slot on a stuck source. Well under the 5 min cadence,
-    # so two runs cannot overlap.
+    # Never hang a launchd slot on a stuck source. launchd never starts a job
+    # that is still running, so a slow cycle delays the next 60 s tick, no overlap.
     signal.alarm(150)
     quiet = Console(file=io.StringIO())
     mods = [_ibx, _imsg, _slack]
@@ -2184,9 +2256,15 @@ def headless_counts(timeout=60, if_older=0):
     global console
     console = quiet
     items, returned = _fetch_cycle(skip_triage=True, timeout=timeout)
+    raw = items                                 # the trigger sees the whole inbox, day-skips included
     items = _drop_day_skipped(_drop_outside_block(items))
     snap = _ic.carry_forward(_ic.build_snapshot(items, _cycle_channel_ok(returned)), prev)
     signal.alarm(0)
+    if not os.environ.get("IBX_NO_TRIGGER"):
+        try:
+            _trigger_triage(raw, _cycle_channel_ok(returned))
+        except Exception as e:                  # the badge must not depend on the trigger
+            print(json.dumps({"trigger_error": str(e)}))
     if (prev is not None and prev_age is not None
             and prev.get("habits") == snap["habits"]
             and 0 <= prev_age < UNCHANGED_REWRITE_S):
