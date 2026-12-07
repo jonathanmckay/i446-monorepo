@@ -36,12 +36,43 @@ class NudgeLogicTest {
     }
 
     @Test
-    fun `not due before 30 minutes or after the 15-minute window`() {
+    fun `not due before 30 minutes, still due for the rest of the block`() {
         val open = status("巳", emptySet(), at(8, 29))
         assertEquals(NudgeLogic.Decision.NotDue, NudgeLogic.decide(at(8, 29), open, zone))
         assertTrue(NudgeLogic.decide(at(8, 44), open.copy(updatedAtMillis = at(8, 40)), zone) is NudgeLogic.Decision.Nudge)
-        assertEquals(NudgeLogic.Decision.NotDue,
-            NudgeLogic.decide(at(8, 45), open.copy(updatedAtMillis = at(8, 44)), zone))
+        // 2026-12-07: a late alarm or refresh still buzzes; the old 15-minute
+        // window made a Doze-delayed alarm a silent block.
+        assertTrue(NudgeLogic.decide(at(9, 50), open.copy(updatedAtMillis = at(9, 45)), zone) is NudgeLogic.Decision.Nudge)
+        assertEquals(NudgeLogic.Decision.Stale, NudgeLogic.decide(at(9, 59), open, zone))
+    }
+
+    // "If -1n is not completely done, or you are not sure, buzz" (2026-12-07).
+    @Test
+    fun `not sure buzzes - at once from the alarm, after the grace from a refresh`() {
+        val slot = NudgeLogic.slotAt(at(8, 30), zone)!!
+        assertTrue(NudgeLogic.buzzUnknown(at(8, 30), slot, fromAlarm = true))
+        assertTrue(!NudgeLogic.buzzUnknown(at(8, 34), slot, fromAlarm = false))
+        assertTrue(NudgeLogic.buzzUnknown(at(8, 35), slot, fromAlarm = false))
+        assertTrue(NudgeLogic.buzzUnknown(at(9, 40), slot, fromAlarm = false))
+        // Never-synced watch (no status at all) is Stale, not silent.
+        assertEquals(NudgeLogic.Decision.Stale,
+            NudgeLogic.decide(at(8, 40), Neg1nStatus(null, emptySet(), emptyList(), 0L, null), zone))
+    }
+
+    @Test
+    fun `only a fresh all-done status is silent`() {
+        val now = at(8, 30)
+        val four = status("巳", allTags.toSet() - "-1l", now - 60_000)
+        assertEquals(NudgeLogic.Decision.Nudge("巳", listOf("-1l")), NudgeLogic.decide(now, four, zone))
+        assertEquals(NudgeLogic.Decision.Stale,
+            NudgeLogic.decide(now, status("巳", allTags.toSet(), at(8, 5)), zone))
+    }
+
+    @Test
+    fun `the title counts minutes into the block`() {
+        val slot = NudgeLogic.slotAt(at(8, 30), zone)!!
+        assertEquals(30L, NudgeLogic.minutesIn(at(8, 30), slot))
+        assertEquals(77L, NudgeLogic.minutesIn(at(9, 17), slot))
     }
 
     @Test
@@ -65,12 +96,12 @@ class NudgeLogicTest {
     }
 
     @Test
-    fun `test mode is quiet before 30 minutes and outside block hours, and says late after the window`() {
+    fun `test mode is quiet before 30 minutes and outside block hours`() {
         val done = status("巳", allTags.toSet(), at(8, 29))
         val slot = NudgeLogic.slotAt(at(8, 29), zone)
         assertNull(NudgeLogic.testNote(NudgeLogic.decide(at(8, 29), done, zone), at(8, 29), slot))
-        assertEquals("late, past the 15-minute window",
-            NudgeLogic.testNote(NudgeLogic.decide(at(8, 50), done, zone), at(8, 50), slot))
+        assertEquals("all done",
+            NudgeLogic.testNote(NudgeLogic.decide(at(8, 50), done.copy(updatedAtMillis = at(8, 49)), zone), at(8, 50), slot))
         assertNull(NudgeLogic.testNote(NudgeLogic.Decision.NotDue, at(23, 0), NudgeLogic.slotAt(at(23, 0), zone)))
     }
 

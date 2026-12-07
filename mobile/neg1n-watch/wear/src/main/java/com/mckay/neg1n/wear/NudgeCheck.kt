@@ -178,17 +178,17 @@ object NudgeCheck {
         when (d) {
             is NudgeLogic.Decision.Nudge -> {
                 if (slot == null || !claim(context, slot)) return
-                post(context, slot, d.missing)
+                post(context, slot, d.missing, nowMillis)
             }
             NudgeLogic.Decision.AllDone -> slot?.let { markHandled(context, it) }
-            // Fail loud (2026-11-30): when the alarm itself, after asking the
-            // phone and then Ix directly, still has nothing current, buzz
-            // "status unknown" rather than stay silent. Until then a phone
-            // left at home meant no reminders at all. A complication refresh
-            // finding stale data still holds: the alarm is the one that decides.
+            // Fail loud (2026-11-30, widened 2026-12-07): no current status
+            // means "not sure", and not sure buzzes "status unknown". The
+            // alarm (after asking the phone and Ix) buzzes at once; a
+            // complication refresh holds for STALE_GRACE_MIN, then buzzes
+            // too, so a lost or late alarm no longer means a silent block.
             NudgeLogic.Decision.Stale ->
-                if (fromAlarm && slot != null && claim(context, slot)) {
-                    postUnknown(context, slot)
+                if (slot != null && NudgeLogic.buzzUnknown(nowMillis, slot, fromAlarm) && claim(context, slot)) {
+                    postUnknown(context, slot, nowMillis)
                 } else {
                     Log.i(TAG, "Nudge: status stale (block=${status.block} updatedAt=${status.updatedAtMillis}), holding")
                 }
@@ -226,8 +226,7 @@ object NudgeCheck {
     ) {
         if (slot == null || nowMillis >= prefs(context).getLong(PREF_ALWAYS_UNTIL, 0L)) return
         val note = NudgeLogic.testNote(d, nowMillis, slot) ?: return
-        if (d is NudgeLogic.Decision.Stale && fromAlarm) return // the real "status unknown" nudge spoke
-        if (d is NudgeLogic.Decision.Stale && !fromAlarm && nowMillis < slot.nudgeAt + 60_000L) return
+        if (d is NudgeLogic.Decision.Stale) return // the real "status unknown" nudge speaks (now or after the grace)
         synchronized(this) { // the alarm coroutine and a complication refresh can race here
             if (prefs(context).getLong(PREF_ALWAYS_SLOT, 0L) == slot.startMillis) return
             prefs(context).edit().putLong(PREF_ALWAYS_SLOT, slot.startMillis).apply()
@@ -292,19 +291,19 @@ object NudgeCheck {
         Log.i(TAG, "Nudge: test posted")
     }
 
-    private fun post(context: Context, slot: NudgeLogic.Slot, missing: List<String>) {
+    private fun post(context: Context, slot: NudgeLogic.Slot, missing: List<String>, nowMillis: Long) {
         val labelOf = Neg1nConfig.RITUALS.associate { (tag, label, _) -> tag to label }
         notify(context, slot,
-            "-1n ${slot.block} · ${missing.size} left at 30m",
+            "-1n ${slot.block} · ${missing.size} left at ${NudgeLogic.minutesIn(nowMillis, slot)}m",
             missing.joinToString(" · ") { labelOf[it] ?: it })
         Log.i(TAG, "Nudge: posted for ${slot.block}, missing=$missing")
     }
 
     /** The fail-loud nudge: same id, channel and buzz as a real one, so a
      * fresh all-done status later in the block clears it (see onStatus). */
-    private fun postUnknown(context: Context, slot: NudgeLogic.Slot) {
+    private fun postUnknown(context: Context, slot: NudgeLogic.Slot, nowMillis: Long) {
         notify(context, slot,
-            "-1n ${slot.block} · status unknown at 30m",
+            "-1n ${slot.block} · status unknown at ${NudgeLogic.minutesIn(nowMillis, slot)}m",
             "phone and Ix unreachable · check rituals")
         Log.i(TAG, "Nudge: posted status-unknown for ${slot.block}")
     }

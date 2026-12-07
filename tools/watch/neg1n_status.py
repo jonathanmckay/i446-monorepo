@@ -128,23 +128,57 @@ PRAYER_TAG_PREFIX = "ص:"
 PRAYER_TAP_TTL_MS = 10 * 60 * 1000   # older than this: a retry that outlived its moment
 PRAYER_NONCES = Path.home() / ".local" / "state" / "jm" / "neg1n-prayer-nonces.json"
 PRAYER_NONCES_KEPT = 50
+# Set from the watch's stepper (2026-12-07): "ص:<ms>=<n>" sets today's count
+# to n through the same salat-fast.py (`salat-fast.py n`). The count rides
+# AFTER the nonce so a server without this code reads it as a "bad" nonce and
+# answers ok:true, never a 400 the phone would retry. A +1 tapped before the
+# last applied set but delivered after it (phone retry) is "superseded": the
+# set is absolute, so that +1 is already in it or was meant to be replaced.
+PRAYER_SET_MAX = 50
+PRAYER_LAST_SET = PRAYER_NONCES.with_name("neg1n-prayer-last-set")
 SALAT_FAST = REPO / "tools" / "did" / "salat-fast.py"
 _prayer_lock = threading.Lock()
 
 
-def prayer_tap_plan(tag: str, now_ms: int, claimed) -> str | None:
+def prayer_tag_parts(tag: str) -> tuple[str, int | None]:
+    """(nonce, set count or None for +1) of a prayer tag; raises ValueError
+    when unusable."""
+    nonce, sep, count = tag[len(PRAYER_TAG_PREFIX):].partition("=")
+    if not (nonce.isascii() and nonce.isdigit()):
+        raise ValueError(nonce)
+    if not sep:
+        return nonce, None
+    if not (count.isascii() and count.isdigit()) or int(count) > PRAYER_SET_MAX:
+        raise ValueError(count)
+    return nonce, int(count)
+
+
+def prayer_tap_plan(tag: str, now_ms: int, claimed, last_set_ms: int = 0) -> str | None:
     """What to do with a /complete tag. None: not a prayer tap (a ritual).
-    'bad': prayer prefix, unusable nonce. 'stale': tapped more than
+    'bad': prayer prefix, unusable nonce or count. 'stale': tapped more than
     PRAYER_TAP_TTL_MS away from now (a retry hours later must not credit
-    another day). 'dup': this tap was already claimed. 'run': increment."""
+    another day). 'dup': this tap was already claimed. 'superseded': a +1
+    tapped no later than the last applied set. 'run': increment. 'set': set."""
     if not tag.startswith(PRAYER_TAG_PREFIX):
         return None
-    nonce = tag[len(PRAYER_TAG_PREFIX):]
-    if not (nonce.isascii() and nonce.isdigit()):
+    try:
+        nonce, count = prayer_tag_parts(tag)
+    except ValueError:
         return "bad"
     if abs(now_ms - int(nonce)) > PRAYER_TAP_TTL_MS:
         return "stale"
-    return "dup" if nonce in claimed else "run"
+    if nonce in claimed:
+        return "dup"
+    if count is not None:
+        return "set"
+    return "superseded" if int(nonce) <= last_set_ms else "run"
+
+
+def _load_last_set() -> int:
+    try:
+        return int(PRAYER_LAST_SET.read_text().strip())
+    except Exception:  # noqa: BLE001 — missing or torn = no set yet
+        return 0
 
 
 def _load_prayer_nonces() -> list:
@@ -162,19 +196,24 @@ def _prayer_tap(tag: str):
 def _prayer_apply(tag: str) -> dict:
     with _prayer_lock:
         claimed = _load_prayer_nonces()
-        plan = prayer_tap_plan(tag, int(time.time() * 1000), claimed)
+        plan = prayer_tap_plan(tag, int(time.time() * 1000), claimed, _load_last_set())
         ran_ok, tail = None, ""
-        if plan == "run":
+        if plan in ("run", "set"):
+            nonce, count = prayer_tag_parts(tag)
             # Claim first, persist, THEN run: a crash or timeout mid-run
             # leaves the nonce claimed, never a second increment.
-            claimed = (claimed + [tag[len(PRAYER_TAG_PREFIX):]])[-PRAYER_NONCES_KEPT:]
+            claimed = (claimed + [nonce])[-PRAYER_NONCES_KEPT:]
             PRAYER_NONCES.parent.mkdir(parents=True, exist_ok=True)
             tmp = PRAYER_NONCES.with_suffix(".json.tmp")
             tmp.write_text(json.dumps(claimed))
             os.replace(tmp, PRAYER_NONCES)
+            cmd = ["/usr/bin/python3", str(SALAT_FAST)]
+            if count is not None:
+                cmd.append(str(count))
+                if int(nonce) > _load_last_set():
+                    PRAYER_LAST_SET.write_text(nonce)
             try:
-                proc = subprocess.run(["/usr/bin/python3", str(SALAT_FAST)],
-                                      capture_output=True, text=True, timeout=60)
+                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
                 ran_ok = proc.returncode == 0
                 tail = (proc.stdout + proc.stderr).strip()[-300:]
             except Exception as e:  # noqa: BLE001

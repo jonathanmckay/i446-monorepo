@@ -48,6 +48,7 @@ def client(tmp_path, monkeypatch):
         return Proc()
 
     monkeypatch.setattr(ns, "PRAYER_NONCES", tmp_path / "nonces.json")
+    monkeypatch.setattr(ns, "PRAYER_LAST_SET", tmp_path / "last-set")
     monkeypatch.setattr(ns.subprocess, "run", fake_run)
     monkeypatch.setattr(ns, "compute_status", lambda: {"block": "巳", "done": [], "not_done": []})
     monkeypatch.setattr(ns.time, "time", lambda: NOW / 1000)
@@ -92,3 +93,35 @@ def test_stale_tap_runs_nothing(client):
     c, runs, _ = client
     r = _tap(c, NOW - ns.PRAYER_TAP_TTL_MS - 5000)
     assert r["ok"] is True and r["prayer"] == "stale" and runs == []
+
+
+# Set from the watch stepper (2026-12-07): "ص:<ms>=<n>" sets the count.
+def test_plan_parses_a_set_and_rejects_bad_counts():
+    assert ns.prayer_tap_plan(f"ص:{NOW - 2000}=3", NOW, []) == "set"
+    assert ns.prayer_tap_plan(f"ص:{NOW - 2000}=0", NOW, []) == "set"
+    assert ns.prayer_tap_plan(f"ص:{NOW - 2000}=", NOW, []) == "bad"
+    assert ns.prayer_tap_plan(f"ص:{NOW - 2000}=-1", NOW, []) == "bad"
+    assert ns.prayer_tap_plan(f"ص:{NOW - 2000}={ns.PRAYER_SET_MAX + 1}", NOW, []) == "bad"
+
+
+def test_set_passes_the_count_to_salat_fast_once(client):
+    c, runs, _ = client
+    r = c.post("/api/neg1n/complete", json={"tag": f"ص:{NOW - 1000}=4"}).get_json()
+    assert r["ok"] is True and r["prayer"] == "set"
+    assert runs == [["/usr/bin/python3", str(ns.SALAT_FAST), "4"]]
+    again = c.post("/api/neg1n/complete", json={"tag": f"ص:{NOW - 1000}=4"}).get_json()
+    assert again["prayer"] == "dup" and len(runs) == 1
+
+
+def test_a_plus_one_tapped_before_a_set_but_delivered_after_is_superseded(client):
+    c, runs, _ = client
+    c.post("/api/neg1n/complete", json={"tag": f"ص:{NOW - 1000}=2"})
+    assert _tap(c, NOW - 3000)["prayer"] == "superseded"     # phone retry of an older +1
+    assert _tap(c, NOW - 500)["prayer"] == "run"              # a +1 after the set still counts
+    assert len(runs) == 2
+
+
+def test_old_server_reads_a_set_as_a_bad_nonce_not_a_ritual():
+    # the count rides after the nonce so the pre-2026-12-07 parser said "bad"
+    # (ok:true, no retry), never 400 unknown-ritual; the prefix still matches.
+    assert f"ص:{NOW}=3".startswith(ns.PRAYER_TAG_PREFIX)

@@ -19,7 +19,12 @@ object PrayerCount {
     /** A second tap this soon is a double-touch, not a second prayer. */
     const val DEBOUNCE_MS = 5_000L
 
-    data class Optimistic(val count: Int, val tapAtMillis: Long)
+    /** Highest count the stepper offers; the server rejects above 50 too. */
+    const val SET_MAX = 50
+
+    /** `exact`: from the stepper (a set), so it is shown as is, not as
+     * max(synced, own): a set may be lower than the synced count. */
+    data class Optimistic(val count: Int, val tapAtMillis: Long, val exact: Boolean = false)
 
     private fun sameDay(a: Long, b: Long, zone: ZoneId) =
         Instant.ofEpochMilli(a).atZone(zone).toLocalDate() == Instant.ofEpochMilli(b).atZone(zone).toLocalDate()
@@ -38,17 +43,27 @@ object PrayerCount {
      * synced value untouched, exactly as before taps existed. */
     fun shown(remote: Int?, remoteUpdatedAt: Long, opt: Optimistic?, now: Long, zone: ZoneId): Int? {
         val o = live(opt, remoteUpdatedAt, now, zone) ?: return remote
+        if (o.exact) return o.count
         return maxOf(remoteToday(remote, remoteUpdatedAt, now, zone) ?: 0, o.count)
     }
 
     /** The count to show after a tap delivered at `now`. */
     fun afterTap(remote: Int?, remoteUpdatedAt: Long, opt: Optimistic?, now: Long, zone: ZoneId): Optimistic {
-        val base = maxOf(
-            remoteToday(remote, remoteUpdatedAt, now, zone) ?: 0,
-            live(opt, remoteUpdatedAt, now, zone)?.count ?: 0,
-        )
+        val o = live(opt, remoteUpdatedAt, now, zone)
+        if (o != null && o.exact) return Optimistic(o.count + 1, now, exact = true)
+        val base = maxOf(remoteToday(remote, remoteUpdatedAt, now, zone) ?: 0, o?.count ?: 0)
         return Optimistic(base + 1, now)
     }
+
+    /** The count to show after a set to `n` delivered at `now`. */
+    fun afterSet(n: Int, now: Long): Optimistic = Optimistic(n.coerceIn(0, SET_MAX), now, exact = true)
+
+    /** One stepper move (button or crown), held inside 0..SET_MAX. */
+    fun step(current: Int, delta: Int): Int = (current + delta).coerceIn(0, SET_MAX)
+
+    /** The set's tag: the count AFTER the nonce, so a server that predates
+     * sets reads a bad nonce (ok, no write, no phone retry). */
+    fun setTag(n: Int, now: Long): String = "ص:$now=${n.coerceIn(0, SET_MAX)}"
 
     fun debounced(lastTapAt: Long, now: Long): Boolean = now - lastTapAt in 0 until DEBOUNCE_MS
 }

@@ -25,6 +25,9 @@ private const val RECONCILE_DELAY_MS = 3000L
 private const val GOAL_RITUAL_TAG = "-1g"
 private const val GOAL_INPUT_KEY = "neg1n_goal"
 private const val REQ_GOAL_INPUT = 41
+/** -1l and -1t will take voice input (JM, 2026-12-07); placeholder only:
+ * the row shows a mic and a tap says so. Swipe-to-complete is unchanged. */
+private val VOICE_PLACEHOLDER_TAGS = setOf("-1l", "-1t")
 
 /** Opened by tapping the complication: the current block's not-yet-done
  * rituals as a swipeable list. Swipe RIGHT completes one — relays the
@@ -65,8 +68,15 @@ class RitualListActivity : Activity() {
         pendingCompletions = PendingCompletions.fromPrefs(applicationContext)
         // Tap (not swipe) on the -1g row opens Wear's system text entry
         // (keyboard + voice dictation) for this block's goal -- see
-        // openGoalInput/onActivityResult. Other rows ignore taps.
-        adapter = RitualAdapter(colorOf) { tag -> if (tag == GOAL_RITUAL_TAG) openGoalInput() }
+        // openGoalInput/onActivityResult. -1l/-1t taps show the voice
+        // placeholder toast; other rows ignore taps.
+        adapter = RitualAdapter(colorOf, VOICE_PLACEHOLDER_TAGS) { tag ->
+            when (tag) {
+                GOAL_RITUAL_TAG -> openGoalInput()
+                in VOICE_PLACEHOLDER_TAGS ->
+                    Toast.makeText(this, "$tag voice input: coming", Toast.LENGTH_SHORT).show()
+            }
+        }
         val recycler = findViewById<RecyclerView>(R.id.ritualList)
         recycler.layoutManager = LinearLayoutManager(this)
         recycler.adapter = adapter

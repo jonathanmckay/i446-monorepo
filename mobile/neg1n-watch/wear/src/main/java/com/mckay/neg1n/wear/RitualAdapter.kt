@@ -11,6 +11,8 @@ import androidx.recyclerview.widget.RecyclerView
  * rendering. */
 class RitualAdapter(
     private val colorOf: (String) -> Int,
+    /** Tags that show the mic placeholder (voice input not built yet). */
+    private val voiceTags: Set<String> = emptySet(),
     private val onClick: (String) -> Unit = {},
 ) : RecyclerView.Adapter<RitualAdapter.ViewHolder>() {
 
@@ -19,6 +21,7 @@ class RitualAdapter(
     class ViewHolder(itemView: android.view.View) : RecyclerView.ViewHolder(itemView) {
         val dot: android.view.View = itemView.findViewById(R.id.colorDot)
         val label: TextView = itemView.findViewById(R.id.ritualLabel)
+        val voiceHint: android.view.View = itemView.findViewById(R.id.voiceHint)
     }
 
     fun setItems(newItems: List<Pair<String, String>>) {
@@ -43,6 +46,7 @@ class RitualAdapter(
         val (tag, label) = items[position]
         holder.label.text = label
         holder.dot.setBackgroundColor(colorOf(tag))
+        holder.voiceHint.visibility = if (tag in voiceTags) android.view.View.VISIBLE else android.view.View.GONE
         holder.itemView.setOnClickListener { onClick(tag) }
     }
 

@@ -85,7 +85,7 @@
                 android:value="900" />
         </service>
 
-        <!-- day-points, hcb, hcmp: no config activity; hcmp alone has a tap (+1 prayer, PrayerTap.kt). (same as -1n
+        <!-- day-points, hcb, hcmp: no config activity; hcmp alone has a tap (+1 prayer; a quick second tap opens the set stepper, PrayerTap.kt). (same as -1n
              before RitualListActivity existed) — the system falls back to
              "open the containing app" (MainActivity) since none of these
              set a tapAction. -->
@@ -190,5 +190,23 @@
         <receiver
             android:name=".PrayerTapReceiver"
             android:exported="false" />
+
+        <!-- The prayer complication's tap target (2026-12-07): no UI, hands a
+             single tap to PrayerTapReceiver (+1) and opens PrayerSetActivity
+             on a second tap within 5 s. Complications get no long-press. -->
+        <activity
+            android:name=".PrayerTapActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- −/+ stepper (and crown) to set today's prayer count. -->
+        <activity
+            android:name=".PrayerSetActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity="" />
     </application>
 </manifest>

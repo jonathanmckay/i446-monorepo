@@ -24,4 +24,16 @@
         android:textSize="15sp"
         android:text="ritual" />
 
+    <!-- Voice-input placeholder (-1l, -1t; 2026-12-07): shown, inert
+         beyond a "coming" toast, until dictation is wired. -->
+    <TextView
+        android:id="@+id/voiceHint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:textColor="#9E9E9E"
+        android:textSize="15sp"
+        android:text="🎤"
+        android:visibility="gone" />
+
 </LinearLayout>
