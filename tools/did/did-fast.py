@@ -210,6 +210,16 @@ FAMILY_HCBP_HABIT = "s897"
 # already are s897's). 一起饭 @s897 #xk87 is excluded: PROJECT_1N_COMPANIONS
 # already pays it to X and s897.
 FAMILY_BONUS_PROJECTS = {"s897"}
+# Nature time with the kids (JM 2026-12-06, biking @xk87 #自然 showed 1x): an
+# item tagged #自然 under @xk87 or a kid code keeps its own points and credits
+# the weekly "1 kids nature" habit for the same minutes. Not on other projects
+# (a solo hike is not kids' outdoor time). That header has no 0分 column of its
+# own, so as a companion its points go to xk87 (X); a typed "1 kids nature"
+# is unchanged.
+NATURE_TAG = "自然"
+NATURE_PROJECTS = {"xk87", "xk20", "xk22", "xk26"}
+NATURE_HABIT = "1 kids nature"
+COMPANION_FEN_COL = {"1 kids nature": "X"}
 # Points formulas from 1n+ row 5 ("expected points"): value = base + rate×min.
 # Default rate is 1/min ("1/m"); entries here override (".5/m", "15+1/m").
 # Keys are header_normalize()d (lowercase).
@@ -2079,6 +2089,8 @@ def route_items(items: list[ParsedItem], headers: dict, tq: dict,
             # timer had written 12). The habit's POINTS go to today's 0分
             # domain column instead (row-5 expected points for standard
             # habits, base+rate×minutes for variable).
+            if fen_col is None and item.tag_companion_of:
+                fen_col = COMPANION_FEN_COL.get(resolved_1n)
             if fen_col is None:
                 print(f"⚠ {item.name}: 1n+ header matched but no 0分 column is mapped "
                       f"(ONENEON_TO_0FEN) — its points will NOT be credited", file=sys.stderr)
@@ -4478,6 +4490,9 @@ def tag_habit_companions(routes: list, headers: dict, tq: dict, *,
                 and FAMILY_HCBP_TAG in {str(t).lower() for t in it.toggl_tags or []}):
             # @s897 #xk87: its own points are already s897's, so bonus only.
             _family_hcbp_bonus(r)
+        if (NATURE_TAG in (it.toggl_tags or [])
+                and (it.project_override or "").lower() in NATURE_PROJECTS):
+            earners.append((f"{NATURE_TAG} @{it.project_override}", NATURE_HABIT))
         for tag, habit in earners:
             # `have` holds alias-RESOLVED headers ("relax {60}"), so resolve
             # the habit the same way or "x #relax, relax 90" (janus's shape)

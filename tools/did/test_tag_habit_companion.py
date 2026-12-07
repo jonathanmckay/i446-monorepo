@@ -361,3 +361,38 @@ def test_split_prorates_the_bonus_instead_of_copying_it(df):
     parts = df.split_results_by_block(routes)
     assert len(parts) == 2
     assert sum(p for x in parts for c, p in x.fen_extra if c == "X") == 150
+
+
+# Bug 2026-12-06 (JM): "biking @xk87 #自然 #放松 should be triple points,
+# janus just shows 1x". #自然 under @xk87 / a kid code credits 1 kids nature
+# for the item's minutes, its points to xk87 (X); nowhere else.
+NATURE_HEADERS = {"0n": {}, "1n": {"1 kids nature": "AL", "relax {60}": "T"}}
+NATURE_TQ = {"0neon": [], "夜neon": [], "1neon": [], "today": []}
+
+
+def _nature(df, text):
+    items = df.parse_input(text)
+    df.infer_range_blocks(items)
+    routes = df.route_items(items, NATURE_HEADERS, NATURE_TQ, skip_todoist=True)
+    return routes, df.tag_habit_companions(routes, NATURE_HEADERS, NATURE_TQ, skip_todoist=True)
+
+
+def test_ziran_tag_on_xk87_earns_kids_nature_with_xk87_points(df):
+    _, comps = _nature(df, "biking 1559-1645 @xk87 #自然 #放松")
+    by_name = {c.item.name: c for c in comps}
+    assert set(by_name) == {"relax", "1 kids nature"}   # triple: biking + both tags
+    kn = by_name["1 kids nature"]
+    assert kn.col_letter == "AL" and kn.write_value == 46 and kn.variable_value == 46
+    assert kn.fen_col == "X"
+
+
+def test_ziran_tag_off_family_projects_earns_nothing(df):
+    _, comps = _nature(df, "hike 1559-1645 @hcbp #自然")
+    assert comps == []
+
+
+def test_typed_kids_nature_is_not_doubled_or_rerouted(df):
+    routes, comps = _nature(df, "biking 1559-1645 @xk87 #自然, 1 kids nature 46")
+    assert comps == []
+    (typed,) = [r for r in routes if r.item.name == "1 kids nature"]
+    assert typed.fen_col is None     # typed path unchanged: companion-only mapping
