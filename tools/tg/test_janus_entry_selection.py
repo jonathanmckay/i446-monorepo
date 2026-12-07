@@ -873,3 +873,57 @@ def test_closed_range_on_a_past_day_still_allowed():
     mod.input_buffer.text = "write 2112-2132"
     _binding(mod, "enter").handler(_FakeEvent())
     assert mod.STATE.flash.startswith("$ edit write 2112-2132"), mod.STATE.flash
+
+
+def test_open_ended_retime_on_gapped_merge_retimes_nearest_occurrence(monkeypatch):
+    """Bug 2026-12-06: "1532- vibing @i9" on the day's merged vibing row
+    (four occurrences with gaps between them) was refused with "covered more
+    than one entry with a gap between them, can't retime it". JM: "I should
+    be able to do that time entry." The retime must land on the ONE
+    occurrence nearest the new span (the latest, here), leave the others'
+    times alone, and let the MECE trim cut any of them inside the new range."""
+    mod = _load_tui()
+    today = _midnight()
+    now = dtm.datetime.now(TZ)
+    calls = []
+
+    class _FakeToggl:
+        def trim_range(self, start_dt, end_dt, exclude_ids=None):
+            calls.append(("trim", start_dt, end_dt, exclude_ids))
+            return []
+
+        def update_entry(self, entry_id, **fields):
+            calls.append(("update", entry_id, fields))
+
+        def delete_entry(self, entry_id):
+            calls.append(("delete", entry_id))
+
+        def stop_timer(self, entry_id):
+            calls.append(("stop", entry_id))
+
+    monkeypatch.setattr(mod, "toggl_api", _FakeToggl())
+    monkeypatch.setattr(mod, "fetch_current", lambda *a, **k: None)
+    monkeypatch.setattr(mod, "fetch_today", lambda *a, **k: None)
+    _setup_common(mod)
+    early = now - dtm.timedelta(minutes=30)
+    start = early - dtm.timedelta(minutes=1)
+    mod.STATE.entries = [
+        _entry("vibing", today, today + dtm.timedelta(minutes=1), id=11),
+        _entry("vibing", early, early + dtm.timedelta(minutes=5), id=12),
+    ]
+    mod.STATE.edit_target = {"ids": [11, 12], "date": today.date(), "contiguous": False}
+    mod.input_buffer.text = f"{start:%H%M}- vibing @i9"
+    if start.date() != today.date():
+        return  # test run in the first half hour after midnight
+    import asyncio
+    try:
+        _binding(mod, "enter").handler(_CapturingEvent())
+    finally:
+        asyncio.set_event_loop(asyncio.new_event_loop())  # asyncio.run left none (py3.9)
+
+    assert "can't retime" not in mod.STATE.flash, mod.STATE.flash
+    updates = [c for c in calls if c[0] == "update"]
+    assert [u[1] for u in updates] == [12], f"only the nearest occurrence is retimed: {calls!r}"
+    assert not [c for c in calls if c[0] == "delete"], calls
+    trims = [c for c in calls if c[0] == "trim"]
+    assert trims and trims[0][3] == {12}, "the other occurrences stay subject to the MECE trim"

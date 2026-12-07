@@ -739,6 +739,9 @@ class State:
         # path: every completed range goes to did-fast (Toggl entry +
         # points in one shot) instead of tg-fast (2026-10-12).
         self.force_did: bool = False
+        # True only while ⌥↵ submits an ARMED edit through the Enter path:
+        # the edit lands, then the rewritten row gets /did (2026-12-06).
+        self.did_after_edit: bool = False
         # True while a past-event → did-fast conversion subprocess is running
         # (Enter on a selected ALREADY-ENDED event). did-fast is a ~10-45s,
         # Excel-writing call — unlike tg-fast's plain Toggl start, a second
@@ -1902,6 +1905,30 @@ def _live_edit_ids(ids: list, start: dt.datetime | None, entries: list) -> list 
     same = [e for e in entries if e.get("start_dt") is not None
             and abs((e["start_dt"] - start).total_seconds()) < 60]
     return [same[0]["id"]] if len(same) == 1 else None
+
+
+def _nearest_sub_entry(ids: list, day: dt.date, time_range: tuple,
+                       entries: list):
+    """Of a gapped merge's ids, the one a retime to `time_range` means: most
+    overlap with the new span, else nearest to it, ties to the latest. An
+    open end ("HHMM-") runs to now. None if none of the ids is in memory."""
+    subs = [e for e in entries if e.get("id") in ids and e.get("start_dt")]
+    if not subs:
+        return None
+    new_s = _hhmm_to_dt(day, time_range[0])
+    if time_range[1] is None:
+        new_e = dt.datetime.now(_tz())
+    else:
+        new_e = _hhmm_to_dt(day, time_range[1])
+        if new_e <= new_s:
+            new_e += dt.timedelta(days=1)
+
+    def score(e):
+        s, t = e["start_dt"], e.get("end_dt") or dt.datetime.now(_tz())
+        overlap = (min(t, new_e) - max(s, new_s)).total_seconds()
+        return (max(overlap, 0), -max(-overlap, 0), s)
+
+    return max(subs, key=score)["id"]
 
 
 def _find_entry(entry_ids: list) -> dict | None:
@@ -7884,6 +7911,7 @@ def _on_enter(event):
         # branch below").
         target = STATE.edit_target
         STATE.edit_target = None
+        chain_did = STATE.did_after_edit
         ids, edit_date = target["ids"], target["date"]
         if STATE.entries_known and "start_dt" in target:
             # The running timer counts as live even before fetch_today lists it.
@@ -7959,14 +7987,20 @@ def _on_enter(event):
             return
         if time_range and len(ids) != 1 and not contiguous:
             # A merged row spanning a real GAP (some OTHER untracked stretch
-            # between two same-desc occurrences) has no single well-defined
-            # new time to retime ALL of it to — description/project edits
-            # are safe to apply to every id behind it, but time is not. A
-            # gapless merge (every sub-entry butts against the next) DOES
-            # have one well-defined span; see the apply step below, which
-            # collapses it to a single resulting entry.
-            _reject("that selection covered more than one entry with a gap between them, can't retime it")
-            return
+            # between two same-desc occurrences) has no single new time to
+            # retime ALL of it to. Retime the ONE occurrence nearest the
+            # typed range instead (bug 2026-12-06: "1532- vibing @i9" on the
+            # day's merged vibing row was refused; JM: "I should be able to
+            # do that time entry"). The others keep their own times; any
+            # that fall inside the new range are cut by the MECE trim like
+            # any other overlap. Only when the occurrences aren't in memory
+            # is there nothing to choose from, so refuse.
+            pick = _nearest_sub_entry(ids, edit_date, time_range,
+                                      STATE.entries + STATE.entries_yday)
+            if pick is None:
+                _reject("that selection covered more than one entry with a gap between them, can't retime it")
+                return
+            ids, contiguous = [pick], True
         # Open-ended ("HHMM-", blank end = now) on a COMPLETED entry re-opens
         # it as the running timer (user request 2026-09-24: "when I tried to
         # enter an open ended time for the current entry it gave me an error
@@ -8058,6 +8092,28 @@ def _on_enter(event):
             flash("nothing to update" + code_note, 4.0)
             return
         open_ended = bool(time_range and time_range[1] is None)
+        chain_item = chain_tags = None
+        if chain_did and not done_cmd:
+            # Built from what the edit itself says, never from the refetch
+            # (a failed or cooldown fetch keeps pre-edit entries, and did-fast
+            # recreating from those would silently undo the edit).
+            if shown is not None:
+                code_note += " · already has points, ⌥↵ /did skipped"
+            elif not (time_range and time_range[1] is not None):
+                code_note += " · ⌥↵ /did needs a closed HHMM-HHMM range: edit saved only"
+            else:
+                ent = _find_entry(ids) or {}
+                c_start, c_end = start_dt, end_dt
+                chain_item = {
+                    "kind": "entry", "start_dt": c_start,
+                    # A retimed merge collapses onto ids[0] (apply step below).
+                    "entry_ids": [ids[0]],
+                    "raw_desc": desc or ent.get("desc") or "",
+                    "project_id": pid if pid is not None else ent.get("project_id"),
+                    "dur_min": int((c_end - c_start).total_seconds() // 60),
+                    "running": False, "contiguous": True,
+                }
+                chain_tags = list(fields["tags"] if "tags" in fields else ent.get("tags") or [])
         parts = [desc or "(desc unchanged)"]
         if code:
             parts.append(f"@{code}")
@@ -8073,6 +8129,7 @@ def _on_enter(event):
         flash("$ edit " + " ".join(parts) + code_note)
 
         async def _apply_edit_and_refresh():
+            edit_ok = False
             try:
                 if reopen and STATE.current and STATE.current.get("id") not in ids:
                     # One running timer at a time: close the other one at
@@ -8161,6 +8218,7 @@ def _on_enter(event):
                         }, new_total - shown)
                     else:
                         flash("points unchanged: entry has no project code, set one first", 6.0)
+                edit_ok = True
             except Exception as e:  # noqa: BLE001 — a stale/deleted id (e.g. trimmed
                 # by did-fast's overlap handling since this row rendered) must flash,
                 # not crash the app
@@ -8170,6 +8228,13 @@ def _on_enter(event):
             await asyncio.to_thread(fetch_today, True)
             if done_cmd:
                 await asyncio.to_thread(fetch_points)
+            if chain_item is not None and edit_ok:
+                if _ask_armed() or input_buffer.text.strip():
+                    # The user moved on (armed another edit, typed): don't
+                    # clobber the ❯ box or steal their next Enter.
+                    flash("edit saved; ⌥↵ /did skipped (you were typing): select the row, ⌥↵", 8.0)
+                else:
+                    _done_entry_row(event.app, chain_item, tags=chain_tags, day=edit_date)
             event.app.invalidate()
 
         event.app.create_background_task(_guarded(event.app, _apply_edit_and_refresh(), quiet=True))
@@ -8541,6 +8606,19 @@ def _(event):
     has no double-append guard for 0分, so a second run would double-award
     (user request 2026-07-27). On a past-day view there's no completion
     record to check, so it runs unconditionally (that's the backfill case)."""
+    if (input_buffer.text.strip() and STATE.edit_target is not None
+            and STATE.done_target is None and STATE.split_target is None
+            and STATE.points_edit_target is None):
+        # ⌥↵ on an armed edit (Enter on a row prefilled the ❯ box) = apply
+        # the edit, then /did the rewritten row. It used to fall through to
+        # the selection path, which arming the edit had cleared, and flash
+        # "nothing selected" (user report 2026-12-06).
+        STATE.did_after_edit = True
+        try:
+            _on_enter(event)
+        finally:
+            STATE.did_after_edit = False
+        return
     if (input_buffer.text.strip() and STATE.done_target is None
             and STATE.split_target is None and STATE.edit_target is None
             and STATE.points_edit_target is None):
@@ -8598,6 +8676,13 @@ def _(event):
         # harmless line of defense, not the primary path.
         _run_current_timer_done(event.app)
         return
+    _done_entry_row(event.app, item)
+
+
+def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = None) -> None:
+    """⌥↵ /did on one tracked entry row (selected row, or the row an armed
+    edit just rewrote: then `tags` and `day` come from the edit itself, not
+    a possibly stale fetch)."""
     if not (isinstance(item, dict) and item.get("kind") == "entry"):
         flash("opt+enter: select a tracked entry first", 3.0)
         return
@@ -8608,7 +8693,7 @@ def _(event):
         # as that row's ⌥↵ instead of refusing and telling the user to stop
         # it manually first (user report 2026-09-14: "it says I need to stop
         # rather than stopping it and recording for me").
-        _run_current_timer_done(event.app)
+        _run_current_timer_done(app)
         return
     if not item.get("dur_min"):
         flash("no duration on this row", 3.0)
@@ -8619,7 +8704,10 @@ def _(event):
     code = toggl_project_code(item.get("project_id"), desc)
     if not code:
         code = _calendar_fallback_code(desc, start, end)
-    date_sfx = f" {start.month}/{start.day}" if STATE.day_offset != 0 else ""
+    if day is None:
+        date_sfx = f" {start.month}/{start.day}" if STATE.day_offset != 0 else ""
+    else:  # pinned by the caller: the view may have moved since (⌥↵ edit chain)
+        date_sfx = f" {start.month}/{start.day}" if day != dt.datetime.now(_tz()).date() else ""
     cmd = f"{desc} {start:%H%M}-{end:%H%M}"
     if code:
         cmd += f" @{code}"
@@ -8634,6 +8722,8 @@ def _(event):
         if _e.get("id") in (item.get("entry_ids") or []):
             entry_tags = _e.get("tags") or []
             break
+    if tags is not None:
+        entry_tags = list(tags)
     # did-fast recreates the entry from this command (its range trim), so
     # the entry's own single-word tags ride as #tag tokens or they are lost
     # (2026-11-01; same as mobile.py's _tag_tokens).
@@ -8689,7 +8779,7 @@ def _(event):
         flash(f'"{desc}" already crossed off today — no extra 分 for the entry', 6.0)
         return
     if path == "ask" and _matches_calendar_event(desc, start, end):
-        _done_with_answer(event.app, {"desc": desc, "start_dt": start, "end_dt": end,
+        _done_with_answer(app, {"desc": desc, "start_dt": start, "end_dt": end,
                                       "code": code, "suffix": suffix, "row_key": cmd,
                                       "entry_ids": item.get("entry_ids") or []},
                           MEETING_RATE)
@@ -8701,7 +8791,7 @@ def _(event):
         input_buffer.text = ""
         ask(f'points for "{desc}" ({item["dur_min"]}m)? total (40) or rate (.5/m), ⏎ = 0')
         return
-    _run_row_did(event.app, cmd, cmd, entry_ids=item.get("entry_ids") or [],
+    _run_row_did(app, cmd, cmd, entry_ids=item.get("entry_ids") or [],
                  day=start.date())
 
 
