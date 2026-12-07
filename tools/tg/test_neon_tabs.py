@@ -1123,3 +1123,41 @@ def test_hcbi_week_anchors_on_thursday_when_c_shows_net_and_weekday():
     shown, summed = nt._hcbi_window(sh)
     assert nt._hcbi_dow(sh, summed[0]) == "K"
     assert all(nt._hcbi_dow(sh, r) != "K" for r in summed[1:-1])
+
+
+def test_hcbi_log_net_column_follows_the_panel():
+    """JM 2026-12-07: the log's "d" column (hcbi C, "-71 Th" by number format)
+    reads K for Thursday; only its number is highlighted, pink (hit the 131
+    target) or bold black, never the sheet's grey / green, and with no sign;
+    days after today stay unstyled. The week's sum under its label in A is
+    pink above 0, bold black at 0 or below."""
+    sh = _hcbi(today=6)
+    sh["styles"].append(["#c6efce", "#006100", 0, "r"])          # the sheet's green
+    green = len(sh["styles"]) - 1
+    c = sh["cols"].index("C")
+    sh["widths"][c] = 6
+    for r, txt in ((4, "-48 Th"), (5, "+35 F"), (6, "0 S"), (7, "+2 Th")):
+        sh["rows"][r][c] = [txt, green]
+    shown = [c]
+    frags = lambda r: nt._row(sh, r, shown, 80, 1)[:-1]
+    assert frags(4) == [("", " "), ("bold", "-48"), ("", " K")]
+    assert frags(5) == [("", "  "), (nt.HCBI_NET_FILL, "35"), ("", " F")]
+    assert frags(6) == [("", "   "), (nt.HCBI_NET_FILL, "0"), ("", " S")]   # met exactly: pink, like the panel
+    assert frags(7) == [("", "   "), ("", "2"), ("", " K")]                 # tomorrow: no fill
+    a = sh["cols"].index("A")
+    sh["rows"][1][a], sh["rows"][2][a], sh["rows"][4][a], sh["rows"][5][a] = (
+        ["12.1", 0], ["+104", 0], ["12.2", 0], ["0", 0])
+    week = lambda r: nt._row(sh, r, [a], 80, 1)[:-1]
+    assert week(2) == [("", "  "), (nt.HCBI_NET_FILL, "104")]
+    assert week(5) == [("", "    "), ("bold", "0")]
+    assert nt._hcbi_net_cell(sh, 4, a, "12.2") is None              # the label itself
+    assert nt._hcbi_net_cell(sh, 4, sh["cols"].index("B"), "11/22") is None
+
+
+def test_hcbi_log_hides_the_hcb_food_and_sum_columns():
+    """JM 2026-12-07: the log grid leaves out food (X), the hcbp / hcbc columns
+    (Y, Z, AB, AC) and ∑c (AA); the panel above still reads Y."""
+    sh = _hcbi()
+    shown = {sh["cols"][c] for page in nt._pages(sh, 400) for line in page for c in line}
+    assert not shown & {"X", "Y"} and {"A", "B", "C", "E", "P", "U", "W", "AK"} <= shown
+    assert nt.hcbi_panel(sh, 80)                                  # the panel is unaffected

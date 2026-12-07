@@ -83,6 +83,11 @@ ONE_LINE = {"hcbi"}
 # janus ... rename to hcb"). Display only: the sheet, snapshot and saved tab
 # state keep the workbook's name.
 TAB_LABEL = {"hcbi": "hcb"}
+# Columns the log grid leaves out (JM 2026-12-07, hcbi: "in the main section,
+# let's hide the hcb columns, as well as the food, ∑ c columns": food X, hcbp
+# Y, hcbp≤315 Z, ∑c AA, hcbc AB, hcbp AC). The grid only: the hcbi panel above
+# it still reads them from the snapshot.
+HIDE_COLS = {"hcbi": frozenset({"X", "Y", "Z", "AA", "AB", "AC"})}
 # Fixed lines instead of greedy wrapping (JM 2026-11-29, 0分: "1: 分 / block
 # 2: 分 / category, and then they are both indented past the 分 sum for the
 # day, which will fill both lines with its color"). `span` columns open every
@@ -771,10 +776,14 @@ def _pages(sh: dict, cols: int, max_lines: int | None = None) -> list:
         head.append(c)
         head_w += widths[c]
     hang = head_w if sh["name"] not in FLUSH and head_w < cols // 2 else 0
+    hidden = HIDE_COLS.get(sh["name"], frozenset())
     pages, c = [], frozen
     while c < n or not pages:
         page, line, used, placed = [], list(head), head_w, 0
         while c < n:
+            if sh["cols"][c] in hidden:
+                c += 1
+                continue
             if used + widths[c] <= cols or not line:        # an empty line always takes one column
                 line.append(c)
                 used += widths[c]
@@ -1481,6 +1490,40 @@ def _missing_row(sh: dict, r: int, cols: int, per: int) -> list:
     return out + [("", "\n")] * (per - len(shown))
 
 
+_WEEK_LABEL = re.compile(r"^\d+\.\d+$")
+
+
+def _hcbi_net_cell(sh: dict, r: int, c: int, text: str):
+    """(number, tail, style) for the hcbi log's two net cells, or None for any
+    other cell. Only the number is highlighted and it has no sign, because the
+    pink already marks a positive value.
+    - "d" (C, =AA+Y-131, with the weekday in its number format, "-71 Th"): pink once
+      the day hit HCBI_NET_TARGET, bold black short of it, unstyled after
+      today; tail = the weekday, Th spelled K (JM 2026-12-07: "should follow
+      the week summary (black or pink, not grey and green), and K for
+      thursday", "the highlight shouldn't cover the day").
+    - the week's sum in A, the row under its "12.1" label: pink if positive,
+      bold black at 0 or below (JM 2026-12-07)."""
+    if sh["name"] != "hcbi" or r < sh["header_rows"]:
+        return None
+    col = sh["cols"][c]
+    if col == "A":
+        v = _num(text)
+        above = sh["rows"][r - 1][c][0].strip() if r > sh["header_rows"] else ""
+        if v is None or not _WEEK_LABEL.match(above):
+            return None
+        return "%d" % round(v), "", HCBI_NET_FILL if round(v) > 0 else "bold"
+    if col != "C":
+        return None
+    parts = text.split()
+    if len(parts) != 2 or not parts[1].isalpha() or _num(parts[0]) is None:
+        return None
+    v = round(_num(parts[0]))
+    today = sh.get("today_row")
+    style = "" if today is None or r > today else HCBI_NET_FILL if v >= 0 else "bold"
+    return "%d" % v, " " + _DOW_OLD.get(parts[1], parts[1]), style
+
+
 def _hang(sh: dict, cols: int) -> int:
     """Blank cells in front of a row's continuation lines (0 on a FLUSH sheet)."""
     if sh["name"] in FLUSH:
@@ -1516,6 +1559,13 @@ def _row(sh: dict, r: int, shown: list, cols: int, first_visible: int,
         if w <= 0:
             break
         text = "" if c in blank else _cell_text(sh, r, c, first_visible)
+        net = _hcbi_net_cell(sh, r, c, text)
+        if net and neon_grid.cwidth(net[0] + net[1]) <= w:
+            plain = ("bg:" + ZEBRA_BG) if zebra else ""
+            pad = " " * (w - neon_grid.cwidth(net[0] + net[1]))
+            out += [(plain, pad), (net[2] or plain, net[0])] + ([(plain, net[1])] if net[1] else [])
+            used += w
+            continue
         if neon_grid.cwidth(text) > w and "," in text:
             text = text.replace(",", "")                      # 1,744 -> 1744 before clipping
         if neon_grid.cwidth(text) > w and text.lstrip("-").isdigit():
