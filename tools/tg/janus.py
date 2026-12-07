@@ -682,6 +682,12 @@ class State:
         # an unintended timer start.
         self.visible_events: list[dict] = []
         self.event_sel: tuple | None = None
+        # Where the cursor goes back to after ⌥↵ (JM 2026-12-07: "leave the
+        # cursor there, I usually want to go next to it"). did-fast recreates
+        # the entry under a new id, so event_sel's key goes stale; this hint
+        # ({"start": minute, "desc": str, "until": monotonic}) re-attaches it
+        # to the recreated row. See _heal_selection.
+        self.sel_heal: dict | None = None
         # MOUSE_DOWN column on the pinned current-timer row, while a
         # swipe-right gesture is in progress; None between gestures. Read by
         # _current_row_click's MOUSE_UP branch to measure the drag distance
@@ -1438,6 +1444,7 @@ def _row_click(key) -> object | None:
     def handler(mouse_event):
         if mouse_event.event_type == MouseEventType.MOUSE_UP:
             STATE.event_sel = key
+            STATE.sel_heal = None
             get_app().invalidate()
             return None
         return NotImplemented
@@ -1471,6 +1478,7 @@ def _current_row_click(key) -> object | None:
                 _run_current_timer_done(get_app())
                 return None
             STATE.event_sel = key
+            STATE.sel_heal = None
             get_app().invalidate()
             return None
         return NotImplemented
@@ -5871,6 +5879,7 @@ def render_all() -> list[tuple[str, str]]:
             "tags": list(STATE.current.get("tags") or []),
             "running": True,
         })
+    _heal_selection()  # ⌥↵ keeps the cursor on its row (2026-12-07)
     # Hold the viewport where it is once the selection marker expires —
     # see _hold_scroll (bug 2026-09-28: short terminals snapped to the top).
     return _hold_scroll(parts, _main_scroll())
@@ -7631,6 +7640,9 @@ def _run_current_timer_done(app) -> None:
     if (now - start).total_seconds() < 60:
         flash("timer just started — give it a minute before /done", 3.0)
         return
+    # Its "current" key dies with the stop; the hint re-selects the finished
+    # entry once it lands (2026-12-07). Never the next running row.
+    _arm_sel_heal(start, raw_desc)
     code = toggl_project_code(cur.get("project_id"), cur.get("description"))
     speedy = _speedy_meeting_tag(raw_desc, start, now)
     if speedy:
@@ -8760,7 +8772,10 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
         rec = _recorded_entry_pts(start.date(), item.get("entry_ids") or [])
         flash(f"already logged [{rec}]: not re-running", 6.0)
         return
-    STATE.event_sel = None
+    # The cursor stays on the row (JM 2026-12-07) and follows it through
+    # did-fast's delete+recreate; the prompts below still drop it so Esc
+    # cancels the prompt, not just the selection.
+    _arm_sel_heal(start, desc)
     # Same three paths as the running timer's /done (JM 2026-10-28): a task
     # with [N] or a time-based habit/category goes straight to did-fast; a
     # task already crossed off adds nothing; anything else asks instead of
@@ -8772,6 +8787,7 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
         STATE.done_target = {"desc": desc, "start_dt": start, "end_dt": end,
                              "code": code, "suffix": suffix, "row_key": cmd,
                              "entry_ids": item.get("entry_ids") or [], "kid_ask": True}
+        STATE.event_sel = None
         input_buffer.text = ""
         ask(f'"{desc}" ({item["dur_min"]}m): {janus_done.KID_PROMPT}')
         return
@@ -8789,6 +8805,7 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
         STATE.done_target = {"desc": desc, "start_dt": start, "end_dt": end,
                              "code": code, "suffix": suffix, "row_key": cmd,
                              "entry_ids": item.get("entry_ids") or []}
+        STATE.event_sel = None
         input_buffer.text = ""
         ask(f'points for "{desc}" ({item["dur_min"]}m)? total (40) or rate (.5/m), ⏎ = 0')
         return
@@ -9222,6 +9239,51 @@ def _cursor_index(keys: list) -> int | None:
     return None
 
 
+
+SEL_HEAL_SECS = 30.0
+
+
+def _arm_sel_heal(start, desc: str) -> None:
+    """Remember the ⌥↵'d row so _heal_selection can put the cursor back on
+    it once did-fast has recreated the entry."""
+    if start is None:
+        return
+    STATE.sel_heal = {"start": start.replace(second=0, microsecond=0),
+                      "desc": (desc or "").strip().lower(),
+                      "until": time.monotonic() + SEL_HEAL_SECS}
+
+
+def _heal_selection() -> None:
+    """Re-select the ⌥↵'d row after its refresh (JM 2026-12-07). Only onto a
+    finished "entry" row starting in the same minute, never the running row:
+    a placeholder auto-started after the stop must not inherit the cursor
+    (the 2026-09-07 retarget bug). Waits while a points/kid prompt is open,
+    and gives up after SEL_HEAL_SECS or once the user moves the cursor
+    (Tab/↑↓/click/Esc clear the hint). Until then it re-pins every render:
+    the old row, then the recreated one, keep the same minute."""
+    h = STATE.sel_heal
+    if h is None:
+        return
+    if time.monotonic() > h["until"]:
+        STATE.sel_heal = None
+        return
+    if STATE.done_target is not None or not STATE.visible_events:
+        return
+    keys = [_sel_key(it) for it in STATE.visible_events]
+    best = None
+    for it, k in zip(STATE.visible_events, keys):
+        if it.get("kind") != "entry" or it.get("running") or not _heal_matches(it, h):
+            continue
+        if best is None or ((it.get("raw_desc") or "").strip().lower() == h["desc"]):
+            best = k
+    if best is not None and best != STATE.event_sel:
+        STATE.event_sel = best
+
+
+def _heal_matches(item: dict, h: dict) -> bool:
+    st = item.get("start_dt")
+    return st is not None and st.replace(second=0, microsecond=0) == h["start"]
+
 # --- Neon tab keys (see the NEON block near STATE) ---------------------------
 _neon_tab = Condition(lambda: NEON.tab != 0)
 
@@ -9232,6 +9294,7 @@ def _neon_switch(app, index: int | None = None) -> None:
     longer on screen."""
     STATE.edit_target = STATE.split_target = STATE.points_edit_target = None
     STATE.event_sel = None
+    STATE.sel_heal = None
     STATE.block_view = None
     if index is None:
         NEON.next()
@@ -9292,6 +9355,7 @@ def _(event):
                 if it.get("start_dt") and it["start_dt"] <= now]
         i = past[-1] if past else 0
     STATE.event_sel = keys[i]
+    STATE.sel_heal = None
     # Scroll the newly-selected row into view if it's currently off-screen
     # (user request 2026-08-07) — see State.scroll_to_selection_until.
     STATE.scroll_to_selection_until = time.monotonic() + 0.3
@@ -9316,6 +9380,7 @@ def _(event):
                 if it.get("start_dt") and it["start_dt"] <= now]
         i = past[-1] if past else len(keys) - 1
     STATE.event_sel = keys[i]
+    STATE.sel_heal = None
     STATE.scroll_to_selection_until = time.monotonic() + 0.3
 
 
@@ -9390,6 +9455,7 @@ def _(event):
         STATE.split_target = None
         STATE.points_edit_target = None
         STATE.event_sel = None
+        STATE.sel_heal = None
         input_buffer.reset()
         flash("cancelled")
         return
