@@ -20,6 +20,9 @@ Endpoints (all but /healthz require `Authorization: Bearer <device token>`):
                            `![[name]]` embed; idempotent on id + bytes
   GET  /captures           last 50 captures this device dropped (for the
                            outbox-depth / "did it land" UI)
+  GET  /brief[?days=N]     the jmreads daily briefs (Techmeme, The Economist)
+                           of the last N days (default 3, max 14), newest first,
+                           for the jmreads iPhone app (2026-12-07)
 
 Tokens: ~/.config/vault-mobile/tokens.json  {"<device>": "<hex>"}; mint with
 `python3 server.py token <device>`; revoke by deleting the entry. Compare is
@@ -41,7 +44,7 @@ import sys
 import threading
 import time
 from collections import defaultdict, deque
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Deque, Dict, Optional
 
@@ -56,6 +59,9 @@ TOKENS_FILE = Path(os.environ.get("VAULT_MOBILE_TOKENS", Path.home() / ".config"
 CACHE_FILE = Path(os.environ.get("VAULT_MOBILE_CACHE", Path.home() / ".cache" / "vault-mobile" / "hash-cache.json"))
 PORT = int(os.environ.get("VAULT_MOBILE_PORT", "5571"))
 CAPTURE_DIR = "z_ibx/phone"
+# Written by tools/jmreads-brief/techmeme_brief.py and ~/code/x953-hcmc0
+# (feed_writer.py); read-only here. Outside the vault on purpose.
+STORIES_DIR = Path(os.environ.get("VAULT_MOBILE_STORIES", Path.home() / ".local" / "state" / "jmreads" / "stories"))
 # Append-in-place targets (2026-10-20: "new-notes editable, just keep
 # appending"). The ONLY vault files the phone may modify; everything else
 # still lands as a new capture file. Idempotent on capture id via a ledger.
@@ -611,6 +617,42 @@ def captures():
         return jsonify({"captures": []})
     names = sorted((p.name for p in cap_dir.glob(f"*-{g.device}.md")), reverse=True)[:50]
     return jsonify({"captures": names})
+
+
+@app.route("/brief")
+def brief():
+    """Daily brief stories, newest first. A malformed file is skipped. Only
+    the fields the app renders go out; nothing here joins request input onto
+    the filesystem."""
+    try:
+        days = min(max(int(request.args.get("days", 3)), 1), 14)
+    except ValueError:
+        days = 3
+    floor = (datetime.now().date() - timedelta(days=days - 1)).isoformat()
+    out = []
+    for path in STORIES_DIR.glob("*.json") if STORIES_DIR.is_dir() else []:
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            day = str(rec["date"])
+            datetime.strptime(day, "%Y-%m-%d")
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if day < floor:
+            continue
+        sections = [{"name": str(sec.get("name") or ""), "sub": str(sec.get("sub") or ""),
+                     "rtl": bool(sec.get("rtl")),
+                     "items": [{"title": str(i.get("title") or ""), "text": str(i.get("text") or "")}
+                               for i in sec.get("items") or [] if isinstance(i, dict)]}
+                    for sec in rec.get("sections") or [] if isinstance(sec, dict)]
+        out.append({"id": path.stem, "date": day, "source": str(rec.get("source") or ""),
+                    "kind": str(rec.get("kind") or ""), "title": str(rec.get("title") or rec.get("kind") or ""),
+                    "minutes": rec.get("minutes") if isinstance(rec.get("minutes"), int) else None,
+                    "sections": [x for x in sections if x["items"]]})
+    # Newest day first; within a day the Techmeme brief (the morning read) leads.
+    out.sort(key=lambda st: (st["date"], st["source"] == "Techmeme", st["id"]), reverse=True)
+    resp = jsonify({"stories": out})
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @app.errorhandler(401)

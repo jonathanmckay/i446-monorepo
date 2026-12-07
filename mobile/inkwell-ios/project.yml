@@ -1,5 +1,5 @@
 # XcodeGen spec → `xcodegen generate` writes Inkwell.xcodeproj (gitignored).
-# Three app targets over one source tree (App/): dtd, janus, Inkwell.
+# Five app targets over one source tree (App/): dtd, janus, jmdash, jmreads, Inkwell.
 # Each target sets one compilation condition that RootView switches on.
 name: Inkwell
 options:
@@ -43,7 +43,7 @@ targets:
     platform: iOS
     sources:
       - path: App
-        excludes: ["Vault*.swift", "DashboardView.swift"]
+        excludes: ["Vault*.swift", "DashboardView.swift", "ReadsView.swift"]
       - path: Icons/dtd.xcassets
     dependencies:
       - package: InkwellCore
@@ -63,7 +63,7 @@ targets:
     platform: iOS
     sources:
       - path: App
-        excludes: ["Vault*.swift", "DashboardView.swift"]
+        excludes: ["Vault*.swift", "DashboardView.swift", "ReadsView.swift"]
       - path: Icons/janus.xcassets
     dependencies:
       - package: InkwellCore
@@ -83,7 +83,7 @@ targets:
     platform: iOS
     sources:
       - path: App
-        excludes: ["Vault*.swift"]
+        excludes: ["Vault*.swift", "ReadsView.swift"]
       - path: Icons/jmdash.xcassets
     dependencies:
       - package: InkwellCore
@@ -99,12 +99,35 @@ targets:
         PRODUCT_NAME: jmdash
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: APP_DASH $(inherited)
 
+  # jm reads (2026-12-07): the morning brief reader. GET /vault/brief on the
+  # Funnel; no links by design.
+  jmreads:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: ["Vault*.swift", "DashboardView.swift"]
+      - path: Icons/jmreads.xcassets
+    dependencies:
+      - package: InkwellCore
+        product: InkwellCore
+    info:
+      path: App/Info-jmreads.plist
+      properties:
+        <<: *info
+        CFBundleDisplayName: jm reads
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.jmreads
+        PRODUCT_NAME: jmreads
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: APP_READS $(inherited)
+
   Inkwell:
     type: application
     platform: iOS
     sources:
       - path: App
-        excludes: ["DashboardView.swift"]
+        excludes: ["DashboardView.swift", "ReadsView.swift"]
       - path: Icons/inkwell.xcassets
     dependencies:
       - package: InkwellCore

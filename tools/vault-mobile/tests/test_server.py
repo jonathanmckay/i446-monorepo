@@ -407,3 +407,27 @@ def test_asset_phone_upload_readable_without_a_note(client, vault):
 def test_asset_needs_auth(client, vault):
     client.environ_base.pop("HTTP_AUTHORIZATION")
     assert _asset(client, "x.png", "root.md").status_code == 401
+
+
+def test_brief_serves_recent_stories_newest_first_techmeme_leading(vault, tmp_path, monkeypatch):
+    import json as _json
+    from datetime import date, timedelta
+    v, server = vault
+    d = tmp_path / "stories"
+    d.mkdir()
+    today = date.today()
+    sec = [{"name": "S", "sub": "", "items": [{"title": "t", "text": "x", "url": "https://e.com"}]}]
+    (d / f"brief-{today}.json").write_text(_json.dumps({"date": today.isoformat(), "source": "The Economist", "sections": sec}))
+    (d / f"techmeme-{today}.json").write_text(_json.dumps({"date": today.isoformat(), "source": "Techmeme", "minutes": 14, "sections": sec}))
+    old = today - timedelta(days=10)
+    (d / f"brief-{old}.json").write_text(_json.dumps({"date": old.isoformat(), "sections": sec}))
+    (d / "junk.json").write_text("{not json")
+    monkeypatch.setattr(server, "STORIES_DIR", d)
+    c = server.app.test_client()
+    assert c.get("/brief").status_code == 401
+    c.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {server.mint_token('imago-c')}"
+    got = c.get("/brief").get_json()["stories"]
+    assert [s["source"] for s in got] == ["Techmeme", "The Economist"]
+    assert got[0]["minutes"] == 14
+    assert "url" not in got[0]["sections"][0]["items"][0]
+    assert len(c.get("/brief?days=14").get_json()["stories"]) == 3

@@ -704,6 +704,7 @@ __SHARED_STYLE__
             background: var(--badge-bg); color: var(--nav-text); border: 1px solid var(--grid); }
 .shelf .stars { font-size: 9px; letter-spacing: 0; display: block; text-align: center; margin-top: 2px; }
 .story-av { background: #e3120b; color: #fff; font-family: Georgia, serif; font-size: 16px; letter-spacing: 0; }
+.story-av-alt { background: #2b6cb0; }
 .story-bullets { font-family: Georgia, serif; font-size: 14px; line-height: 1.55; margin: 8px 0 10px; padding-left: 18px; }
 .story-bullets li { margin-bottom: 6px; }
 .ev.story-row { padding: 10px 0; align-items: center; }
@@ -874,7 +875,7 @@ function storyHtml(s) {
     <h4>${esc(sec.name)} <span class="muted">${esc(sec.sub)}</span></h4>` +
     sec.items.map(i => sec.lead
       ? `<p><b>${esc(i.title)}</b>${esc(i.text)}</p>`
-      : `<p>${i.url ? `<a href="${esc(i.url)}" target="_blank"><b>${esc(i.title)}</b></a>` : `<b>${esc(i.title)}</b>`}<br>${esc(i.text)}</p>`
+      : `<p>${i.url ? `<a href="${esc(i.url)}" target="_blank"><b>${esc(i.title)}</b></a>` : `<b>${esc(i.title)}</b>`}<br>${esc(i.text).replace(/\\n\\s*\\n/g, '<br><br>')}</p>`
     ).join('') + '</div>').join('') +
     (s.links || []).map(l => `<p><a href="${esc(l.url)}" target="_blank">${esc(l.label)}</a></p>`).join('');
 }
@@ -928,22 +929,22 @@ cachedJSON('/api/reads').then(d => {   // offline-capable, mount-prefix aware (d
       // so a week of newsletters doesn't bury the book updates.
       const s = e.story; STORIES[s.id] = s;
       const full = !storyShown; storyShown = true;
-      const lead = (s.sections.find(x => x.lead) || s.sections[0]).items;
+      const leadSec = s.sections.find(x => x.lead) || s.sections[0], lead = leadSec.items;
       const read = `<button class="view-btn story-btn" data-story="${esc(s.id)}">Read</button>`;
       if (!full) return `<div class="ev story-row">
-        <div class="avatar story-av">E</div>
+        <div class="avatar story-av${s.source === 'The Economist' ? '' : ' story-av-alt'}">${esc((s.source || 'E')[0])}</div>
         <div style="flex:1; min-width:0"><div class="head"><div class="who"><span class="muted">${esc(s.kind)}</span>
           <b class="serif story-link" data-story="${esc(s.id)}">${esc(s.title)}</b></div>
           <div class="when">${esc(ago(e.date))}</div></div></div>
       </div>`;
       const others = s.sections.filter(x => !x.lead).map(x => esc(x.name)).join(' · ');
       return `<div class="ev">
-        <div class="avatar story-av">E</div>
+        <div class="avatar story-av${s.source === 'The Economist' ? '' : ' story-av-alt'}">${esc((s.source || 'E')[0])}</div>
         <div style="flex:1; min-width:0">
           <div class="head"><div class="who"><b>${esc(s.source)}</b> · ${esc(s.kind)}</div>
             <div class="when">${esc(ago(e.date))}</div></div>
           <div class="hl">${esc(s.title)}</div>
-          <ul class="story-bullets">${lead.slice(0, 3).map(x => `<li><b>${esc(x.title)}</b>${esc(x.text)}</li>`).join('')}</ul>
+          <ul class="story-bullets">${lead.slice(0, 3).map(x => `<li><b>${esc(x.title)}</b>${leadSec.lead ? '' : ' — '}${esc(x.text.split(/\\n\\s*\\n/)[0])}</li>`).join('')}</ul>
           <div class="links">${read}<span class="muted">${lead.length > 3 ? `+${lead.length - 3} more` : ''}${others ? ' · ' + others : ''}</span></div>
         </div>
       </div>`;

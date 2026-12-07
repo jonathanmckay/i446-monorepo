@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Techmeme morning brief: ~15 minutes of tech news, in English, with no links.
+
+2026-12-07, JM: "build a version, in English, without the links, that goes to
+JM reads ... it takes me about 15 minutes to wake up and that's the amount of
+content I want to read". It replaces opening techmeme.com in the morning: the
+need (am I caught up?) is met by something finite, and with no links there is
+nothing to click through to.
+
+Pipeline (launchd com.jm.techmeme-brief, 05:00 daily on Ix):
+  1. Techmeme's front page, top-news column, in its editorial ranking.
+  2. For each of the top TOP_N clusters, the text of up to two readable
+     articles (the headline's source, else the "More:" alternates; paywalled
+     hosts are skipped).
+  3. One `claude -p` call on the Max subscription writes 200-280 plain-English
+     words per story: what happened, the context, why it matters.
+  4. One story JSON per day in the jmreads feed directory (the schema
+     tools/personal-dashboard/jmreads_stories.py reads), shown on /jmreads and
+     served to the jmreads iPhone app by tools/vault-mobile (GET /brief).
+
+If Claude fails, the brief still lands with Techmeme's own headlines and
+excerpts, so the morning never opens on nothing. Stdlib only.
+
+Usage: techmeme_brief.py [--dry-run] [--top N] [--out DIR]
+"""
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date
+from pathlib import Path
+from urllib.parse import urlparse
+
+TECHMEME = "https://www.techmeme.com/"
+STORIES_DIR = Path.home() / ".local" / "state" / "jmreads" / "stories"
+TOP_N = 14
+ARTICLE_CHARS = 4000          # per article handed to Claude
+WORDS_TARGET = "200-280"
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+CLAUDE = "/opt/homebrew/bin/claude"
+MODEL = "sonnet"
+# Hosts whose article pages come back as a paywall or a bot wall: not worth a fetch.
+PAYWALLED = ("bloomberg.com", "wsj.com", "ft.com", "nytimes.com", "theinformation.com",
+             "economist.com", "barrons.com", "washingtonpost.com", "x.com", "twitter.com",
+             "threads.com", "bsky.app", "linkedin.com", "youtube.com", "sec.gov")
+URL_RE = re.compile(r"(?:https?://|www\.)\S+", re.I)
+# Subscription login, not the pay-per-token key: with ANTHROPIC_API_KEY set,
+# `claude -p` bills the API account (same rule as tools/triage/classify.py).
+CLAUDE_ENV = {k: v for k, v in os.environ.items() if k != "ANTHROPIC_API_KEY"}
+
+
+# ── fetch + parse ───────────────────────────────────────────────────────────
+
+def fetch(url: str, timeout: float = 12) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        if "html" not in (r.headers.get("Content-Type") or "html"):
+            return ""
+        return r.read(3_000_000).decode(r.headers.get_content_charset() or "utf-8", "replace")
+
+
+def _text(s: str) -> str:
+    return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", s))).strip()
+
+
+def parse_front_page(page: str, top: int = TOP_N) -> list[dict]:
+    """Techmeme's ranked top-news clusters: headline, source, excerpt, links."""
+    i = page.find('ID="topcol1"')
+    body = page[i:] if i >= 0 else page
+    out = []
+    for c in re.split(r'<DIV CLASS="clus">', body, flags=re.I)[1:]:
+        m = re.search(r'<A CLASS="ourh" HREF="([^"]+)">(.*?)</A>\s*</STRONG>(.*?)</DIV>', c, re.S | re.I)
+        if not m:
+            continue
+        cite = re.search(r"<CITE>(.*?)</CITE>", c, re.S | re.I)
+        bls = re.search(r'class="bls">(.*?)</span>', c, re.S | re.I)
+        more = re.findall(r'<A HREF="(https?://[^"]+)"', bls.group(1), re.I) if bls else []
+        excerpt = _text(m.group(3)).lstrip("  —-").strip()
+        out.append({"headline": _text(m.group(2)), "source": _text(cite.group(1)).rstrip(":") if cite else "",
+                    "excerpt": excerpt, "url": m.group(1), "more": more})
+        if len(out) >= top:
+            break
+    return out
+
+
+def article_text(page: str) -> str:
+    page = re.sub(r"<(script|style|noscript|svg|nav|footer|header|aside)\b.*?</\1>", " ", page, flags=re.S | re.I)
+    paras = [_text(p) for p in re.findall(r"<p\b[^>]*>(.*?)</p>", page, re.S | re.I)]
+    paras = [p for p in paras if len(p) > 60 and not re.search(r"cookie|subscribe|sign up|newsletter|all rights reserved", p, re.I)]
+    return "\n".join(paras)[:ARTICLE_CHARS]
+
+
+def _readable(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower()
+    return bool(host) and not any(host == h or host.endswith("." + h) for h in PAYWALLED)
+
+
+def gather(cluster: dict, want: int = 2, tries: int = 5) -> str:
+    texts = []
+    for url in [u for u in [cluster["url"], *cluster["more"]] if _readable(u)][:tries]:
+        try:
+            t = article_text(fetch(url))
+        except Exception:
+            continue
+        if len(t) >= 600:
+            texts.append(t)
+        if len(texts) >= want:
+            break
+    return "\n\n---\n\n".join(texts)
+
+
+# ── write ───────────────────────────────────────────────────────────────────
+
+PROMPT = """You write JM's morning tech brief: about 15 minutes of reading for an \
+executive in gaming and AI (Microsoft/Xbox) who also invests in real estate. He reads \
+it in bed instead of opening Techmeme.
+
+Below are today's top {n} Techmeme stories, in Techmeme's ranking, each with the \
+headline, Techmeme's excerpt and, where available, article text.
+
+For EACH story, in the same order, write:
+- "title": a plain headline of at most 12 words, no source names.
+- "text": {words} words of plain English prose in 2-3 paragraphs separated by a blank \
+line: what happened, the context a smart non-specialist needs, and why it matters. Be \
+concrete (numbers, names, dates). Dry, economical, no hype, no filler, no "In a move...".
+
+Rules: never include URLs, links, markdown, or "read more". Do not invent facts beyond \
+the material; if the material is thin, write less rather than pad. Output ONLY a JSON \
+array of {n} objects with keys "title" and "text".
+
+{stories}"""
+
+
+def _strip_urls(s: str) -> str:
+    return re.sub(r"[ \t]{2,}", " ", URL_RE.sub("", s)).strip()
+
+
+def write_with_claude(clusters: list[dict], bodies: list[str]) -> list[dict] | None:
+    blocks = []
+    for i, (c, b) in enumerate(zip(clusters, bodies), 1):
+        blocks.append(f"### Story {i}\nHeadline: {c['headline']}\nSource: {c['source']}\n"
+                      f"Excerpt: {c['excerpt']}\nArticle text:\n{b or '(none available)'}")
+    prompt = PROMPT.format(n=len(clusters), words=WORDS_TARGET, stories="\n\n".join(blocks))
+    try:
+        r = subprocess.run([CLAUDE, "-p", "--model", MODEL, "--output-format", "json"],
+                           input=prompt, capture_output=True, text=True, timeout=900,
+                           cwd="/tmp", env=CLAUDE_ENV)
+        raw = json.loads(r.stdout).get("result", "")
+    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError) as e:
+        print(f"claude failed: {e}", file=sys.stderr)
+        return None
+    try:
+        items = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
+    except ValueError:
+        print("claude returned no JSON array", file=sys.stderr)
+        return None
+    out = [{"title": _strip_urls(str(i.get("title") or "")), "text": _strip_urls(str(i.get("text") or "")), "url": ""}
+           for i in items if isinstance(i, dict) and i.get("text")]
+    return out or None
+
+
+def fallback_items(clusters: list[dict]) -> list[dict]:
+    return [{"title": _strip_urls(c["headline"]), "text": _strip_urls(c["excerpt"]), "url": ""} for c in clusters]
+
+
+def build_story(items: list[dict], day: date, written: bool) -> dict:
+    words = sum(len((i["title"] + " " + i["text"]).split()) for i in items)
+    mins = max(1, round(words / 230))
+    sub = f"Top {len(items)} · ~{mins} min" + ("" if written else " · headlines only (writer failed)")
+    return {"source": "Techmeme", "kind": "Tech brief", "title": f"Tech brief · {day:%b} {day.day}",
+            "date": day.isoformat(), "words": words, "minutes": mins,
+            "sections": [{"name": "Techmeme", "sub": sub, "lead": False, "items": items}], "links": []}
+
+
+def write_story(story: dict, out_dir: Path) -> Path:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"techmeme-{story['date']}.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(story, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--dry-run", action="store_true", help="print, do not write")
+    ap.add_argument("--top", type=int, default=TOP_N)
+    ap.add_argument("--out", type=Path, default=STORIES_DIR)
+    a = ap.parse_args(argv)
+    clusters = parse_front_page(fetch(TECHMEME, timeout=30), a.top)
+    if not clusters:
+        print("no clusters parsed from techmeme.com", file=sys.stderr)
+        return 1
+    with ThreadPoolExecutor(8) as ex:
+        bodies = list(ex.map(gather, clusters))
+    print(f"{len(clusters)} stories, {sum(1 for b in bodies if b)} with article text", file=sys.stderr)
+    items = write_with_claude(clusters, bodies)
+    story = build_story(items or fallback_items(clusters), date.today(), written=items is not None)
+    if a.dry_run:
+        print(json.dumps(story, ensure_ascii=False, indent=1))
+    else:
+        print(write_story(story, a.out))
+    print(f"{story['words']} words, ~{story['minutes']} min", file=sys.stderr)
+    return 0 if items is not None else 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

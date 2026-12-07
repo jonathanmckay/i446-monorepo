@@ -1,10 +1,11 @@
 import SwiftUI
 import InkwellCore
 
-/// One source tree, three apps (XcodeGen targets, 2026-10-19):
+/// One source tree, five apps (XcodeGen targets, 2026-10-19):
 ///   dtd      → APP_DTD      task list only
 ///   janus    → APP_JANUS    timeline only
 ///   jmdash   → APP_DASH     the dashboard (its own app since 2026-10-25)
+///   jmreads  → APP_READS    the morning brief reader (2026-12-07)
 ///   Inkwell  → (default)    vault only (no tab bar since 2026-10-25)
 /// The surface is chosen at compile time via SWIFT_ACTIVE_COMPILATION_CONDITIONS,
 /// so each app ships only its own screen while sharing stores, settings, toast.
@@ -19,6 +20,8 @@ struct RootView: View {
     #elseif APP_JANUS
     @StateObject private var janus = JanusStore()
     #elseif APP_DASH
+    #elseif APP_READS
+    @StateObject private var reads = ReadsStore()
     #else
     @ObservedObject private var vault = VaultTabStore.shared
     #endif
@@ -62,6 +65,13 @@ struct RootView: View {
     private func reloadAll() {}
     private func refreshAll() {}
     private func cameOnline() {}
+    #elseif APP_READS
+    // jm reads (2026-12-07): ~15 minutes of morning reading, no links.
+    private var surface: some View { ReadsView(store: reads, onSettings: { showSettings = true }) }
+    private var bottomPad: CGFloat { 16 }
+    private func reloadAll() { Task { await reads.load() } }
+    private func refreshAll() { reads.refreshIfStale() }
+    private func cameOnline() { Task { await reads.load() } }
     #else
     // Inkwell is the vault alone now; the dashboard moved to JM Dash.
     private var surface: some View { VaultView(store: vault, onSettings: { showSettings = true }) }
