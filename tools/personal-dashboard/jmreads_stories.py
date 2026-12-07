@@ -13,9 +13,13 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import time
 from datetime import date, timedelta
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jmreads-brief"))
+import votes as jm_votes  # noqa: E402  (thumbs ledger shared with vault-mobile, 2026-12-07)
 
 STORIES_DIR = Path.home() / ".local" / "state" / "jmreads" / "stories"
 FEED_DAYS = 7
@@ -28,11 +32,21 @@ def _url(u) -> str:
     return u if re.match(r"https?://", u, re.I) else ""
 
 
-def _story(path: Path, rec: dict) -> dict | None:
+def _story(path: Path, rec: dict, votes: dict | None = None) -> dict | None:
+    # Per-item key + current thumb (2026-12-07), keyed exactly as the phone's.
+    keys = {}
+    for si, _, it in jm_votes.brief_items(rec):
+        keys.setdefault(si, []).append(it["key"])
+    votes = votes or {}
     sections = []
-    for sec in rec.get("sections") or []:
-        items = [{"title": str(i.get("title") or ""), "text": str(i.get("text") or ""), "url": _url(i.get("url"))}
-                 for i in sec.get("items") or [] if i.get("title") or i.get("text")]
+    for si, sec in enumerate(rec.get("sections") or []):
+        if not isinstance(sec, dict):
+            continue
+        ks = keys.get(si, [])
+        raw = [i for i in sec.get("items") or [] if isinstance(i, dict)]
+        items = [{"title": str(i.get("title") or ""), "text": str(i.get("text") or ""), "url": _url(i.get("url")),
+                  "key": ks[n] if n < len(ks) else "", "vote": votes.get((path.stem, ks[n]), {}).get("vote", 0) if n < len(ks) else 0}
+                 for n, i in enumerate(raw) if i.get("title") or i.get("text")]
         if items:
             sections.append({"name": str(sec.get("name") or ""), "sub": str(sec.get("sub") or ""),
                              "lead": bool(sec.get("lead")), "rtl": bool(sec.get("rtl")), "items": items})
@@ -55,12 +69,16 @@ def load_stories(days: int = FEED_DAYS, today: date | None = None,
     floor = ((today or date.today()) - timedelta(days=days)).isoformat()
     cutoff = time.time() - KEEP_DAYS * 86400
     out = []
+    try:
+        votes = jm_votes.latest()
+    except Exception:
+        votes = {}
     for path in stories_dir.glob("*.json"):
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink()
                 continue
-            story = _story(path, json.loads(path.read_text(encoding="utf-8")))
+            story = _story(path, json.loads(path.read_text(encoding="utf-8")), votes)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
         if story and story["date"] >= floor:

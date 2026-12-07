@@ -705,6 +705,10 @@ __SHARED_STYLE__
 .shelf .stars { font-size: 9px; letter-spacing: 0; display: block; text-align: center; margin-top: 2px; }
 .story-av { background: #e3120b; color: #fff; font-family: Georgia, serif; font-size: 16px; letter-spacing: 0; }
 .story-av-alt { background: #2b6cb0; }
+.thumbs { display: flex; gap: 6px; margin: -4px 0 14px; }
+.thumb { background: none; border: 1px solid var(--grid); border-radius: 12px; padding: 1px 9px; font-size: 13px; cursor: pointer; opacity: .45; filter: grayscale(1); }
+.thumb:hover { opacity: .8; }
+.thumb.on { opacity: 1; filter: none; border-color: currentColor; }
 .story-bullets { font-family: Georgia, serif; font-size: 14px; line-height: 1.55; margin: 8px 0 10px; padding-left: 18px; }
 .story-bullets li { margin-bottom: 6px; }
 .ev.story-row { padding: 10px 0; align-items: center; }
@@ -870,13 +874,31 @@ function openView(id) {
 // offline. The lead section (The Economist) runs title into text, as the
 // brief's bold lead-ins do; the other sections are linked headlines.
 let STORIES = {};
+// Thumbs (2026-12-07): same ledger + item keys as the phone app; tomorrow's
+// Techmeme brief picks its stories from them. A repeat click clears the vote.
+function thumbs(sid, it) {
+  const b = (v, g) => `<button class="thumb${it.vote === v ? ' on' : ''}" data-v="${v}" title="${v > 0 ? 'More like this' : 'Less like this'}">${g}</button>`;
+  return `<div class="thumbs" data-sid="${esc(sid)}" data-key="${esc(it.key)}">${b(1, '👍')}${b(-1, '👎')}</div>`;
+}
+function vote(btn) {
+  const box = btn.closest('.thumbs'), s = STORIES[box.dataset.sid];
+  const it = s && s.sections.flatMap(x => x.items).find(x => x.key === box.dataset.key);
+  if (!it) return;
+  const prev = it.vote || 0, want = Number(btn.dataset.v), next = prev === want ? 0 : want;
+  const paint = v => box.querySelectorAll('.thumb').forEach(t => t.classList.toggle('on', Number(t.dataset.v) === v));
+  it.vote = next; paint(next);
+  fetch(PREFIX + '/jmreads/vote', {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({story: box.dataset.sid, key: box.dataset.key, vote: next})})
+    .then(r => { if (!r.ok) throw r; })
+    .catch(() => { it.vote = prev; paint(prev); box.title = 'Vote failed'; });
+}
 function storyHtml(s) {
   return s.sections.map(sec => `<div${sec.rtl ? ' dir="rtl"' : ''} class="story-sec">
     <h4>${esc(sec.name)} <span class="muted">${esc(sec.sub)}</span></h4>` +
     sec.items.map(i => sec.lead
       ? `<p><b>${esc(i.title)}</b>${esc(i.text)}</p>`
       : `<p>${i.url ? `<a href="${esc(i.url)}" target="_blank"><b>${esc(i.title)}</b></a>` : `<b>${esc(i.title)}</b>`}<br>${esc(i.text).replace(/\\n\\s*\\n/g, '<br><br>')}</p>`
-    ).join('') + '</div>').join('') +
+    ).map((h, n) => sec.items[n].key ? h + thumbs(s.id, sec.items[n]) : h).join('') + '</div>').join('') +
     (s.links || []).map(l => `<p><a href="${esc(l.url)}" target="_blank">${esc(l.label)}</a></p>`).join('');
 }
 function openStory(id) {
@@ -989,6 +1011,8 @@ cachedJSON('/api/reads').then(d => {   // offline-capable, mount-prefix aware (d
         }).catch(() => { rv.textContent = 'Failed'; rv.disabled = false; });
       return;
     }
+    const th = ev.target.closest('.thumb');
+    if (th) { vote(th); return; }
     const st = ev.target.closest('[data-story]');
     if (st) { openStory(st.dataset.story); return; }
     const vw = ev.target.closest('.view-btn');

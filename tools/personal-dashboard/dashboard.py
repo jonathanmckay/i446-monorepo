@@ -4149,6 +4149,20 @@ def jmreads_delete(book_id):
     return jsonify({"ok": ok, "error": None if ok else msg}), (200 if ok else 400)
 
 
+@app.route("/jmreads/vote", methods=["POST"])
+def jmreads_vote():
+    """Desktop thumbs on a brief item (2026-12-07). Same ledger and item keys
+    as the phone (vault-mobile /brief/feedback); tomorrow's Techmeme brief
+    reads them to pick its stories."""
+    import jmreads_stories
+    j = request.get_json(silent=True) or {}
+    code, err = jmreads_stories.jm_votes.record(str(j.get("story") or ""), str(j.get("key") or ""),
+                                                j.get("vote"), "desktop")
+    if code == 200:
+        jmreads.invalidate()
+    return jsonify({"ok": code == 200, "error": err or None}), code
+
+
 @app.route("/api/reads")
 def api_reads():
     return jsonify(jmreads.data(force=request.args.get("fresh") == "1"))

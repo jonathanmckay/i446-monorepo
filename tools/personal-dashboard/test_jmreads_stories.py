@@ -109,7 +109,8 @@ def test_x953_feed_writer_output_loads(tmp_path):
     s = js.load_stories(today=date(2026, 11, 21), stories_dir=tmp_path)[0]
     assert s["title"] == "科技股跌入熊市" and s["kind"] == "世界简讯"
     lead = [x for x in s["sections"] if x["lead"]]
-    assert len(lead) == 1 and lead[0]["items"][0] == {"title": "英伟达", "text": "股价下跌。", "url": ""}
+    assert len(lead) == 1 and {k: v for k, v in lead[0]["items"][0].items() if k not in ("key", "vote")} == {"title": "英伟达", "text": "股价下跌。", "url": ""}
+    assert len(lead[0]["items"][0]["key"]) == 12 and lead[0]["items"][0]["vote"] == 0
     assert s["sections"][-1]["rtl"] and s["links"][0]["url"].startswith("https://")
 
 

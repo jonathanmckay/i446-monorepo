@@ -21,6 +21,10 @@ Pipeline (launchd com.jm.techmeme-brief, 05:00 daily on Ix):
 If Claude fails, the brief still lands with Techmeme's own headlines and
 excerpts, so the morning never opens on nothing. Stdlib only.
 
+Votes (2026-12-07): JM's thumbs up / down (votes.py) steer selection. With
+any recent votes, one Haiku call picks TOP_N of Techmeme's top POOL_N against
+what he liked and skipped; with none, it is simply Techmeme's top TOP_N.
+
 Usage: techmeme_brief.py [--dry-run] [--top N] [--out DIR]
 """
 from __future__ import annotations
@@ -41,6 +45,7 @@ from urllib.parse import urlparse
 TECHMEME = "https://www.techmeme.com/"
 STORIES_DIR = Path.home() / ".local" / "state" / "jmreads" / "stories"
 TOP_N = 14
+POOL_N = 30                   # candidates the votes choose from (2026-12-07)
 ARTICLE_CHARS = 4000          # per article handed to Claude
 WORDS_TARGET = "200-280"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
@@ -138,6 +143,64 @@ array of {n} objects with keys "title" and "text".
 {stories}"""
 
 
+SELECT_PROMPT = """Pick the {n} stories JM will most want in his morning tech brief.
+
+He is an executive in gaming and AI (Microsoft/Xbox) who also invests in real \
+estate. Below are his recent votes on past briefs, then today's {pool} candidates \
+in Techmeme's ranking (higher = more important to the industry).
+
+Use the votes to learn his taste: prefer candidates like his thumbs-up stories, \
+avoid ones like his thumbs-down stories, and otherwise respect Techmeme's ranking. \
+Do not pick two candidates about the same event.
+
+Output ONLY a JSON array of {n} candidate numbers, e.g. [1, 3, 4, ...].
+
+Thumbs up:
+{up}
+
+Thumbs down:
+{down}
+
+Candidates:
+{cands}"""
+
+
+def _claude(prompt: str, model: str, timeout: int) -> str:
+    """The model's text reply, "" on any failure."""
+    try:
+        r = subprocess.run([CLAUDE, "-p", "--model", model, "--output-format", "json"],
+                           input=prompt, capture_output=True, text=True, timeout=timeout,
+                           cwd="/tmp", env=CLAUDE_ENV)
+        return str(json.loads(r.stdout).get("result", ""))
+    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError) as e:
+        print(f"claude {model} failed: {e}", file=sys.stderr)
+        return ""
+
+
+def select(clusters: list[dict], votes: list[dict], n: int = TOP_N) -> list[dict]:
+    """n clusters, in Techmeme order. Without votes (or if Haiku fails), the top n."""
+    if not votes or len(clusters) <= n:
+        return clusters[:n]
+    def fmt(v): return f"- {v['title']}: {v['gist'][:160]}"
+    up = "\n".join(fmt(v) for v in votes if v["vote"] > 0)[:6000] or "(none)"
+    down = "\n".join(fmt(v) for v in votes if v["vote"] < 0)[:6000] or "(none)"
+    cands = "\n".join(f"{i}. {c['headline']} ({c['source']}) {c['excerpt'][:200]}" for i, c in enumerate(clusters, 1))
+    raw = _claude(SELECT_PROMPT.format(n=n, pool=len(clusters), up=up, down=down, cands=cands), "haiku", 300)
+    try:
+        picks = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
+    except ValueError:
+        return clusters[:n]
+    chosen = sorted({int(i) for i in picks if isinstance(i, (int, float)) and 1 <= int(i) <= len(clusters)})
+    if len(chosen) < n // 2:                     # a garbled answer: don't ship a thin brief
+        return clusters[:n]
+    for i in range(1, len(clusters) + 1):        # top up from Techmeme's order if short
+        if len(chosen) >= n:
+            break
+        if i not in chosen:
+            chosen = sorted(chosen + [i])
+    return [clusters[i - 1] for i in chosen[:n]]
+
+
 def _strip_urls(s: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", URL_RE.sub("", s)).strip()
 
@@ -148,13 +211,8 @@ def write_with_claude(clusters: list[dict], bodies: list[str]) -> list[dict] | N
         blocks.append(f"### Story {i}\nHeadline: {c['headline']}\nSource: {c['source']}\n"
                       f"Excerpt: {c['excerpt']}\nArticle text:\n{b or '(none available)'}")
     prompt = PROMPT.format(n=len(clusters), words=WORDS_TARGET, stories="\n\n".join(blocks))
-    try:
-        r = subprocess.run([CLAUDE, "-p", "--model", MODEL, "--output-format", "json"],
-                           input=prompt, capture_output=True, text=True, timeout=900,
-                           cwd="/tmp", env=CLAUDE_ENV)
-        raw = json.loads(r.stdout).get("result", "")
-    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError) as e:
-        print(f"claude failed: {e}", file=sys.stderr)
+    raw = _claude(prompt, MODEL, 900)
+    if not raw:
         return None
     try:
         items = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
@@ -194,10 +252,18 @@ def main(argv=None) -> int:
     ap.add_argument("--top", type=int, default=TOP_N)
     ap.add_argument("--out", type=Path, default=STORIES_DIR)
     a = ap.parse_args(argv)
-    clusters = parse_front_page(fetch(TECHMEME, timeout=30), a.top)
-    if not clusters:
+    pool = parse_front_page(fetch(TECHMEME, timeout=30), max(POOL_N, a.top))
+    if not pool:
         print("no clusters parsed from techmeme.com", file=sys.stderr)
         return 1
+    try:
+        from votes import recent
+        votes = recent()
+    except Exception as e:                       # votes are a nicety; never block the brief
+        print(f"votes unreadable: {e}", file=sys.stderr)
+        votes = []
+    clusters = select(pool, votes, a.top)
+    print(f"{len(votes)} votes; picked {len(clusters)} of {len(pool)}", file=sys.stderr)
     with ThreadPoolExecutor(8) as ex:
         bodies = list(ex.map(gather, clusters))
     print(f"{len(clusters)} stories, {sum(1 for b in bodies if b)} with article text", file=sys.stderr)
