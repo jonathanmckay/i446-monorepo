@@ -708,6 +708,13 @@ __SHARED_STYLE__
 .thumbs { display: flex; gap: 6px; margin: -4px 0 14px; }
 .thumb { background: none; border: 1px solid #c9c9c9; border-radius: 14px; padding: 2px 12px; font-size: 15px; cursor: pointer; }
 .story-bullets .thumbs { margin: 6px 0 4px; }
+.thumbs { align-items: center; }
+.thumb-msg { font: 12px ui-monospace, monospace; color: #2e9d55; opacity: 0; transition: opacity .25s; margin-left: 4px; }
+.thumb-msg.show { opacity: 1; }
+.thumb-msg.pending { color: #888; }
+.thumb-msg.err { color: #d0453a; }
+.thumb.pop { animation: thumbpop .25s ease-out; }
+@keyframes thumbpop { 0% { transform: scale(1); } 50% { transform: scale(1.3); } 100% { transform: scale(1); } }
 .thumb:hover { border-color: #888; }
 .thumb.on[data-v="1"] { background: #dff3e4; border-color: #2e9d55; }
 .thumb.on[data-v="-1"] { background: #fbe3e1; border-color: #d0453a; }
@@ -880,7 +887,7 @@ let STORIES = {};
 // Techmeme brief picks its stories from them. A repeat click clears the vote.
 function thumbs(sid, it) {
   const b = (v, g) => `<button class="thumb${it.vote === v ? ' on' : ''}" data-v="${v}" title="${v > 0 ? 'More like this' : 'Less like this'}">${g}</button>`;
-  return `<div class="thumbs" data-sid="${esc(sid)}" data-key="${esc(it.key)}">${b(1, '👍')}${b(-1, '👎')}</div>`;
+  return `<div class="thumbs" data-sid="${esc(sid)}" data-key="${esc(it.key)}">${b(1, '👍')}${b(-1, '👎')}<span class="thumb-msg"></span></div>`;
 }
 function vote(btn) {
   const box = btn.closest('.thumbs'), s = STORIES[box.dataset.sid];
@@ -890,11 +897,20 @@ function vote(btn) {
   // The same item can show twice (feed card + Read dialog): paint every copy.
   const boxes = [...document.querySelectorAll('.thumbs')].filter(b => b.dataset.sid === box.dataset.sid && b.dataset.key === box.dataset.key);
   const paint = v => boxes.forEach(bx => bx.querySelectorAll('.thumb').forEach(t => t.classList.toggle('on', Number(t.dataset.v) === v)));
-  it.vote = next; paint(next);
+  // Visible confirmation (2026-12-07, JM: "clicking the buttons should show
+  // feedback"): pop the button, "Saving…", then what the vote will do.
+  const say = (txt, cls) => boxes.forEach(bx => {
+    const m = bx.querySelector('.thumb-msg');
+    m.textContent = txt; m.className = 'thumb-msg show ' + (cls || '');
+    clearTimeout(m._t);
+    if (cls !== 'err' && cls !== 'pending') m._t = setTimeout(() => m.classList.remove('show'), 3000);
+  });
+  btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop');
+  it.vote = next; paint(next); say('Saving…', 'pending');
   fetch(PREFIX + '/jmreads/vote', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({story: box.dataset.sid, key: box.dataset.key, vote: next})})
-    .then(r => { if (!r.ok) throw r; })
-    .catch(() => { it.vote = prev; paint(prev); box.title = 'Vote failed'; });
+    .then(r => { if (!r.ok) throw r; say(next > 0 ? 'Saved · more like this tomorrow' : next < 0 ? 'Saved · less like this tomorrow' : 'Cleared', 'ok'); })
+    .catch(() => { it.vote = prev; paint(prev); say('Not saved (offline?) · try again', 'err'); });
 }
 function storyHtml(s) {
   return s.sections.map(sec => `<div${sec.rtl ? ' dir="rtl"' : ''} class="story-sec">
