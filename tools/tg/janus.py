@@ -1514,7 +1514,8 @@ _HABIT_CHIP_TAGS = None
 # Display-only tags (JM 2026-12-06: "can we have the #自然 and #放松 tags show
 # up in janus?"): tags worth seeing on a row that earn nothing by themselves.
 # 放松 already shows via _habit_chip_tags (it pays relax); 自然 pays nothing.
-DISPLAY_TAG_COLORS = {"自然": "#2e7d32"}
+# 其他人 added the same day.
+DISPLAY_TAG_COLORS = {"自然": "#2e7d32", "其他人": "#00838f"}
 
 
 def _habit_chip_tags() -> frozenset:
