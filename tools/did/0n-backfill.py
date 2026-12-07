@@ -485,6 +485,9 @@ def main() -> int:
     ap.add_argument("date")
     ap.add_argument("value", nargs="?")
     ap.add_argument("--move-only", action="store_true")
+    ap.add_argument("--no-credit", action="store_true",
+                    help="mark the habit done and back its points out of that day, "
+                         "but credit nothing today (JM 2026-12-07: done, not earned)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--task", help="Todoist id of the habit card this backfill closes: "
                     "its Neon writes journal it ($JMSOURCE_TASK)")
@@ -669,6 +672,14 @@ def main() -> int:
             f"{key!r} {target.isoformat()} {value} --move-only")
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 2
+    if a.no_credit:
+        out["credit"] = {"date": today_md, "ok": True, "note": "--no-credit: points backed out, none credited"}
+        try:
+            out["dashboard"] = save_and_refresh()
+        except Exception as e:  # noqa: BLE001
+            out["dashboard"] = f"ERROR: {e}"
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+        return 0
     fwd = neon_excel.batch_append("0分", [(col_letter(c), signed(v)) for c, v in deltas.items()],
                                   date=today_md, src=src)
     out["credit"] = {"date": today_md, "ok": bool(fwd.get("ok")), "row": fwd.get("row"),
