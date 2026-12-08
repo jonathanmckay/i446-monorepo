@@ -292,6 +292,12 @@ ACCOUNT_LOOKUP = build_account_lookup()
 # the backfill — the live GL only holds stray post-restatement reversals for
 # those months, which would double-count against archived truth.
 APPFOLIO_GL_CUTOVER = "2026-06"
+
+# Report-format version, stamped on every report. Bump on any change that moves
+# numbers or layout so a report can be traced to the logic that produced it.
+#   Dec v1.1 (2026-12-08): post-cutover principal from GL 220000; full-history
+#                          occupancy chart; budget Var/YTD Act include principal.
+PNL_VERSION = "Dec v1.1"
 BACKFILL_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "data", "report-backfill.json")
 _BACKFILL_CACHE = None
@@ -1939,6 +1945,7 @@ def generate_full_report(code, prop, monthly, summaries, af_totals, months, labe
     r.append("type: report")
     r.append(f"tags: [m5x2, {code}, pnl]")
     r.append("source: appfolio")
+    r.append(f'version: "{PNL_VERSION}"')
     r.append("---")
     r.append(f"# {code.upper()} \u2014 {addr}")
     r.append(f"## Trailing 12-Month P&L {period_short}")
@@ -2052,7 +2059,7 @@ def generate_full_report(code, prop, monthly, summaries, af_totals, months, labe
     # Validation
     r.append(build_validation(monthly, summaries, months, af_totals, units))
 
-    r.append(f"Generated from AppFolio on {report_date}.")
+    r.append(f"Generated from AppFolio on {report_date} (pnl-fast {PNL_VERSION}).")
 
     return "\n".join(r) + "\n"
 
@@ -2295,6 +2302,7 @@ def main():
 
     summary = {
         "property": code,
+        "version": PNL_VERSION,
         "period": f"{months[0]} to {months[-1]}",
         "T12_income": round(t12_income),
         "T12_opex": round(t12_opex),
