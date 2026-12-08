@@ -43,6 +43,8 @@ public enum NeonConfig {
     /// Deep links from complications (widgetURL).
     public static let ritualsURL = URL(string: "neonwatch://rituals")!
     public static let prayerURL = URL(string: "neonwatch://prayer")!
+    /// The صلاة complication (2026-12-07): one tap = +1, then the prayer screen.
+    public static let prayerPlusURL = URL(string: "neonwatch://prayer-plus")!
     public static let homeURL = URL(string: "neonwatch://home")!
 
     public static var calendar: Calendar {

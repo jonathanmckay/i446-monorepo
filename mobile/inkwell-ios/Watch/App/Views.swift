@@ -122,6 +122,7 @@ struct PrayerView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Color(rgb: 0xAA00FF))
+                .modifier(DoubleTapPrimary())
                 Divider()
                 HStack {
                     Button("−") { setTo = Double(PrayerCount.step(Int(setTo), -1)) }
@@ -138,5 +139,13 @@ struct PrayerView: View {
         }
         .navigationTitle("صلاة")
         .onAppear { setTo = Double(model.view.prayers ?? 0) }
+    }
+}
+
+/// Double tap (finger pinch, Series 9+/Ultra 2+) presses +1 while the prayer
+/// screen is up. watchOS 11+; a no-op on 10.
+struct DoubleTapPrimary: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(watchOS 11.0, *) { content.handGestureShortcut(.primaryAction) } else { content }
     }
 }

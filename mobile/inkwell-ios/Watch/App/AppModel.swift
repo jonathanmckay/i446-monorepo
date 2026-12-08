@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
         switch url.host {
         case "rituals": path = [.rituals]
         case "prayer": path = [.prayer]
+        // One tap = +1 (JM 2026-12-07); a second tap inside 5 s is debounced.
+        case "prayer-plus": path = [.prayer]; Task { await prayerPlusOne() }
         default: path = []
         }
     }
@@ -90,9 +92,11 @@ final class AppModel: ObservableObject {
     }
 
     /// +1 prayer. The tap's ms is its nonce; Ix applies it at most once.
-    func prayerPlusOne() async {
+    /// Returns the line shown (toast, or the Action Button / Siri dialog).
+    @discardableResult
+    func prayerPlusOne() async -> String {
         let now = Date().ms
-        if PrayerCount.debounced(lastTapAt: store.lastTapAtMs, now: now) { say("already counted"); return }
+        if PrayerCount.debounced(lastTapAt: store.lastTapAtMs, now: now) { say("already counted"); return "already counted" }
         store.lastTapAtMs = now
         let out = await api.complete(tag: PrayerCount.tapTag(now))
         if out == .ok {
@@ -100,12 +104,13 @@ final class AppModel: ObservableObject {
             store.prayerOptimistic = PrayerCount.afterTap(
                 view.numbersToday ? n.prayers : nil, n.updatedAt == .distantPast ? 0 : n.updatedAt.ms,
                 store.prayerOptimistic, now, .current)
-        } else {
-            say(out == .unknown ? "no answer: check count" : "Ix unreachable")
         }
         buzz(out == .ok)
-        await settle()
+        await settle()   // view now carries the optimistic count
         if out == .ok { reconcile(after: 3.5) }
+        let line = out == .ok ? "صلاة \(view.prayersText)" : (out == .unknown ? "no answer: check count" : "Ix unreachable")
+        say(line)
+        return line
     }
 
     func prayerSet(_ count: Int) async {

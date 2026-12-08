@@ -198,17 +198,17 @@ struct HcbView: View {
     }
 }
 
-// MARK: hcmp (tap: prayer screen with +1 and the set stepper)
+// MARK: hcmp (tap: +1 at once, landing on the prayer screen for the stepper)
 
 struct HcmpWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "hcmp", provider: NeonProvider()) { e in
             HcmpView(v: e.view)
-                .widgetURL(NeonConfig.prayerURL)
+                .widgetURL(NeonConfig.prayerPlusURL)
                 .containerBackground(.clear, for: .widget)
         }
         .configurationDisplayName("صلاة")
-        .description("Prayers today; tap to add one or set the count.")
+        .description("Prayers today; one tap adds a prayer.")
         .supportedFamilies(families)
     }
 }
