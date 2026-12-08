@@ -10078,5 +10078,55 @@
     "unit": "C207",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-08",
+    "effective": "2026-12-08",
+    "kind": "movein",
+    "unit_id": "607",
+    "prop": "rl16",
+    "unit": "D22",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-08",
+    "effective": "2026-12-07",
+    "kind": "moveout",
+    "unit_id": "1246",
+    "prop": "tc68",
+    "unit": "D097",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-08",
+    "effective": "2026-12-10",
+    "kind": "leased",
+    "unit_id": "1203",
+    "prop": "tc68",
+    "unit": "B54",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-08",
+    "effective": "2026-12-08",
+    "kind": "movein",
+    "unit_id": "658",
+    "prop": "s129",
+    "unit": "7",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-08",
+    "effective": "2027-01-01",
+    "kind": "leased",
+    "unit_id": "1321",
+    "prop": "c702",
+    "unit": "C304",
+    "tenant": null,
+    "baseline": false
   }
 ]

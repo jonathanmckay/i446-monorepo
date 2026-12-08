@@ -748,7 +748,7 @@
     "property_name": "c313",
     "unit": "13",
     "tenant_name": "Dansby, Marcus",
-    "status": "Eligible",
+    "status": "Pending",
     "lease_sign_date": null,
     "move_in": "2024-01-10",
     "renewal_start_date": null,
@@ -876,18 +876,6 @@
     "rent": "1118.00"
   },
   {
-    "unit_id": 686,
-    "property_name": "j312",
-    "unit": "3116",
-    "tenant_name": "Irakoze, Augustin",
-    "status": "Pending",
-    "lease_sign_date": "2026-02-18",
-    "move_in": "2026-02-18",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1295.00"
-  },
-  {
     "unit_id": 865,
     "property_name": "kn47 K1",
     "unit": "D103",
@@ -921,18 +909,6 @@
     "move_in": "2013-01-28",
     "renewal_start_date": null,
     "last_lease_renewal": "2026-02-01",
-    "rent": "1089.00"
-  },
-  {
-    "unit_id": 965,
-    "property_name": "kn47 K1",
-    "unit": "L106",
-    "tenant_name": "Yewoh, Abdulai",
-    "status": "Pending",
-    "lease_sign_date": null,
-    "move_in": "2007-03-30",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
     "rent": "1089.00"
   },
   {
@@ -5818,18 +5794,6 @@
     "renewal_start_date": "2027-01-01",
     "last_lease_renewal": "2027-01-01",
     "rent": "1725.00"
-  },
-  {
-    "unit_id": 787,
-    "property_name": "v202",
-    "unit": "1",
-    "tenant_name": "Jackson, Crystal M.",
-    "status": "Eligible",
-    "lease_sign_date": "2026-06-04",
-    "move_in": "2026-07-10",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1475.00"
   },
   {
     "unit_id": 437,
