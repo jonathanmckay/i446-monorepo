@@ -12,7 +12,8 @@ out=~/files/i447/slack-probe.txt
   lsappinfo info -only StatusLabel "Slack" 2>&1
 
   echo "== accessibility (workspace-level elements only)"
-  /usr/bin/timeout 90 osascript <<'OSA' 2>&1 || echo "osascript failed or timed out"
+  osascript <<'OSA' 2>&1 || echo "osascript failed or timed out"
+with timeout of 90 seconds
 tell application "System Events"
   tell process "Slack"
     set out to ""
@@ -25,6 +26,7 @@ tell application "System Events"
     return out
   end tell
 end tell
+end timeout
 OSA
 } 2>&1 | grep -iE '^==|xbox|m5x2|unread|mention|badge|workspace|lsappinfo|StatusLabel|failed|not allowed|error' > "$out.tmp"
 
