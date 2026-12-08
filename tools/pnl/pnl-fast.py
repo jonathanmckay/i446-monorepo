@@ -221,10 +221,10 @@ OTHER_INCOME_MAP = {
     "Laundry": {"41101"},
     "Pet Rent/Fee": {"41112", "41122", "41142", "41152"},
     "Parking": {"41113", "41123", "41133"},
-    "Move-In/Out": {"41201", "41202"},
+    "Move-In/Out": {"41201", "41202", "41501"},  # 41501 = writeoffs of cleaning/incidental fees
     "Concessions": {"41150"},
 }
-OTHER_INCOME_CATCHALL_CODES = {"40250", "41104", "41203", "41301", "41302", "41304", "41403", "40107", "40310"}
+OTHER_INCOME_CATCHALL_CODES = {"41500", "40250", "41104", "41203", "41301", "41302", "41304", "41403", "40107", "40310"}
 
 OPEX_MAP = {
     "Prop Mgmt": {"50001", "50002", "50100", "50601"},
@@ -238,10 +238,10 @@ OPEX_MAP = {
     "Water": {"51002"},
     "Garbage": {"51003", "51004"},
 }
-OPEX_OTHER_CODES = {"53001", "50800", "50003"}  # 50003 = Lease Bonus Fee
+OPEX_OTHER_CODES = {"53001", "50800", "50003", "50200"}  # 50003 = Lease Bonus Fee, 50200 = Auto Expense
 
 BELOW_NOI_MAP = {
-    "Mortgage Interest": {"80310"},
+    "Mortgage Interest": {"80310", "800200"},  # 800200 = post-cutover (Jun 2026) CoA
     "Mortgage Principal": {"80210"},
     "Legal": {"80410"},
     "CapEx Turns": {"80121"},
@@ -474,6 +474,58 @@ def fetch_occupancy(prop_ids, as_of_date):
     return occupied, total
 
 
+def fetch_occupancy_series(prop_ids, month_keys):
+    """Month-end occupancy for each month key. Returns {month_key: (occupied, total)};
+    months whose fetch fails (e.g. 429 after retries) are simply missing."""
+    import calendar
+    occ = {}
+    for mk in month_keys:
+        y, m = int(mk[:4]), int(mk[5:7])
+        d = f"{y:04d}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}"
+        try:
+            occ[mk] = fetch_occupancy(prop_ids, d)
+        except Exception as e:
+            print(f"Warning: occupancy {mk} failed: {e}", file=sys.stderr)
+    # AppFolio rate-limits bursts (429); give stragglers one more pass after a pause.
+    missing = [mk for mk in month_keys if mk not in occ]
+    if missing:
+        time.sleep(10)
+        for mk in missing:
+            y, m = int(mk[:4]), int(mk[5:7])
+            d = f"{y:04d}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}"
+            try:
+                occ[mk] = fetch_occupancy(prop_ids, d)
+            except Exception as e:
+                print(f"Warning: occupancy {mk} failed twice: {e}", file=sys.stderr)
+    return occ
+
+
+def build_occupancy_section(occupancy_data, months, labels):
+    """12-month occupancy table + Mermaid line chart (Obsidian renders xychart-beta).
+    Kept out of the main Account table: portfolio-pnl-fast sums every row there."""
+    pts = [(lab, occupancy_data[mk]) for mk, lab in zip(months, labels)
+           if mk in occupancy_data and occupancy_data[mk][1]]
+    if len(pts) < 2:
+        return ""
+    pcts = [round(100 * o / t) for _, (o, t) in pts]
+    r = ["## Occupancy (month-end, trailing 12 months)", ""]
+    r.append("| | " + " | ".join(lab for lab, _ in pts) + " |")
+    r.append("|:--|" + "--:|" * len(pts))
+    r.append("| Occupied | " + " | ".join(f"{o}/{t}" for _, (o, t) in pts) + " |")
+    r.append("| Occupancy | " + " | ".join(f"{p}%" for p in pcts) + " |")
+    r.append("")
+    lo = max(0, (min(pcts) // 10) * 10 - 10)
+    r.append("```mermaid")
+    r.append("xychart-beta")
+    r.append('    title "Month-end occupancy (%)"')
+    r.append("    x-axis [" + ", ".join(f'"{lab}"' for lab, _ in pts) + "]")
+    r.append(f'    y-axis "Occupied %" {lo} --> 100')
+    r.append("    line [" + ", ".join(str(p) for p in pcts) + "]")
+    r.append("```")
+    r.append("")
+    return "\n".join(r)
+
+
 def fetch_occupancy_trio(prop_ids, latest_month, prior_month, yoy_month):
     """Fetch occupancy for 3 month-ends: latest, prior (MoM), YoY.
 
@@ -668,7 +720,12 @@ def compute_summaries(monthly, months, units):
         total_ded = sum(m.get(r, 0) for r in BELOW_NOI_ROWS)
         cashflow = noi - total_ded
         mortgage = m.get("Mortgage Interest", 0) + m.get("Mortgage Principal", 0)
-        dscr = noi / mortgage if mortgage != 0 else None
+        # Post-cutover, principal no longer posts to the income statement, so
+        # NOI / interest-only would overstate DSCR ~2x. Blank it instead.
+        if month >= APPFOLIO_GL_CUTOVER and not m.get("Mortgage Principal", 0):
+            dscr = None
+        else:
+            dscr = noi / mortgage if mortgage != 0 else None
         noi_unit = noi / units if units > 0 else 0
         summaries[month] = {
             "Total Income": total_income,
@@ -1780,6 +1837,11 @@ def generate_full_report(code, prop, monthly, summaries, af_totals, months, labe
     r.append(build_summary(summaries, months, cap_rate, units, t12_vals,
                            prior_summaries, occupancy_data, anchor_idx, budget_month))
 
+    if occupancy_data:
+        occ_section = build_occupancy_section(occupancy_data, months, labels)
+        if occ_section:
+            r.append(occ_section)
+
     # Main P&L table
     r.append(build_pnl_table(monthly, summaries, months, labels))
 
@@ -2003,11 +2065,9 @@ def main():
     prior_m = months[anchor_idx - 1]
     lmy, lmm = int(latest_m[:4]), int(latest_m[5:7])
     yoy_m = f"{lmy - 1:04d}-{lmm:02d}"
-    occupancy_data = {}
-    try:
-        occupancy_data = fetch_occupancy_trio(prop["ids"], latest_m, prior_m, yoy_m)
-    except Exception as e:
-        print(f"Warning: Could not fetch occupancy data: {e}", file=sys.stderr)
+    # One series covers the 12-month chart and the Summary's latest/prior;
+    # only the YoY month sits outside the window.
+    occupancy_data = fetch_occupancy_series(prop["ids"], months + [yoy_m])
 
     # Generate
     report = generate_full_report(
