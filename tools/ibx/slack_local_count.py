@@ -116,6 +116,12 @@ DOCK_APPS = {
     "teams": ("com.microsoft.teams2", "com.microsoft.teams"),
 }
 
+# Badges that say "something is unread" but are not a pending count. Teams'
+# Dock number folds in the Activity feed (reactions, channel posts), so it read
+# 11 with zero unread chats (2026-12-08, JM: "teams number says 11 but it's
+# actually 0"). A nonzero badge shows as a dot ("✉0•"); no badge stays "✉0".
+DOCK_PRESENCE_ONLY = frozenset({"teams"})
+
 
 def parse_status_label(out: str) -> str | None:
     """lsappinfo `-only StatusLabel` output -> the badge text ('' = no badge)."""
@@ -123,12 +129,15 @@ def parse_status_label(out: str) -> str | None:
     return m.group(1) if m else ""
 
 
-def dock_record(label: str | None) -> dict | None:
+def dock_record(label: str | None, counted: bool = True) -> dict | None:
     """Badge text -> habit record. None (app not running) -> None (left off).
-    '7' -> 7; '' -> 0; '•' or other non-numeric -> unread without a count."""
+    '7' -> 7; '' -> 0; '•' or other non-numeric -> unread without a count.
+    counted=False treats any badge (digits included) as unread without a count."""
     if label is None:
         return None
     digits = re.sub(r"\D", "", label)
+    if digits and not counted:
+        digits = "" if int(digits) else digits
     if digits:
         return {"count": int(digits), "ok": True}
     if label.strip():
@@ -200,7 +209,7 @@ def main() -> int:
         except Exception as e:  # never let one app break the Slack count
             label = None
             lines.append(f"{habit}: lsappinfo failed: {e}")
-        rec = dock_record(label)
+        rec = dock_record(label, counted=habit not in DOCK_PRESENCE_ONLY)
         if rec:
             habits[habit] = rec
         lines.append(f"{habit} dock badge={label!r} -> {rec}")
