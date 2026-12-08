@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.jm.hubsync</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/ssh</string>
+        <string>-o</string><string>BatchMode=yes</string>
+        <string>localhost</string>
+        <string>/usr/bin/python3 /Users/mckay/i446-monorepo/tools/hubsync/hubsync.py</string>
+    </array>
+    <key>StartInterval</key><integer>120</integer>
+    <key>StandardOutPath</key><string>/tmp/hubsync.launchd.log</string>
+    <key>StandardErrorPath</key><string>/tmp/hubsync.launchd.log</string>
+</dict>
+</plist>
