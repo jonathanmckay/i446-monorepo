@@ -724,6 +724,16 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
         display = t.get("short") or raw
         title = strip_ann(display) or raw
         est, pts = card_points(raw, t.get("labels", []), _ritual_cfg)
+        # Collapsed groups (JM 2026-12-08): a 📦 outcome shows its subtask
+        # count and the block's overall time and value; its inputs are still
+        # sent and the client hides them until the row is tapped. `points`
+        # stays the outcome's own [N] (what closing it pays); the rollup
+        # rides in groupPts/groupMin and the web's est string.
+        gsize = int(t.get("group_size") or 0) if t.get("group_head") else 0
+        if gsize:
+            est = " ".join(x for x in (
+                "(%d)" % t["group_min"] if t.get("group_min") is not None else "",
+                "[%d]" % t["group_pts"] if t.get("group_pts") is not None else "") if x)
         # Inbox badge (2026-11-15): pending-message count on the daily inbox
         # habits and the Slack total on the -1ibx ritual card, from the same
         # snapshots terminal dtd reads. A field of its own: title
@@ -750,9 +760,12 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
             "owner": next((l for l in (dtd_groups.AGENT_LABEL, dtd_groups.WAITING_LABEL)
                            if l in t.get("labels", [])), ""),
             "groupName": strip_ann(t.get("group_name") or ""),
+            "groupSize": gsize,
+            "groupPts": t.get("group_pts") if gsize else None,
+            "groupMin": t.get("group_min") if gsize else None,
             # The outcome's id on an input (the phone lowers that row's [N]
             # the moment the input is ticked, like terminal dtd), else "".
-            "parentId": str(t.get("parent_id") or "") if t.get("group_child") else "",
+            "parentId": str(t.get("group_pid") or t.get("parent_id") or "") if t.get("group_child") else "",
             "points": pts,
             "color": color,
             "domain": dom,
@@ -2336,8 +2349,18 @@ function render(tasks){
       ? 'nothing matches “' + filterInput.value.trim() + '”' : '🎉 nothing left for today') + '</div>';
     return; }
   list.innerHTML = '';
-  for(const t of tasks) list.appendChild(makeRow(t));
+  // Collapsed groups (2026-12-08): an outcome's inputs stay hidden until its
+  // 📦 title is tapped; a filter query, or an input running or claimed by an
+  // agent, shows them anyway.
+  const heads = new Set(tasks.filter(t=>t.groupParent && t.groupSize).map(t=>String(t.id)));
+  const q = filterInput.value.trim();
+  for(const t of tasks){
+    if(t.groupChild && heads.has(String(t.parentId)) && !expandedGroups.has(String(t.parentId))
+       && !q && !t.running && !t.agent) continue;
+    list.appendChild(makeRow(t));
+  }
 }
+const expandedGroups = new Set();
 
 function makeRow(t){
   const row = document.createElement('div');
@@ -2367,7 +2390,10 @@ function makeRow(t){
   line.style.color = t.color;
   const ttl = document.createElement('span');
   ttl.className = 'ttl';
-  ttl.textContent = (t.agentDone?'✅ ':'') + (t.agent?(t.agentPane||'')+'😈 ':'') + (t.groupChild?'└ ':(t.groupParent?'📦 ':'')) + (t.owner==='agent'?'🤖 ':'') + (t.owner==='waiting'?'🔔 ':'') + (t.recurring?'↻ ':'') + (t.ctx?t.ctx+' ':'') + t.title;
+  ttl.textContent = (t.agentDone?'✅ ':'') + (t.agent?(t.agentPane||'')+'😈 ':'') + (t.groupChild?'└ ':(t.groupParent?'📦 ':'')) + (t.owner==='agent'?'🤖 ':'') + (t.owner==='waiting'?'🔔 ':'') + (t.recurring?'↻ ':'') + (t.ctx?t.ctx+' ':'') + t.title + (t.groupSize ? ' ' + t.groupSize : '');
+  if (t.groupParent && t.groupSize) ttl.onclick = e => { e.stopPropagation();
+    const k = String(t.id); expandedGroups.has(k) ? expandedGroups.delete(k) : expandedGroups.add(k);
+    render(filterTasks(allTasks, filterInput.value)); };
   if (t.owner==='agent') ttl.style.opacity = '0.5';
   if (t.groupChild) ttl.style.paddingLeft = '1.2em';
   const est = document.createElement('span');

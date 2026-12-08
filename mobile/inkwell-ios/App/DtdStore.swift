@@ -15,6 +15,7 @@ final class DtdStore: ObservableObject {
     @Published private(set) var inFlight: Set<String> = [] { didSet { writeGen &+= 1 } }   // ids with a POST outstanding — no double swipes
     @Published private(set) var scrollTick = 0               // bumps whenever the list should jump to the top
     @Published var filter = ""                               // fuzzy filter box text (wave 2 #1)
+    @Published var expanded: Set<String> = []                // 📦 outcomes tapped open (collapsed groups, 2026-12-08)
     @Published private(set) var sort = DtdSort.standard      // ctrl-t view (2026-11-08); resets each launch
     @Published private(set) var revealId: String? = nil      // just-added row to scroll to and flash
     @Published private(set) var revealTick = 0               // bumps when revealId should be scrolled to
@@ -113,7 +114,14 @@ final class DtdStore: ObservableObject {
             let hay = (t.title + " " + t.raw + " " + t.domain).lowercased()
             return words.allSatisfy { DtdStore.fuzzyWord($0, hay) }
         }
-        return DtdTask.ordered(matched, by: sort)
+        return DtdTask.ordered(DtdTask.collapsed(matched, expanded: expanded, filtering: !words.isEmpty), by: sort)
+    }
+
+    /// Tap on a 📦 outcome: show or hide its inputs.
+    func toggleGroup(_ t: DtdTask) {
+        guard t.groupParent, t.groupSize > 0 else { return }
+        if expanded.contains(t.id) { expanded.remove(t.id) } else { expanded.insert(t.id) }
+        Platform.haptic(.key)
     }
 
     /// ctrl-t: tap the filter-bar glyph to cycle, long-press to pick one.

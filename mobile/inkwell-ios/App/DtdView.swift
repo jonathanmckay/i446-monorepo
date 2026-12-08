@@ -131,6 +131,9 @@ struct DtdView: View {
                 ForEach(rows) { t in
                     TaskRow(task: t)
                         .id(t.id)
+                        // Tap a 📦 outcome to show or hide its inputs (terminal ctrl-o, 2026-12-08).
+                        .contentShape(Rectangle())
+                        .onTapGesture { if t.groupParent && t.groupSize > 0 { withAnimation(.snappy) { store.toggleGroup(t) } } }
                         .listRowBackground(store.revealId == t.id ? Theme.accent.opacity(0.25) : Theme.bg)
                         .listRowSeparatorTint(Color(white: 0.15))
                         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneButton(t) }
@@ -322,7 +325,7 @@ struct TaskRow: View {
         // left"; it was not a tap target). The title carries the domain color;
         // a grey agent row keeps it on its meta instead.
         HStack(spacing: 10) {
-            Text(task.prefix + task.title)
+            Text(task.prefix + task.title + task.countSuffix)
                 .font(Theme.mono).foregroundStyle(color).lineLimit(2)
                 // A group input sits under its 📦 outcome, indented with └ (web: 1.2em).
                 .padding(.leading, task.groupChild ? 14 : 0)

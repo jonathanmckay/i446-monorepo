@@ -95,3 +95,18 @@ def test_agent_input_goes_last_in_its_block(cache):
                             {"id": "B", "content": "send it (5) [20]", "parent_id": "P"}])
     assert [r["id"] for r in rows] == ["P", "B", "A"]
     assert rows[2]["owner"] == "agent" and rows[2]["groupChild"]
+
+
+def test_outcome_carries_count_and_rollup_but_pays_its_own_points(cache):
+    """Collapsed groups (2026-12-08): the phone hides inputs client-side; the
+    📦 row gets groupSize and the block's overall time/value, while `points`
+    stays the outcome's own [N] (what closing it pays)."""
+    by = cache([{"id": "P", "content": "Spokane trip prep (15) [294]"},
+                {"id": "A", "content": "book childcare (20) [40]", "parent_id": "P"},
+                {"id": "B", "content": "book reservations (35) [25]", "parent_id": "P"},
+                {"id": "X", "content": "unrelated (5) [5]"}])
+    p = by["P"]
+    assert (p["groupSize"], p["groupMin"], p["groupPts"]) == (2, 55, 294)
+    assert p["points"] == 294 and p["est"] == "(55) [294]"
+    assert by["A"]["parentId"] == "P" and by["A"]["groupSize"] == 0
+    assert by["X"]["groupSize"] == 0 and by["X"]["groupPts"] is None

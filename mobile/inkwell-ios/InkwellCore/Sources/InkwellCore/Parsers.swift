@@ -30,7 +30,10 @@ public enum Parsers {
                 groupChild: t.bool("groupChild"),
                 parentId: t.string("parentId"),
                 owner: t.string("owner"),
-                ctx: t.string("ctx"))
+                ctx: t.string("ctx"),
+                groupSize: t.intOrNil("groupSize") ?? 0,
+                groupPts: t.intOrNil("groupPts"),
+                groupMin: t.intOrNil("groupMin"))
         }
     }
 

@@ -26,18 +26,26 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
     public let parentId: String       // the outcome's Todoist id for an input, else ""
     public let owner: String          // "agent" (🤖, an agent works this input) / "waiting" (🔔) / ""
     public let ctx: String            // task context glyph 📱/🖐️/🚶, "" for 💻 (lib/task_context.py, 2026-12-05)
+    // Collapsed groups (2026-12-08): on an outcome, how many inputs it has and
+    // the block's overall time and value (lib/dtd_groups.rollup). `points`
+    // stays the outcome's own [N], what closing it pays.
+    public let groupSize: Int
+    public let groupPts: Int?
+    public let groupMin: Int?
 
     public init(id: String, raw: String, title: String, est: Int?, points: Int?, color: String,
                 domain: String, recurring: Bool, variablePrompt: Bool, scheduledTime: Date? = nil,
                 agent: Bool = false, running: Bool = false, form: String = "", agentDone: Bool = false,
                 variableLabel: String = "", runningSince: Double = 0, prefillBaseSecs: Int = 0,
-                groupParent: Bool = false, groupChild: Bool = false, parentId: String = "", owner: String = "", ctx: String = "") {
+                groupParent: Bool = false, groupChild: Bool = false, parentId: String = "", owner: String = "", ctx: String = "",
+                groupSize: Int = 0, groupPts: Int? = nil, groupMin: Int? = nil) {
         self.id = id; self.raw = raw; self.title = title; self.est = est; self.points = points
         self.color = color; self.domain = domain; self.recurring = recurring; self.variablePrompt = variablePrompt
         self.scheduledTime = scheduledTime; self.agent = agent; self.running = running; self.form = form
         self.agentDone = agentDone; self.variableLabel = variableLabel
         self.runningSince = runningSince; self.prefillBaseSecs = prefillBaseSecs
         self.groupParent = groupParent; self.groupChild = groupChild; self.parentId = parentId; self.owner = owner; self.ctx = ctx
+        self.groupSize = groupSize; self.groupPts = groupPts; self.groupMin = groupMin
     }
 
     /// What the value prompt opens with: the running timer's minutes so far
@@ -63,13 +71,14 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
     /// Copy with a new [N] (an outcome's points drop as its inputs are paid).
     public func withPoints(_ p: Int?) -> DtdTask { copy(points: .some(p)) }
 
-    private func copy(running: Bool? = nil, points: Int?? = nil) -> DtdTask {
+    private func copy(running: Bool? = nil, points: Int?? = nil, groupPts: Int?? = nil) -> DtdTask {
         DtdTask(id: id, raw: raw, title: title, est: est, points: points ?? self.points, color: color,
                 domain: domain, recurring: recurring, variablePrompt: variablePrompt,
                 scheduledTime: scheduledTime, agent: agent, running: running ?? self.running, form: form,
                 agentDone: agentDone, variableLabel: variableLabel, runningSince: runningSince,
                 prefillBaseSecs: prefillBaseSecs, groupParent: groupParent, groupChild: groupChild,
-                parentId: parentId, owner: owner, ctx: ctx)
+                parentId: parentId, owner: owner, ctx: ctx,
+                groupSize: groupSize, groupPts: groupPts ?? self.groupPts, groupMin: groupMin)
     }
 
     /// The rows that move with row `i`: an outcome (groupParent) takes the
@@ -85,6 +94,22 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
         return i..<j
     }
 
+    /// Collapsed groups (JM 2026-12-08): an outcome's inputs stay out of the
+    /// list until its 📦 row is tapped open. An input still shows when it is
+    /// running or an agent's, when a filter is typed (so it can be found), or
+    /// when its outcome is not in the list (nothing to tap).
+    public static func collapsed(_ list: [DtdTask], expanded: Set<String>, filtering: Bool) -> [DtdTask] {
+        if filtering { return list }
+        let heads = Set(list.filter { $0.groupParent && $0.groupSize > 0 }.map(\.id))
+        return list.filter { t in
+            !(t.groupChild && heads.contains(t.parentId) && !expanded.contains(t.parentId)
+              && !t.running && !t.agent)
+        }
+    }
+
+    /// The subtask count shown right after an outcome's name, "" for none.
+    public var countSuffix: String { groupSize > 0 ? " \(groupSize)" : "" }
+
     /// Ticking an input lowers its outcome's [N] at once (terminal dtd's
     /// apply_pending_pays, 2026-12-03: "it takes like 10s for the points to
     /// come off the main task"); the server's own decrement lands on the next
@@ -93,7 +118,9 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
         guard !child.parentId.isEmpty, paid != 0 else { return list }
         return list.map { t in
             guard t.id == child.parentId, let p = t.points else { return t }
-            return t.withPoints(max(0, p - paid))
+            // The rollup max(P, sum of inputs) drops by the same amount.
+            return t.copy(points: .some(max(0, p - paid)),
+                          groupPts: .some(t.groupPts.map { max(0, $0 - paid) }))
         }
     }
 
@@ -198,8 +225,13 @@ extension DtdTask {
     }
 
     /// Right-justified "(time) [value]" like the terminal and the web.
+    /// A 📦 outcome shows its whole block's time and value (2026-12-08).
     public var meta: String {
-        [est.map { "(\($0))" }, points.map { "[\($0)]" }].compactMap { $0 }.joined(separator: " ")
+        if groupSize > 0 {
+            return [(groupMin ?? est).map { "(\($0))" }, (groupPts ?? points).map { "[\($0)]" }]
+                .compactMap { $0 }.joined(separator: " ")
+        }
+        return [est.map { "(\($0))" }, points.map { "[\($0)]" }].compactMap { $0 }.joined(separator: " ")
     }
 
     /// Fallback (N) minutes for domains whose tasks routinely ship without an

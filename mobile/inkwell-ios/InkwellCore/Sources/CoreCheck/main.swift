@@ -520,6 +520,21 @@ do {
     eq(Bodies.start(ts[3])["id"] as? String, "X", "start carries the id for the shared started tier")
 }
 
+// Collapsed groups (2026-12-08): an outcome hides its inputs until tapped,
+// shows its count after the name and the block's overall (time) [value].
+do {
+    let j = JSON.parse(#"{"tasks":[{"id":"P","raw":"Spokane prep (15) [294]","title":"Spokane prep","points":294,"groupParent":true,"groupSize":2,"groupPts":294,"groupMin":55},{"id":"A","raw":"childcare (20) [40]","title":"childcare","points":40,"groupChild":true,"parentId":"P"},{"id":"B","raw":"tickets (35) [25]","title":"tickets","points":25,"groupChild":true,"parentId":"P","running":true},{"id":"X","raw":"plain (5) [5]","title":"plain","points":5}]}"#)!
+    let ts = Parsers.tasks(j)
+    eq(ts[0].countSuffix, " 2", "count after the outcome's name")
+    eq(ts[3].countSuffix, "", "no count on a plain row")
+    eq(ts[0].meta, "(55) [294]", "outcome shows the block's overall time and value")
+    eq(ts[0].points, 294, "points stay the outcome's own payout")
+    eq(DtdTask.collapsed(ts, expanded: [], filtering: false).map(\.id), ["P", "B", "X"], "collapsed: only a running input shows")
+    eq(DtdTask.collapsed(ts, expanded: ["P"], filtering: false).map(\.id), ["P", "A", "B", "X"], "tapped open")
+    eq(DtdTask.collapsed(ts, expanded: [], filtering: true).map(\.id), ["P", "A", "B", "X"], "a filter reaches inputs")
+    eq(DtdTask.payParent(ts, child: ts[1], by: 40)[0].meta, "(55) [254]", "ticking an input lowers the rollup too")
+}
+
 // janus habit strip (2026-11-10): habits.line1/line2 -> Timeline.habits; absent
 // (lite pass, past day) -> []; the lite carry-over keeps the prior strip.
 do {

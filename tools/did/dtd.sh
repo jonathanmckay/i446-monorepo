@@ -1915,6 +1915,7 @@ DTD_EDIT="/tmp/dtd-$DTD_ID.edit.sh"
 DTD_CTRLO="/tmp/dtd-$DTD_ID.ctrlo.sh"
 cat > "$DTD_CTRLO" <<CTRLOEOF
 #!/bin/zsh
+[[ -n "\${DTD_WARM:-}" ]] && exit 0   # DTD_WARM pre-exec (Defender first-exec scan), see the warm loop before the UI loop
 id="\$1"
 if [[ -n "\$id" ]] && grep -qx -- "\$id" "$DTD_HEADS" 2>/dev/null; then
   if grep -qx -- "\$id" "$DTD_EXPANDED" 2>/dev/null; then
@@ -4735,7 +4736,7 @@ DTD_WARM_DONE="/tmp/dtd-$DTD_ID.warm"
 rm -f "$DTD_WARM_DONE"
 _dtd_warm() { local _s; for _s in "$@"; do [[ -x "$_s" ]] && DTD_WARM=1 "$_s" </dev/null >/dev/null 2>&1; done; }
 ( exec 3>&-
-  _dtd_warm "$DTD_LIST" "$DTD_HDRGEN" "$DTD_BLOCKARM" "$DTD_PICKENTER" "$DTD_BLOCKAPPLY" "$DTD_SUBARM" \
+  _dtd_warm "$DTD_LIST" "$DTD_HDRGEN" "$DTD_BLOCKARM" "$DTD_PICKENTER" "$DTD_BLOCKAPPLY" "$DTD_SUBARM" "$DTD_CTRLO" \
             "$DTD_DEFER" "$DTD_DONE_ROUTER" "$DTD_DONE_HIDE" "$DTD_DONE" "$DTD_START" "$DTD_ENTER" "$DTD_BACK" &
   _dtd_warm "$DTD_DOMAINSEARCH" "$DTD_EDIT" "$DTD_SPLIT" "$DTD_UNDO" "$DTD_BUMP" "$DTD_UNSTART" "$DTD_SKIP" \
             "$DTD_DELETE" "$DTD_REFRESH" "$DTD_BGREFRESH" "$DTD_VIEWTOGGLE" "$DTD_AGENT" "$DTD_FORM" &
@@ -5011,5 +5012,5 @@ kill "$TALLY_PID" 2>/dev/null
 # precedent) -- it's the only postmortem record of what a session pushed,
 # and is what made the 2026-08-01 false-positive diagnosis possible.
 stty susp '^Z' < /dev/tty 2>/dev/null   # give ^Z back to the shell (see DTD_ID)
-rm -f "$DTD_FIFO" "$DTD_HDR" "$DTD_LOG" "$DTD_LOG.err" "$DTD_START" "$DTD_ENTER" "$DTD_DONE" "$DTD_DONE_HIDE" "$DTD_DONE_ROUTER" "$DTD_DEFER" "$DTD_DELETE" "$DTD_SPLIT" "$DTD_AGENT" "$DTD_SKIP" "$DTD_UNSTART" "$DTD_BUMP" "$DTD_UNDO" "$DTD_REFRESH" "$DTD_BGREFRESH" "$DTD_CACHE_FILE" "$DTD_REMOVED" "$DTD_REMOVED.ids" "$DTD_REMOVED.paid" "$DTD_REMOVED.paid.json" "$DTD_LIST" "$DTD_DONE_FILE" "$DTD_JOURNAL" "$DTD_PUSHED" "$DTD_PROCESSED" "$DTD_PROCESSED_IDS" "$DTD_STOP" "$DTD_SESSION" "$DTD_TIMER" "$DTD_FAILED" "$DTD_FAILED.tmp" "$DTD_PORT" "$DTD_HDRGEN" "$DTD_TALLY" "$DTD_VIEW" "$DTD_VIEWTOGGLE" "$DTD_BLOCKPICK" "$DTD_BLOCKPICK.mode" "$DTD_BLOCKPICK.custom" "$DTD_BLOCKPICK.days" "$DTD_BLOCKPICK.hint" "$DTD_BLOCKPICK.snoozed" "$DTD_BLOCKARM" "$DTD_BLOCKAPPLY" "$DTD_PICKENTER" "$DTD_BACK" "$DTD_EDIT" "$DTD_FORM" "$DTD_WARM_DONE"
+rm -f "$DTD_FIFO" "$DTD_HDR" "$DTD_LOG" "$DTD_LOG.err" "$DTD_START" "$DTD_ENTER" "$DTD_DONE" "$DTD_DONE_HIDE" "$DTD_DONE_ROUTER" "$DTD_DEFER" "$DTD_DELETE" "$DTD_SPLIT" "$DTD_AGENT" "$DTD_SKIP" "$DTD_UNSTART" "$DTD_BUMP" "$DTD_UNDO" "$DTD_REFRESH" "$DTD_BGREFRESH" "$DTD_CACHE_FILE" "$DTD_REMOVED" "$DTD_REMOVED.ids" "$DTD_REMOVED.paid" "$DTD_REMOVED.paid.json" "$DTD_LIST" "$DTD_DONE_FILE" "$DTD_JOURNAL" "$DTD_PUSHED" "$DTD_PROCESSED" "$DTD_PROCESSED_IDS" "$DTD_STOP" "$DTD_SESSION" "$DTD_TIMER" "$DTD_FAILED" "$DTD_FAILED.tmp" "$DTD_PORT" "$DTD_HDRGEN" "$DTD_TALLY" "$DTD_VIEW" "$DTD_VIEWTOGGLE" "$DTD_BLOCKPICK" "$DTD_BLOCKPICK.mode" "$DTD_BLOCKPICK.custom" "$DTD_BLOCKPICK.days" "$DTD_BLOCKPICK.hint" "$DTD_BLOCKPICK.snoozed" "$DTD_BLOCKARM" "$DTD_BLOCKAPPLY" "$DTD_PICKENTER" "$DTD_BACK" "$DTD_EDIT" "$DTD_FORM" "$DTD_WARM_DONE" "$DTD_CTRLO" "$DTD_EXPANDED" "$DTD_HEADS"
 rm -rf "$DTD_RESOLVED_DIR" 2>/dev/null

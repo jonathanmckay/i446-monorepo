@@ -29,7 +29,10 @@ def test_ctrl_o_and_ctrl_g_open_the_same_edit_screen():
     """2026-10-11: "ideally ctrl+g and ctrl+o go to the same place, and show the
     different fields that I could add along with all the context"."""
     action = "execute($DTD_EDIT {2})+clear-screen+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)"
-    assert f'--bind "ctrl-o:{action}"' in DTD
+    # 2026-12-08: ctrl-o goes through ctrlo.sh, which expands a 📦 outcome and
+    # execs the same edit screen on every other row.
+    assert f'--bind "ctrl-o:{action.replace("$DTD_EDIT", "$DTD_CTRLO")}"' in DTD
+    assert 'exec "$DTD_EDIT" "\\$@"' in DTD
     assert f'--bind "ctrl-g:{action}"' in DTD
     assert "--preview " not in DTD
     edit = DTD[DTD.index('cat > "$DTD_EDIT" << EDITEOF'):]
@@ -39,7 +42,7 @@ def test_ctrl_o_and_ctrl_g_open_the_same_edit_screen():
     assert 'python3 "\\$EDIT_FORM" --id "\\$1" "$DTD_CACHE_FILE" --out' in edit
     assert "vared " not in edit and '"$DTD_DETAIL"' not in edit
     assert '--fields --id "\\$1" "$DTD_CACHE_FILE" --json' in edit
-    assert "ctrl-o/g: details+edit" in DTD
+    assert "ctrl-o: 📦 expand / details+edit | ctrl-g: details+edit" in DTD
 
 
 def test_render_description_comments_links():
