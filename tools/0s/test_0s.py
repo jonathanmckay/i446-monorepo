@@ -471,3 +471,89 @@ def test_0l_asks_only_for_blank_caf_and_out():
     cmds = m.reading_cmds({"caf": "-60", "out": "10"}, d)
     assert [c[1][-1] for c in cmds] == ["-60 12/5", "10 12/5"]
     assert m.reading_cmds({"caf": "", "out": "x"}, d) == []
+
+
+# ── coverage header (tools/0l/coverage.py, JM 2026-12-08) ────────────────
+class _FakeProc:
+    def __init__(self, done=True):
+        self.done = done
+
+    def poll(self):
+        return 0 if self.done else None
+
+
+def _cov_report(tmp_path, monkeypatch, day, text="coverage M 12/7\ntasks→time   50%  1/2"):
+    cov = z._coverage_mod()
+    monkeypatch.setattr(cov, "REPORT_DIR", tmp_path)
+    monkeypatch.setattr(z, "_coverage_mod", lambda: cov)
+    return cov
+
+
+def test_coverage_header_never_waits_and_picks_up_the_refresh(tmp_path, monkeypatch):
+    import threading
+    day = dt.date(2026, 12, 7)
+    cov = _cov_report(tmp_path, monkeypatch, day)
+    spawned, changed = [], threading.Event()
+
+    def spawn():
+        # the "child" writes the report, as coverage.py --summary would
+        r = cov.build(day, completed=[{"id": "a", "content": "x"}], entries=[])
+        cov.write(r)
+        spawned.append(1)
+        return _FakeProc(done=True)
+
+    state = z.start_coverage(day, on_change=changed.set, spawn=spawn, poll=0.01)
+    assert spawned and state["text"]               # returned at once with something to show
+    assert changed.wait(2)
+    assert state["text"].startswith("coverage M 12/7")
+    assert "refreshing" not in state["text"]
+
+
+def test_coverage_header_shows_cache_then_marks_a_failed_refresh(tmp_path, monkeypatch):
+    import threading
+    day = dt.date(2026, 12, 7)
+    cov = _cov_report(tmp_path, monkeypatch, day)
+    p = cov.write(cov.build(day, completed=[], entries=[]))
+    old = p.stat().st_mtime - 3600
+    import os as _os
+    _os.utime(p, (old, old))
+    changed = threading.Event()
+    state = z.start_coverage(day, on_change=changed.set, spawn=lambda: _FakeProc(done=True), poll=0.01)
+    assert "cached" in state["text"]
+    assert changed.wait(2)
+    assert "refresh failed" in state["text"]
+
+
+def test_coverage_header_spawn_failure_is_one_line(monkeypatch):
+    def boom():
+        raise OSError("no python")
+    monkeypatch.delenv("COVERAGE_OFF", raising=False)
+    state = z.start_coverage(dt.date(2026, 12, 7), spawn=boom)
+    assert state["text"] == "coverage unavailable"
+
+
+def test_coverage_header_off_switch(monkeypatch):
+    monkeypatch.setenv("COVERAGE_OFF", "1")
+    called = []
+    assert z.start_coverage(dt.date(2026, 12, 7), spawn=lambda: called.append(1)) == {"text": ""}
+    assert not called
+
+
+def test_coverage_child_is_detached_and_silent(monkeypatch, tmp_path):
+    """dtd runs the form with stdout/stderr on its tty: the child must not
+    inherit them, and must outlive the form (its own session)."""
+    seen = {}
+
+    class P:
+        def __init__(self, argv, **kw):
+            seen.update(kw, argv=argv)
+
+        def poll(self):
+            return 0
+    cov = _cov_report(tmp_path, monkeypatch, dt.date(2026, 12, 7))
+    monkeypatch.delenv("COVERAGE_OFF", raising=False)
+    monkeypatch.setattr(z.subprocess, "Popen", P)
+    z.start_coverage(dt.date(2026, 12, 7), poll=0.01)
+    assert seen["start_new_session"] is True
+    assert seen["stdout"] is z.subprocess.DEVNULL and seen["stderr"] is z.subprocess.DEVNULL
+    assert "--deadline" in seen["argv"] and "2026-12-07" in seen["argv"]

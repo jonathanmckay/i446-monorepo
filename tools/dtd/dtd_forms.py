@@ -110,6 +110,19 @@ def _mdy(d: _dt.date) -> str:
     return "%d/%d/%s" % (d.month, d.day, d.strftime("%y"))
 
 
+def coverage_line(day: _dt.date) -> str | None:
+    """The 0l coverage percentages for `day` from its written vault report
+    (tools/0l/coverage.py; the terminal 0s form refreshes it). Never computes
+    here, never raises: the phone just shows no line."""
+    try:
+        spec_ = importlib.util.spec_from_file_location("coverage_0l", TOOLS / "0l" / "coverage.py")
+        mod = importlib.util.module_from_spec(spec_)
+        spec_.loader.exec_module(mod)
+        return mod.cached_line(day)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def spec(form: str, today: _dt.date | None = None) -> dict | None:
     """{"form", "title", "fields": [...]} for GET /api/form, or None."""
     today = today or _dt.date.today()
@@ -121,8 +134,10 @@ def spec(form: str, today: _dt.date | None = None) -> dict | None:
         fields = []
         for key, label, _col, _tgt, kind in lit["FIELDS"]:
             if key == "points_checked":
+                help_ = "1 marks 0l done (did-fast), as in the terminal form"
+                cov = coverage_line(today - _dt.timedelta(days=1))
                 fields.append(_f(key, label, "choice", options=["1", "0"],
-                                 help="1 marks 0l done (did-fast), as in the terminal form"))
+                                 help=help_ + (" · " + cov if cov else "")))
             else:
                 fields.append(_f(key, label, _KIND.get(kind, "text"),
                                  help="number (decimals ok)" if kind == "num" else None))

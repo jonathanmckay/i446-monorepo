@@ -129,6 +129,80 @@ def reading_cmds(answers: dict, target: _dt.date) -> list:
     return cmds
 
 
+# Coverage report above the form (JM 2026-12-08: "0l also runs a report on
+# coverage - tasks -> time, time -> tasks, tasks -> ai notes / link"). The
+# form never waits for it: a cached report shows at once, and a detached
+# child (tools/0l/coverage.py, self-killed after COVERAGE_DEADLINE) refreshes
+# the vault file, which a poller thread picks up. The child's output goes to
+# /dev/null: dtd runs this form with stdout/stderr on its own tty. Any
+# failure leaves a one-line note; it can never break the form.
+COVERAGE = Path.home() / "i446-monorepo" / "tools" / "0l" / "coverage.py"
+COVERAGE_DEADLINE = 60
+
+
+def _coverage_mod():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("coverage_0l", COVERAGE)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def start_coverage(target: _dt.date, on_change=lambda: None, spawn=None,
+                   poll: float = 0.5) -> dict:
+    """{"text": ...} the form's header reads; updated from a daemon thread,
+    calling on_change() (the app's invalidate) after each update."""
+    import threading
+    import time as _time
+    state = {"text": ""}
+    if os.environ.get("COVERAGE_OFF"):
+        return state
+    try:
+        cov = _coverage_mod()
+        cached = cov.cached_summary(target)
+        state["text"] = (cached[0] + "\n(cached %s, refreshing…)"
+                         % _dt.datetime.fromtimestamp(cached[1]).strftime("%H:%M")
+                         if cached else "coverage %s: computing…" % _mdy(target))
+        t0 = _time.time()
+        if spawn is None:
+            def spawn():
+                return subprocess.Popen(
+                    [sys.executable, str(COVERAGE), target.isoformat(), "--summary",
+                     "--deadline", str(COVERAGE_DEADLINE)],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, start_new_session=True)
+        proc = spawn()
+    except Exception:  # noqa: BLE001
+        state["text"] = "coverage unavailable"
+        return state
+
+    def _watch():
+        try:
+            while _time.time() - t0 < COVERAGE_DEADLINE + 5:
+                got = cov.cached_summary(target)
+                if got and got[1] >= t0 - 1:
+                    state["text"] = got[0]
+                    on_change()
+                    return
+                if proc.poll() is not None:
+                    got = cov.cached_summary(target)
+                    if got and got[1] >= t0 - 1:
+                        state["text"] = got[0]
+                    else:
+                        state["text"] = (state["text"].replace("refreshing…", "refresh failed")
+                                         if "refreshing" in state["text"] else "coverage unavailable")
+                    on_change()
+                    return
+                _time.sleep(poll)
+            state["text"] = "coverage timed out"
+            on_change()
+        except Exception:  # noqa: BLE001
+            pass
+
+    threading.Thread(target=_watch, daemon=True).start()
+    return state
+
+
 def _mdy(d: _dt.date) -> str:
     """Match col B's display format, e.g. 7/14/26 (no leading zeros, 2-digit year)."""
     return "%d/%d/%s" % (d.month, d.day, d.strftime("%y"))
@@ -330,7 +404,11 @@ def run_form(target: _dt.date, extra: list | None = None) -> dict | None:
         height=1, style="class:status")
 
     body = HSplit(rows, padding=0)
-    root = HSplit([Frame(ScrollablePane(body), title="0s · reviewing %s" % _mdy(target)), status])
+    app_ref = {}
+    cov = start_coverage(target, on_change=lambda: app_ref["app"].invalidate() if "app" in app_ref else None)
+    header = Window(FormattedTextControl(lambda: cov["text"]), style="class:coverage",
+                    height=lambda: (cov["text"].count("\n") + 1) if cov["text"] else 0)
+    root = HSplit([header, Frame(ScrollablePane(body), title="0s · reviewing %s" % _mdy(target)), status])
 
     ordered = [(k, areas[k][0], areas[k][1]) for k, *_ in fields]  # (key, area, kind) in field order
     last_idx = len(ordered) - 1
@@ -392,10 +470,12 @@ def run_form(target: _dt.date, extra: list | None = None) -> dict | None:
         ("input", "bg:#1b1b1b fg:#cfcfcf"),
         ("status", "bg:#111111 fg:#00e676"),
         ("frame.border", "fg:#333333"),
+        ("coverage", "fg:#8a8a8a"),
     ])
 
     app = Application(layout=Layout(root, focused_element=areas[FIELDS[0][0]][0]),
                       key_bindings=kb, full_screen=True, style=style, mouse_support=True)
+    app_ref["app"] = app
     app.timeoutlen = 0.05   # lone Esc fires after 50ms instead of the 1s chord wait
     if app.run() != "submit":
         return None
