@@ -116,12 +116,29 @@ def held_sessions() -> set[str]:
             if isinstance(c, dict) and c.get("state") != "released" and not c.get("done")}
 
 
+PINS = Path.home() / ".local" / "state" / "jm" / "pins"
+
+
+def pinned_sessions() -> set[str]:
+    """Session ids of the pinned threads (tools/cs/pin.py): kept open on laptop and phone, never reaped."""
+    out = set()
+    for f in PINS.glob("*") if PINS.is_dir() else []:
+        try:
+            sid = f.read_text().strip()
+        except OSError:
+            continue
+        if sid:
+            out.add(sid)
+    return out
+
+
 def candidates(hours: float, now: float, table: dict[int, int], held: set[str], me: set[int],
                waiting_hours: float | None = None, claim_hours: float | None = None) -> list[dict]:
     """One row per live interactive-or-not session file; skip=None means reap."""
     waiting_hours = hours if waiting_hours is None else waiting_hours
     claim_hours = hours if claim_hours is None else claim_hours
     out = []
+    pinned = pinned_sessions()
     for f in sorted(SESSIONS.glob("*.json")):
         try:
             s = json.loads(f.read_text())
@@ -138,7 +155,9 @@ def candidates(hours: float, now: float, table: dict[int, int], held: set[str], 
         if claimed:
             bar, tags = max(bar, claim_hours), tags + ["claimed"]
         why = None
-        if s.get("kind") != "interactive":
+        if s.get("sessionId") in pinned:
+            why = "pinned"
+        elif s.get("kind") != "interactive":
             why = f"kind {s.get('kind')}"
         elif s.get("status") not in REAPABLE:
             why = f"status {s.get('status')}"
