@@ -341,6 +341,17 @@ def _should_self_restart(stale: bool, now: float, *, input_text: str,
     return True
 
 
+async def ticker_skill_results(app):
+    """Flash what a headless /-1l (janus_skill.HEADLESS) reported when it
+    finished: run-skill.sh appends one line to a synced events file."""
+    janus_skill.new_results()  # baseline: never replay earlier runs
+    while True:
+        await asyncio.sleep(10)
+        for msg in await asyncio.to_thread(janus_skill.new_results):
+            flash(msg, 12.0)
+            app.invalidate()
+
+
 async def ticker_self_restart(app):
     while True:
         await asyncio.sleep(STALE_RESTART_POLL_S)
@@ -8386,7 +8397,8 @@ def _on_enter(event):
     # named "/-1l". After /ate and /s, which janus answers itself.
     skill = janus_skill.parse(text)
     if skill:
-        flash(f"$ /{skill[0]} → opening a Claude session…", 6.0)
+        flash(f"$ /{skill[0]} → " + ("starting on ix…" if skill[0] in janus_skill.HEADLESS
+                                     else "opening a Claude session…"), 6.0)
         event.app.invalidate()
 
         async def _skill_run():
@@ -9953,6 +9965,7 @@ async def main():
     app.create_background_task(ticker_points(app))
     app.create_background_task(ticker_ledger(app))
     app.create_background_task(ticker_self_restart(app))
+    app.create_background_task(ticker_skill_results(app))
     app.create_background_task(ticker_neon(app))
     _sz = shutil.get_terminal_size((0, 0))
     JE.emit("session", "start", (), f"{os.uname().nodename.split('.')[0]} {_sz.columns}x{_sz.lines}")

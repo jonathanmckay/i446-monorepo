@@ -34,3 +34,62 @@ def test_command_quotes_prompt():
     cmd = js.command("-1l", "0612-0631 it's")
     assert cmd.endswith("'/-1l 0612-0631 it'\"'\"'s'")
     assert "claude-tracked" in cmd
+
+
+# ── headless skills (JM 2026-12-08: "I want it to run automatically") ──────
+
+def test_headless_skill_starts_detached_on_ix_not_a_window(monkeypatch):
+    seen = {}
+
+    class R:
+        returncode = 0
+        stderr = ""
+
+    def fake_run(argv, **kw):
+        seen["argv"] = argv
+        return R()
+    monkeypatch.setattr(js.subprocess, "run", fake_run)
+    monkeypatch.setattr(js, "_on_ix", lambda: False)
+    msg = js.launch("-1l", "dry")
+    assert seen["argv"][:1] == ["ssh"] and "ix" in seen["argv"]
+    remote = seen["argv"][-1]
+    assert remote.startswith("nohup ") and remote.endswith("&")
+    assert "run-skill.sh -1l dry" in remote and "open-tui" not in remote
+    assert "running on ix" in msg
+
+
+def test_headless_on_ix_runs_locally(monkeypatch):
+    seen = {}
+
+    class R:
+        returncode = 0
+        stderr = ""
+    monkeypatch.setattr(js.subprocess, "run", lambda argv, **kw: seen.setdefault("argv", argv) and R())
+    monkeypatch.setattr(js, "_on_ix", lambda: True)
+    js.launch("auton156", "yesterday")
+    assert seen["argv"][:2] == ["bash", "-c"] and "auton156 yesterday" in seen["argv"][2]
+
+
+def test_interactive_skill_still_opens_a_window(monkeypatch):
+    seen = {}
+
+    class R:
+        returncode = 0
+        stdout = "opened"
+        stderr = ""
+    monkeypatch.setattr(js.subprocess, "run", lambda argv, **kw: seen.setdefault("argv", argv) and R())
+    js.launch("1hcb")
+    assert seen["argv"][0] == js.OPEN_TUI
+
+
+def test_new_results_skips_history_then_reports_new_lines(tmp_path):
+    js._seen.clear()
+    f = tmp_path / "skill-runs.ix.tsv"
+    f.write_text("1\t/-1l\tok\t✓ /-1l · 2 entries logged\n")
+    assert js.new_results(tmp_path) == []          # start-up: no replay
+    with f.open("a") as fh:
+        fh.write("2\t/-1l\tok\t✓ /-1l · 1 entry logged · card closed\n")
+        fh.write("3\t/-1l\tfail\talready running\n")
+    assert js.new_results(tmp_path) == ["✓ /-1l · 1 entry logged · card closed",
+                                        "/-1l: already running"]
+    assert js.new_results(tmp_path) == []

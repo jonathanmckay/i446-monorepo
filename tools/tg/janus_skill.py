@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import socket
 import subprocess
 from pathlib import Path
 
@@ -46,8 +47,63 @@ def command(name: str, args: str = "") -> str:
     return f"{shlex.quote(WRAPPER)} {shlex.quote(prompt)}"
 
 
+# Skills that ask JM nothing run headless on Ix instead (JM 2026-12-08:
+# "running a script with a new window is not going to work. I want it to run
+# automatically"). scripts/run-skill.sh owns PATH, the cross-machine lock, the
+# tool allowlist and the result line; janus only starts it, detached, so a
+# 1-15 minute run never holds janus's write guard or survives its execv.
+HEADLESS = {"-1l", "auton156"}
+RUN_SKILL = "~/i446-monorepo/scripts/run-skill.sh"
+EVENTS_DIR = Path.home() / "vault" / "z_meta" / "events"
+_seen: dict[str, int] = {}
+
+
+def _on_ix() -> bool:
+    return socket.gethostname().lower().startswith("ix")
+
+
+def run_headless(name: str, args: str = "") -> str:
+    remote = " ".join([RUN_SKILL, shlex.quote(name), *map(shlex.quote, args.split())])
+    detached = f"nohup {remote} >/dev/null 2>&1 &"
+    argv = (["bash", "-c", detached.replace("~", str(Path.home()), 1)] if _on_ix() else
+            ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "ix", detached])
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"/{name}: could not reach ix ({e})"
+    if r.returncode:
+        return f"/{name}: could not reach ix ({(r.stderr or '').strip()[-80:]})"
+    return f"/{name} running on ix; the result shows here when it finishes"
+
+
+def new_results(events_dir: Path | None = None) -> list[str]:
+    """Summaries run-skill.sh appended since the last call (none on the first:
+    janus must not replay old runs at start-up)."""
+    out: list[str] = []
+    for f in sorted((events_dir or EVENTS_DIR).glob("skill-runs.*.tsv")):
+        try:
+            size = f.stat().st_size
+        except OSError:
+            continue
+        prev = _seen.get(str(f))
+        _seen[str(f)] = size
+        if prev is None or size <= prev:
+            continue
+        with f.open("rb") as fh:
+            fh.seek(prev)
+            for ln in fh.read().decode("utf-8", "replace").splitlines():
+                cols = ln.split("\t")
+                if len(cols) >= 4:
+                    out.append(cols[3] if cols[2] == "ok" else
+                               (cols[3] if cols[3].startswith(cols[1]) else f"{cols[1]}: {cols[3]}"))
+    return out
+
+
 def launch(name: str, args: str = "") -> str:
     """Open the session; returns the line for janus to flash."""
+    if name in HEADLESS:
+        return run_headless(name, args)
     try:
         r = subprocess.run([OPEN_TUI, f"/{name}", command(name, args)],
                            capture_output=True, text=True, timeout=15,
