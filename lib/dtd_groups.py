@@ -213,6 +213,55 @@ def adopted_rows(rows: list, groups: dict) -> dict:
     return out
 
 
+# ---------------------------------------------------------------------------
+# Collapsed groups (JM 2026-12-08): inputs hidden by default, the outcome row
+# carries the count and the block's overall time and value
+# ---------------------------------------------------------------------------
+
+def _minutes(content: str) -> Optional[int]:
+    m = _MIN_RE.search(content or "")
+    return int(m.group(1)) if m else None
+
+
+def rollup(head: dict, kids: list) -> tuple:
+    """(points, minutes) the whole block is worth. Each is the outcome's own
+    figure unless its inputs add up to more: paying every input then closing
+    the outcome earns max(P, sum of inputs), since each input's pay comes off
+    P (floor 0). None where neither carries one."""
+    hp = fen_split.total_points(head.get("content") or "")
+    kp = [fen_split.total_points(k.get("content") or "") for k in kids]
+    kp = [p for p in kp if p is not None]
+    pts = max(hp or 0, sum(kp)) if (hp is not None or kp) else None
+    hm = _minutes(head.get("content") or "")
+    km = [m for m in (_minutes(k.get("content") or "") for k in kids) if m is not None]
+    mins = max(hm or 0, sum(km)) if (hm is not None or km) else None
+    return pts, mins
+
+
+_TAIL_EST_RE = re.compile(r"(\s*(?:\(\d*\)|[\[【][\d.+]*(?:/m)?[\]】](?:[ \t]*@[\w\-一-鿿]+)?|\{\d*\}))+\s*$")
+
+
+def rollup_display(display: str, size: int, pts: Optional[int], mins: Optional[int]) -> str:
+    """The outcome's display name with its subtask count after the name and
+    ONE trailing '(mins) [pts]' for the whole block (a split outcome's several
+    [N] @code pairs fold into the total). {N} bonuses are kept. size 0 leaves
+    the name alone."""
+    if not size:
+        return display
+    s = display or ""
+    m = _TAIL_EST_RE.search(s)
+    name, tail = (s[:m.start()], s[m.start():]) if m else (s, "")
+    bonus = " ".join(re.findall(r"\{\d+\}", tail))
+    # Pairs inside the name (split outcomes write '[30] @h335 do X [10] @i9')
+    name = fen_split.PAIR_RE.sub("", name)
+    name = re.sub(r"\(\d+\)", "", name)
+    name = " ".join(name.split())
+    toks = [t for t in (f"({mins})" if mins is not None else "",
+                        bonus,
+                        f"[{pts}]" if pts is not None else "") if t]
+    return f"{name} {size}" + ((" " + " ".join(toks)) if toks else "")
+
+
 def layout(rows: list, today_iso: str, hidden_parents: Iterable = ()) -> list:
     """`rows` = the tasks that survived every other hide, in display order.
     Returns the rows to show with each group as ONE contiguous block (JM
@@ -267,6 +316,7 @@ def layout(rows: list, today_iso: str, hidden_parents: Iterable = ()) -> list:
                 h = dict(head)
                 h["group_head"] = True
                 h["group_size"] = len(groups[pid])
+                h["group_pts"], h["group_min"] = rollup(head, groups[pid])
                 out.append(h)
             for a in adopted.get(pid, ()):
                 c = dict(a)

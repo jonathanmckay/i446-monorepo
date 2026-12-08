@@ -53,6 +53,29 @@ def walk(x, path, team):
     elif isinstance(x, (int, float, bool)) and pat.search(path[-1] if path else ''):
         print(f"{team or '?'}  {'.'.join(path)} = {x}")
 walk(d, [], None)
+import os, time
+print("mtime age s:", int(time.time() - os.path.getmtime(sys.argv[1])))
+# team id -> short identifying strings (names/domains/urls only)
+teams = (d.get('webapp') or {}).get('teams') or {}
+idpat = re.compile(r'name|domain|url|enterprise', re.I)
+def names(x, path, out):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            if isinstance(v, str) and idpat.search(k) and len(v) < 80:
+                out.append(f"{'.'.join(path + [k])}={v}")
+            elif isinstance(v, dict) and len(path) < 2:
+                names(v, path + [k], out)
+for tid, t in teams.items():
+    out = []
+    names(t, [], out)
+    print("team", tid, "|", "; ".join(out[:8]) or "(no name fields)")
+for k in ('workspaces', 'teams'):
+    v = d.get(k)
+    if isinstance(v, dict):
+        for tid, t in v.items():
+            out = []
+            names(t, [], out)
+            print(k, tid, "|", "; ".join(out[:8]))
 PY
   done
 } >> "$out.tmp" 2>&1
