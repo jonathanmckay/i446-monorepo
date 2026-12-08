@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""XBOX Slack unread count for dtd's -1ibx badge (si), read locally on Straylight.
+
+2026-12-08. There is no XBOX Slack token (a Microsoft-approved app would be
+needed), and driving the work Chrome with Claude in Chrome would ship XBOX
+messages to an outside service. The Slack desktop app already keeps a
+per-workspace unread state in its own root-state.json
+(webapp.teams.<team_id>.unreads.{unreads,unreadHighlights}); this reads only
+those numbers plus workspace names, never channels or message text.
+
+Writes ~/vault/z_ibx/inbox-counts-<host>-slack.json in inbox_counts' snapshot
+format with one habit, "slack i9"; dtd's read_badges merges it with the other
+hosts' files. Also writes ~/files/i447/slack-probe.txt (workspace ids, names,
+values, file age) whenever it changes, so Ix can check the mapping and whether
+`unreads` is a real count or a 0/1 flag.
+
+Stdlib only, runs under macOS /usr/bin/python3. LaunchAgent com.jm.slack-i9-count
+(scripts/install-slack-i9-count.sh) runs it every 60 s.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+STATE_PATHS = [
+    HOME / "Library/Application Support/Slack/storage/root-state.json",
+    HOME / "Library/Containers/com.tinyspeck.slackmacgap/Data/Library/Application Support/Slack/storage/root-state.json",
+]
+Z_IBX = HOME / "vault/z_ibx"
+DIAG = HOME / "files/i447/slack-probe.txt"
+CONFIG = HOME / ".config/ibx/slack-local.json"  # {"slack i9": "<team_id>"} pins the team
+XBOX_RE = re.compile(r"xbox", re.I)
+NAME_KEYS = ("name", "team_name", "domain", "url", "enterprise_name", "enterprise_domain")
+
+
+def host_slug() -> str:
+    return re.sub(r"[^a-z0-9-]+", "-", socket.gethostname().split(".")[0].lower()).strip("-")
+
+
+def load_state() -> tuple[dict, Path] | tuple[None, None]:
+    for p in STATE_PATHS:
+        if p.is_file():
+            with open(p, encoding="utf-8") as f:
+                return json.load(f), p
+    return None, None
+
+
+def team_names(state: dict, team_ids: list[str]) -> dict[str, list[str]]:
+    """Name-ish strings for each team id: under webapp.teams.<id> itself, and in
+    any dict elsewhere whose id/team_id/enterprise_id equals the team id."""
+    out: dict[str, list[str]] = {t: [] for t in team_ids}
+
+    def add(tid, d):
+        for k in NAME_KEYS:
+            v = d.get(k)
+            if isinstance(v, str) and v and f"{k}={v}" not in out[tid]:
+                out[tid].append(f"{k}={v[:80]}")
+
+    teams = ((state.get("webapp") or {}).get("teams") or {})
+    for tid in team_ids:
+        if isinstance(teams.get(tid), dict):
+            add(tid, teams[tid])
+
+    def walk(x, depth=0):
+        if depth > 8:
+            return
+        if isinstance(x, dict):
+            for idk in ("id", "team_id", "teamId", "enterprise_id", "enterpriseId"):
+                v = x.get(idk)
+                if isinstance(v, str) and v in out:
+                    add(v, x)
+            for v in x.values():
+                walk(v, depth + 1)
+        elif isinstance(x, list):
+            for v in x[:200]:
+                walk(v, depth + 1)
+
+    walk(state)
+    return out
+
+
+def slack_running() -> bool:
+    return subprocess.run(["/usr/bin/pgrep", "-x", "Slack"], capture_output=True).returncode == 0
+
+
+def pick_team(unreads: dict, names: dict) -> tuple[str | None, str]:
+    try:
+        pinned = json.loads(CONFIG.read_text()).get("slack i9")
+        if pinned:
+            return (pinned, "config") if pinned in unreads else (None, f"config team {pinned} not in root-state")
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        return None, f"bad config: {e}"
+    hits = [t for t in unreads if any(XBOX_RE.search(s) for s in names.get(t, []))]
+    if len(hits) == 1:
+        return hits[0], "name match"
+    return None, f"{len(hits)} teams match /xbox/; pin one in {CONFIG}"
+
+
+def write_atomic(p: Path, text: str) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def main() -> int:
+    now = time.time()
+    host = f"{host_slug()}-slack"
+    state, path = load_state()
+    running = slack_running()
+    lines = [f"== slack_local_count {host}  slack_running={running}"]
+    unreads: dict[str, dict] = {}
+    if state is None:
+        lines.append("no root-state.json found")
+        names = {}
+    else:
+        age = int(now - path.stat().st_mtime)
+        lines.append(f"root-state: {path}  age_s={age}")
+        for tid, t in ((state.get("webapp") or {}).get("teams") or {}).items():
+            u = (t or {}).get("unreads") if isinstance(t, dict) else None
+            if isinstance(u, dict):
+                unreads[tid] = {k: v for k, v in u.items() if isinstance(v, (int, float, bool))}
+        names = team_names(state, list(unreads))
+        for tid, u in sorted(unreads.items()):
+            lines.append(f"{tid}  {json.dumps(u, sort_keys=True)}  {' | '.join(names.get(tid, [])) or '(no name found)'}")
+
+    team, why = pick_team(unreads, names) if unreads else (None, "no per-team unreads")
+    habits = {}
+    if team:
+        u = unreads[team]
+        count = int(u.get("unreads", 0))
+        # ok only while Slack runs: a quit app leaves a frozen file behind.
+        habits["slack i9"] = {"count": count, "ok": running,
+                              "highlights": int(u.get("unreadHighlights", 0)), "team": team}
+    lines.append(f"slack i9 -> {habits.get('slack i9')}  ({why})")
+
+    write_atomic(Z_IBX / f"inbox-counts-{host}.json",
+                 json.dumps({"ts": now, "host": host, "habits": habits},
+                            ensure_ascii=False, separators=(",", ":")))
+
+    # Diagnostic: rewrite only when the content (minus age) changes, plus a
+    # max-age line refreshed hourly, so Syncthing isn't churned every minute.
+    def stable(text: str) -> list[str]:
+        return [l for l in text.splitlines() if l and not l.startswith(("== 20", "root-state:"))]
+
+    full = "\n".join(lines) + "\n"
+    old = DIAG.read_text(encoding="utf-8") if DIAG.exists() else ""
+    old_age = now - DIAG.stat().st_mtime if DIAG.exists() else 1e9
+    if stable(full) != stable(old) or old_age > 3600:
+        write_atomic(DIAG, f"== {time.strftime('%Y-%m-%d %H:%M:%S')}\n{full}")
+    if "-v" in sys.argv:
+        print(full, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
