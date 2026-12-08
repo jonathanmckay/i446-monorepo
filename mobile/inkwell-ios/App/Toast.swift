@@ -7,16 +7,29 @@ final class Toaster: ObservableObject {
     static let shared = Toaster()
     @Published var message: String? = nil
     @Published var retry: (() -> Void)? = nil
+    @Published var actionLabel = "retry"
     private var dismissTask: Task<Void, Never>? = nil
 
+    /// A retry toast stays until tapped; a plain one goes after 2.5 s.
     func show(_ msg: String, retry: (() -> Void)? = nil) {
+        present(msg, label: "retry", action: retry, seconds: retry == nil ? 2.5 : nil)
+    }
+
+    /// Undo-style toast (2026-12-08, dtd delete): a button that works only
+    /// while the toast is up, gone after `seconds` either way.
+    func show(_ msg: String, action label: String, seconds: Double, perform: @escaping () -> Void) {
+        present(msg, label: label, action: perform, seconds: seconds)
+    }
+
+    private func present(_ msg: String, label: String, action: (() -> Void)?, seconds: Double?) {
         dismissTask?.cancel()
         message = msg
-        self.retry = retry
-        if retry == nil {
+        actionLabel = label
+        retry = action
+        if let s = seconds {
             dismissTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(2.5))
-                if !Task.isCancelled { self?.message = nil }
+                try? await Task.sleep(for: .seconds(s))
+                if !Task.isCancelled { self?.message = nil; self?.retry = nil }
             }
         }
     }
@@ -32,7 +45,7 @@ struct ToastView: View {
             HStack(spacing: 12) {
                 Text(msg).font(Theme.monoSmall).foregroundStyle(Theme.fg).lineLimit(2)
                 if let r = toaster.retry {
-                    Button("retry") { toaster.dismiss(); r() }
+                    Button(toaster.actionLabel) { toaster.dismiss(); r() }
                         .font(Theme.monoSmall.bold()).foregroundStyle(Theme.accent)
                 }
             }

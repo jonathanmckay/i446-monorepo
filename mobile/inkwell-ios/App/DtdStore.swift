@@ -62,7 +62,7 @@ final class DtdStore: ObservableObject {
     private func overlay(_ list: [DtdTask]) -> [DtdTask] {
         // Retire local tasks whose add has landed (the server list now has them).
         localTasks = localTasks.filter { outbox.has(ref: "add:" + $0.id) }
-        let shown = list.filter { !outbox.has(ref: "hide:" + $0.id) }
+        let shown = list.filter { !outbox.has(ref: "hide:" + $0.id) && pendingDeletes[$0.id] == nil }
         let locals = localTasks.filter { !outbox.has(ref: "hide:" + $0.id) }.map(Self.localRow)
         return shown + locals
     }
@@ -375,25 +375,47 @@ final class DtdStore: ObservableObject {
         }
     }
 
-    /// Delete (2026-12-08, 6j84M5CJPWPvHHPc): the view confirms first. The row
-    /// leaves at once; a failure puts it back with a retry. Never queued
-    /// offline: a destructive call should not fire later out of sight.
+    /// Delete (2026-12-08, 6j84M5CJPWPvHHPc; no confirm since JM 2026-12-08:
+    /// "remove the are you sure dialog and instead have an undo toast"). The
+    /// row leaves at once and an undo toast shows for `undoSeconds`; only
+    /// when it expires is /api/delete sent, because Todoist has no undelete.
+    /// overlay() keeps the row hidden through reloads meanwhile. A failure
+    /// puts the row back with a retry. Never queued offline: a destructive
+    /// call should not fire later out of sight. App killed inside the window
+    /// = nothing deleted.
+    static let undoSeconds = 4.0
+    private var pendingDeletes: [String: Task<Void, Never>] = [:]
+
     func delete(_ t: DtdTask) {
         guard !t.isLocal else { toast.show("added offline: delete it once it syncs"); return }
-        guard let pos = index(of: t), !inFlight.contains(t.id) else { return }
-        inFlight.insert(t.id)
+        guard let pos = index(of: t), pendingDeletes[t.id] == nil, !inFlight.contains(t.id) else { return }
         removeRow(at: pos)
         Platform.haptic(.commit)
-        Task {
-            let r = await send("/api/delete", Bodies.deleteTask(t))
-            inFlight.remove(t.id)
-            switch r {
-            case .ok(let j): toast.show(j.bool("already") ? "already gone" : "🗑 \(t.title)")
-            case .error(let m):
-                restoreRow(t, at: pos)
-                Platform.haptic(.failure)
-                toast.show("not deleted: \(m)", retry: { [weak self] in self?.delete(t) })
-            }
+        pendingDeletes[t.id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.undoSeconds))
+            guard !Task.isCancelled else { return }
+            await self?.commitDelete(t, at: pos)
+        }
+        toast.show("🗑 \(t.title)" + (t.recurring ? " · whole series" : ""), action: "undo",
+                   seconds: Self.undoSeconds) { [weak self] in self?.undoDelete(t, at: pos) }
+    }
+
+    private func undoDelete(_ t: DtdTask, at pos: Int) {
+        guard let pending = pendingDeletes.removeValue(forKey: t.id) else { return }
+        pending.cancel()
+        restoreRow(t, at: pos)
+        Platform.haptic(.success)
+    }
+
+    private func commitDelete(_ t: DtdTask, at pos: Int) async {
+        inFlight.insert(t.id)
+        let r = await send("/api/delete", Bodies.deleteTask(t))
+        inFlight.remove(t.id)
+        pendingDeletes[t.id] = nil
+        if case .error(let m) = r {
+            restoreRow(t, at: pos)
+            Platform.haptic(.failure)
+            toast.show("not deleted: \(m)", retry: { [weak self] in self?.delete(t) })
         }
     }
 

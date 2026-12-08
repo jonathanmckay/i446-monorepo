@@ -64,5 +64,13 @@ struct EntryBar: View {
         guard !t.isEmpty else { return }
         text = ""
         onSubmit(t)
+        // JM 2026-12-08 "when I add a task, it should clear out the text box":
+        // clearing inside the field's own submit can lose to the keyboard,
+        // which commits its pending input (prediction, pinyin) after onSubmit
+        // and writes the old text back. Clear again once that has landed;
+        // only if the text is still what was sent, so nothing new is wiped.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [t] in
+            if text.trimmingCharacters(in: .whitespaces) == t { text = "" }
+        }
     }
 }
