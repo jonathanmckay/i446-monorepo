@@ -7,6 +7,8 @@ Reports tasks missing:
 - Duration (time estimate)
 - 分 estimate (N) in content
 - Due date
+- A link, on review tasks ("Review draft: ...", "Approve ..."): JM must be
+  able to open the thing under review from dtd (added 2026-12-08)
 """
 
 import os
@@ -70,6 +72,24 @@ def has_fen_estimate(content):
     return bool(re.search(r'\(\d+\)', content))
 
 
+REVIEW_RE = re.compile(r'^\W*(review|approve|proofread|sign off)\b', re.I)
+LINK_RE = re.compile(r'(https?://|obsidian://)\S+')
+
+
+def review_missing_link(task):
+    """A review/approve task whose name and description carry no URL.
+
+    dtd opens links from name + description only, so a "Review draft: X"
+    task without one leaves JM hunting for the draft (2026-12-08: two
+    capital-account drafts were filed with no Gmail link).
+    """
+    content = task.get("content", "")
+    if not REVIEW_RE.search(content):
+        return False
+    text = content + "\n" + (task.get("description") or "")
+    return not LINK_RE.search(text)
+
+
 def check_tasks():
     """Check all tasks for missing hygiene fields."""
     tasks = get_all_tasks()
@@ -79,6 +99,7 @@ def check_tasks():
         "missing_duration": [],
         "missing_fen": [],
         "missing_due": [],
+        "review_no_link": [],
     }
 
     for task in tasks:
@@ -97,6 +118,9 @@ def check_tasks():
         if not task.get("due"):
             violations["missing_due"].append(task_info)
 
+        if review_missing_link(task):
+            violations["review_no_link"].append(task_info)
+
     # Print report
     total_tasks = len(tasks)
     has_violations = False
@@ -108,6 +132,7 @@ def check_tasks():
         ("missing_duration", "Missing duration (time)"),
         ("missing_fen", "Missing 分 estimate (N)"),
         ("missing_due", "Missing due date"),
+        ("review_no_link", "Review task with no link to the thing under review"),
     ]:
         count = len(violations[label])
         if count > 0:
