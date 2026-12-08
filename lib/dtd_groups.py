@@ -322,10 +322,12 @@ def layout(rows: list, today_iso: str, hidden_parents: Iterable = ()) -> list:
                 c = dict(a)
                 c["group_child"] = True
                 c["group_adopted"] = True
+                c["group_pid"] = pid
                 out.append(c)
             for k in groups[pid]:
                 c = dict(k)
                 c["group_child"] = True
+                c["group_pid"] = pid
                 out.append(c)
             continue
         out.append(t)

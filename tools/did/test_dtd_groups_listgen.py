@@ -7,6 +7,8 @@ input is hidden only on positive evidence that its parent is not due. Runs
 the real list generator extracted from dtd.sh.
 """
 import subprocess
+
+import pytest
 import tempfile
 from pathlib import Path
 
@@ -14,6 +16,18 @@ from test_dtd_stable_render_order import (DTD_PATH, _ids_in_order, _listgen_payl
                                           _run_listgen, _task)
 
 TODAY = "2026-08-06"
+
+
+@pytest.fixture(autouse=True)
+def _expanded(tmp_path, monkeypatch):
+    """The block-layout tests below read an EXPANDED group: outcome P is
+    ctrl-o'd open. Collapsed rendering (2026-12-08) has its own tests, which
+    rewrite this file. Each test gets its own files, never /tmp/dtd-x."""
+    exp, heads = tmp_path / "expanded", tmp_path / "heads"
+    exp.write_text("P\n")
+    monkeypatch.setenv("DTD_EXPANDED", str(exp))
+    monkeypatch.setenv("DTD_HEADS", str(heads))
+    return exp, heads
 
 
 def _child(task_id, content, parent="P", **stamps):
@@ -189,3 +203,51 @@ def test_ticked_input_lowers_parent_at_once():
         row = _row(r.stdout, "P")
         assert "[1320]" in row and "[1360]" not in row
         assert "A" not in _ids_in_order(r.stdout)
+
+
+# ---------------------------------------------------------------------------
+# Collapsed by default (JM 2026-12-08): the 📦 row alone, with its subtask
+# count after the name and the block's overall time and value; ctrl-o opens it
+# ---------------------------------------------------------------------------
+
+def test_collapsed_outcome_hides_inputs_and_shows_count_and_rollup(_expanded):
+    exp, heads = _expanded
+    exp.write_text("")
+    tasks = [_task("P", "Spokane trip prep (15) [294]"),
+             _child("A", "book childcare (20) [40]"),
+             _child("B", "book reservations (20) [25]"),
+             _child("C", "find who is in town (15) [20]"),
+             _task("X", "unrelated (5) [5]")]
+    out, order = _render(tasks)
+    assert order == ["P", "X"] or order == ["X", "P"]
+    row = _row(out, "P")
+    assert BOX in row
+    assert "Spokane trip prep 3" in row
+    assert "(55)" in row and "[294]" in row and "(15)" not in row
+    assert heads.read_text().split() == ["P"]
+
+
+def test_rollup_points_take_the_inputs_when_they_sum_higher(_expanded):
+    exp, _ = _expanded
+    exp.write_text("")
+    tasks = [_task("P", "watch v2 (50) [0]"),
+             _child("A", "prayer complication (20) [2]"),
+             _child("B", "inbox counters (20) [2]")]
+    out, order = _render(tasks)
+    assert order == ["P"]
+    row = _row(out, "P")
+    assert "watch v2 2" in row and "(50)" in row and "[4]" in row
+
+
+def test_expanded_outcome_keeps_its_count_and_shows_inputs(_expanded):
+    tasks = [_task("P", "purchase l912 (240) [1360]"),
+             _child("A", "agree funding accounts (10) [30]")]
+    out, order = _render(tasks)
+    assert order == ["P", "A"]
+    assert "purchase l912 1" in _row(out, "P")
+
+
+def test_plain_task_shows_no_count(_expanded):
+    out, _ = _render([_task("X", "unrelated (5) [5]")])
+    assert "unrelated (5)" in _row(out, "X") or "unrelated" in _row(out, "X")
+    assert " 0 " not in _row(out, "X")

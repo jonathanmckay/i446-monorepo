@@ -716,6 +716,9 @@ DTD_BLOCKAPPLY="/tmp/dtd-$DTD_ID.blockapply.sh"
 DTD_PICKENTER="/tmp/dtd-$DTD_ID.pickenter.sh"
 DTD_BACK="/tmp/dtd-$DTD_ID.back.sh"
 DTD_SUBARM="/tmp/dtd-$DTD_ID.subarm.sh"     # ⌥N subtask mode (2026-12-06)
+DTD_EXPANDED="/tmp/dtd-$DTD_ID.expanded"    # 📦 outcomes ctrl-o expanded (2026-12-08)
+DTD_HEADS="/tmp/dtd-$DTD_ID.heads"          # 📦 outcome ids in the current render
+export DTD_EXPANDED DTD_HEADS
 DTD_SUBPARENT="/tmp/dtd-$DTD_ID.subparent"
 # View mode (ctrl-t toggles): empty = default priority order, 'project' = grouped
 # by domain label. Per-session; the list generator reads it as its 8th arg.
@@ -1892,6 +1895,8 @@ name=\$(python3 "$DTD_RESOLVE" "$DTD_CACHE_FILE" "\$id" 2>/dev/null)
 name=\$(print -r -- "\$name" | sed -E 's/ *\\([0-9]*\\)//g; s/ *\\[[0-9]*\\]//g; s/ *\\{[0-9]*\\}//g; s/ *@[^ ]+//g; s/[()]//g; s/  +/ /g; s/^ +| +\$//g')
 (( \${#name} > 28 )) && name="\${name[1,27]}…"
 print -r -- "\$id"\$'\n'"\$EPOCHSECONDS"\$'\n'"\$name" > "$DTD_SUBPARENT"
+# A collapsed 📦 shows the new input: arming subtask mode expands it (2026-12-08).
+grep -qx -- "\$id" "$DTD_EXPANDED" 2>/dev/null || print -r -- "\$id" >> "$DTD_EXPANDED"
 echo "↳ new subtask of \$name · type its name, Enter adds · esc cancels" > "$DTD_HDR"
 print -rn -- "disable-search+clear-query+transform-header(\$DTD_HDRGEN)+change-prompt:↳ \$name > "
 SUBARMEOF
@@ -1903,6 +1908,25 @@ chmod +x "$DTD_SUBARM"
 # number → points, the rest → new name. Patches the snapshot cache
 # ($DTD_CACHE_FILE) so the row updates on reload.
 DTD_EDIT="/tmp/dtd-$DTD_ID.edit.sh"
+# ctrl-o (2026-12-08, collapsed groups): on a 📦 outcome it expands or
+# collapses that row's inputs (ids in $DTD_EXPANDED; the list generator writes
+# the current heads to $DTD_HEADS); on any other row it opens this edit screen.
+# ctrl-g always opens the edit screen.
+DTD_CTRLO="/tmp/dtd-$DTD_ID.ctrlo.sh"
+cat > "$DTD_CTRLO" <<CTRLOEOF
+#!/bin/zsh
+id="\$1"
+if [[ -n "\$id" ]] && grep -qx -- "\$id" "$DTD_HEADS" 2>/dev/null; then
+  if grep -qx -- "\$id" "$DTD_EXPANDED" 2>/dev/null; then
+    grep -vx -- "\$id" "$DTD_EXPANDED" > "$DTD_EXPANDED.tmp"; mv -f "$DTD_EXPANDED.tmp" "$DTD_EXPANDED"
+  else
+    print -r -- "\$id" >> "$DTD_EXPANDED"
+  fi
+  exit 0
+fi
+exec "$DTD_EDIT" "\$@"
+CTRLOEOF
+chmod +x "$DTD_CTRLO"
 cat > "$DTD_EDIT" << EDITEOF
 #!/bin/zsh
 [[ -n "\${DTD_WARM:-}" ]] && exit 0   # DTD_WARM pre-exec (Defender first-exec scan), see the warm loop before the UI loop
@@ -2835,6 +2859,21 @@ try:
     _dg_ok = True
 except Exception:
     unique = _survivors
+# Collapsed groups (JM 2026-12-08): a 📦 outcome hides its inputs until
+# ctrl-o expands it (ids in .expanded, toggled by dtd-expand.py). The heads
+# file tells ctrl-o which rows are 📦 heads. An input that is running,
+# started or claimed still shows in its top tier.
+_heads = {str(t.get('id')) for t in unique if t.get('group_head')} if _dg_ok else set()
+_genv = __import__('os').environ
+_gdir = '/tmp/dtd-' + _genv.get('DTD_ID', 'x')
+try:
+    _expanded = set(open(_genv.get('DTD_EXPANDED') or _gdir + '.expanded').read().split())
+except Exception:
+    _expanded = set()
+try:
+    open(_genv.get('DTD_HEADS') or _gdir + '.heads', 'w').write(chr(10).join(sorted(_heads)))
+except Exception:
+    pass
 
 # Project focus mode (lib/task_focus.py, JM 2026-12-06): ctrl-f on a row
 # shows only that row's domain until the block ends (shared state, so the
@@ -2892,6 +2931,11 @@ for t in unique:
     # append keeps the row layout.
     if is_ritual and _PREFILL and clean.replace('\U0001F608', '').strip() == '-1g':
         display = raw + ' \U0001F608 ' + _PREFILL
+    # 📦 outcome (collapsed groups): subtask count after the name, then the
+    # whole block's time and value (dtd_groups.rollup_display).
+    if _dg_ok and t.get('group_head'):
+        display = _dg.rollup_display(display, t.get('group_size') or 0,
+                                     t.get('group_pts'), t.get('group_min'))
     # Inbox habit badge: the count goes AHEAD of the trailing estimates so
     # rjust_est still finds them and strip_ann/done routing never see it.
     # Plain U+2709 (no VS16) so _dwidth counts one cell.
@@ -3072,6 +3116,12 @@ for t in unique:
         body = body.replace(
             link_text,
             '\x1b]8;;' + _target + _st + link_text + '\x1b]8;;' + _st, 1)
+    # A collapsed outcome's inputs stay out of the list (2026-12-08), except
+    # one JM or an agent is working, which keeps its top tier.
+    if (_dg_ok and t.get('group_child') and str(t.get('group_pid', '')) in _heads
+            and str(t.get('group_pid', '')) not in _expanded
+            and not (is_running or is_started or is_claimed or is_working)):
+        continue
     if is_running:
         # NB: this python lives inside a zsh double-quoted string — never use
         # double quotes in here, they terminate the -c argument.
@@ -4219,7 +4269,7 @@ fzf --id-nth=2 --filter=x </dev/null >/dev/null 2>&1; (( $? == 2 )) && DTD_FZF_I
 # bindings (which run in fzf's child shell) can read it. With --header-first the
 # header renders BELOW the prompt (Claude-style status line): the live match
 # count ($FZF_MATCH_COUNT), any worker status ($DTD_HDR), and these keys.
-export DTD_KEYS="enter: start (0l 1s xk887 -1g 0g 1hcme 1i9 1hcb: form) or new task if no match + [N] | ⌥⏎: done | ctrl-s: timer | ctrl-d: 📅schedule | ctrl-p: ✂done-so-far | ctrl-n: ↳subtask | ctrl-v/k: ⏰delay | esc: back | ⌥↑: p1 top | ⌥↓: back in line | ctrl-o/g: details+edit | ctrl-l: open link | ctrl-x: del | ctrl-z: undo | ctrl-r: refresh | ctrl-t: view | ctrl-f: focus domain | ⇧↑↓: mark multi"
+export DTD_KEYS="enter: start (0l 1s xk887 -1g 0g 1hcme 1i9 1hcb: form) or new task if no match + [N] | ⌥⏎: done | ctrl-s: timer | ctrl-d: 📅schedule | ctrl-p: ✂done-so-far | ctrl-n: ↳subtask | ctrl-v/k: ⏰delay | esc: back | ⌥↑: p1 top | ⌥↓: back in line | ctrl-o: 📦 expand / details+edit | ctrl-g: details+edit | ctrl-l: open link | ctrl-x: del | ctrl-z: undo | ctrl-r: refresh | ctrl-t: view | ctrl-f: focus domain | ⇧↑↓: mark multi"
 
 # Status-line generator (the header, below the prompt): "<N left>   <worker
 # status>   <keys>". fzf exports $FZF_MATCH_COUNT to this child; $DTD_KEYS is
@@ -4794,7 +4844,7 @@ while true; do
       --multi \
       --bind "shift-down:toggle+down" --bind "shift-up:toggle+up" \
       $( : "ctrl-d/v/k end at clear-query (2026-10-21): reload-sync is followed by the load event, whose transform-header already repaints the arm script's '📅 schedule' line; the explicit one was a second spawn for the same text" ) \
-      --bind "ctrl-o:execute($DTD_EDIT {2})+clear-screen+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \
+      --bind "ctrl-o:execute($DTD_CTRLO {2})+clear-screen+reload($DTD_RELOAD)+transform-header($DTD_HDRGEN)" \
       --bind "enter:transform($DTD_PICKENTER {2} {q})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "esc:transform($DTD_BACK {q})" \
       --bind "ctrl-c:transform($DTD_BACK {q})" \
