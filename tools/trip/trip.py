@@ -131,7 +131,7 @@ def new_doc(name: str, start: dt.date, end: dt.date, label: str, a) -> str:
         days=(end - start).days + 1, who=who,
         scope="international" if a.intl else "domestic")
     return (f"---\ntitle: \"{name}\"\ndate: {today}\ntype: doc\n"
-            f"tags: [i444, {label}]\nsource: manual\nstatus: active\n"
+            f"tags: [{', '.join(dict.fromkeys(['i444', label]))}]\nsource: manual\nstatus: active\n"
             f"updated: {today}\n---\n" + body)
 
 
@@ -305,6 +305,11 @@ def cmd_plan(a) -> int:
         "trip_rows": "[" + ", ".join(sorted(already | made)) + "]",
         "updated": today.isoformat()}))
     print(f"+{len(plan) - len(failed)} tasks → {doc_rel}")
+    # Tasks made through the API skip todo-fast's cache insert: refresh this
+    # host's dtd cache in the foreground so an open dtd shows them at once.
+    import subprocess
+    subprocess.run([sys.executable, str(HERE.parent / "did" / "did-fast.py"), "--refresh-cache"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
     for f in failed:
         print(f"✗ {f}")
     return 1 if failed else 0
