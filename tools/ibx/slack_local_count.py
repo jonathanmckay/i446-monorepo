@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""XBOX Slack unread count for dtd's -1ibx badge (si), read locally on Straylight.
+"""XBOX Slack, Outlook and Teams unread counts for dtd, read locally on Straylight.
+
+Outlook ("ibx i9") and Teams ("teams") come from their Dock badges; see DOCK_APPS.
 
 2026-12-08. There is no XBOX Slack token (a Microsoft-approved app would be
 needed), and driving the work Chrome with Claude in Chrome would ship XBOX
@@ -105,6 +107,48 @@ def pick_team(unreads: dict, names: dict) -> tuple[str | None, str]:
     return None, f"{len(hits)} teams match /xbox/; pin one in {CONFIG}"
 
 
+# Outlook and Teams (2026-12-08): their Dock badges, read with lsappinfo. The
+# Agency / WorkIQ fetch ibx uses had been failing on Straylight since 12/3; the
+# badge is local, carries only a number, and needs no Microsoft login. Outlook's
+# badge is its Inbox unread count; new Teams' is unread chats + activity.
+DOCK_APPS = {
+    "ibx i9": ("com.microsoft.Outlook",),
+    "teams": ("com.microsoft.teams2", "com.microsoft.teams"),
+}
+
+
+def parse_status_label(out: str) -> str | None:
+    """lsappinfo `-only StatusLabel` output -> the badge text ('' = no badge)."""
+    m = re.search(r'"label"\s*=\s*"([^"]*)"', out)
+    return m.group(1) if m else ""
+
+
+def dock_record(label: str | None) -> dict | None:
+    """Badge text -> habit record. None (app not running) -> None (left off).
+    '7' -> 7; '' -> 0; '•' or other non-numeric -> unread without a count."""
+    if label is None:
+        return None
+    digits = re.sub(r"\D", "", label)
+    if digits:
+        return {"count": int(digits), "ok": True}
+    if label.strip():
+        return {"count": 1, "ok": True, "badge_count": 0, "badge_ok": True, "dot": True}
+    return {"count": 0, "ok": True}
+
+
+def dock_label(bundle_ids: tuple[str, ...]) -> str | None:
+    """Badge text of the first running app among bundle_ids, None if none runs."""
+    for bid in bundle_ids:
+        asn = subprocess.run(["/usr/bin/lsappinfo", "find", f"bundleid={bid}"],
+                             capture_output=True, text=True).stdout.strip().split()
+        if not asn:
+            continue
+        out = subprocess.run(["/usr/bin/lsappinfo", "info", "-only", "StatusLabel", asn[0]],
+                             capture_output=True, text=True).stdout
+        return parse_status_label(out)
+    return None
+
+
 def write_atomic(p: Path, text: str) -> None:
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
@@ -149,6 +193,17 @@ def main() -> int:
                               "badge_count": hl, "badge_ok": running,
                               "dot": bool(flag and hl == 0), "team": team}
     lines.append(f"slack i9 -> {habits.get('slack i9')}  ({why})")
+
+    for habit, bids in DOCK_APPS.items():
+        try:
+            label = dock_label(bids)
+        except Exception as e:  # never let one app break the Slack count
+            label = None
+            lines.append(f"{habit}: lsappinfo failed: {e}")
+        rec = dock_record(label)
+        if rec:
+            habits[habit] = rec
+        lines.append(f"{habit} dock badge={label!r} -> {rec}")
 
     write_atomic(Z_IBX / f"inbox-counts-{host}.json",
                  json.dumps({"ts": now, "host": host, "habits": habits},
