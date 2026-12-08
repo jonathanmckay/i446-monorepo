@@ -70,7 +70,7 @@ SHORTCODES = {
     "0t": ("n156", []), "新闻": ("hcmc", ["-3"]), "work": ("i9", []),
     "family time": ("xk87", []), "read": ("xk87", ["-3"]), "0l": ("g245", []),
     "math": ("xk87", []), "english": ("xk87", []), "中文": ("xk87", []),
-    "冥想": ("hcm", []), "day hci": ("hci", []),
+    "冥想": ("hcm", []), "day hci": ("hci", []), "大洗": ("hci", []), "小洗": ("hci", []),
     "wake up": ("infra", []), "bball": ("hcbp", []), "其他人": ("hcm", []),
     "-1l": ("g245", []), "o314": ("hcm", []), "hiit": ("hcbp", ["-2"]),
     "vibing": ("i9", []), "hcmr": ("hcm", []), "kn47 daily": ("m5x2", []),

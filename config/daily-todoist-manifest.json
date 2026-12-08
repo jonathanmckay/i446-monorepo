@@ -36,8 +36,8 @@
    "project_id": "6Crfmq5PfP5VQ286"
   },
   "1st-hci": {
-   "match": "1st hci",
-   "content": "1st hci (15) [26]",
+   "match": "大洗",
+   "content": "大洗 (15) [26]",
    "due_string": "every day",
    "labels": [
     "0neon",
@@ -47,8 +47,8 @@
    "project_id": "6Crfmq5PmPjqrx4x"
   },
   "2nd-hci": {
-   "match": "2nd hci",
-   "content": "2nd hci (5) [7]",
+   "match": "小洗",
+   "content": "小洗 (5) [7]",
    "due_string": "every day",
    "labels": [
     "0neon",

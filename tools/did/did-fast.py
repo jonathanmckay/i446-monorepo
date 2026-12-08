@@ -119,6 +119,9 @@ _DF_SPEC.loader.exec_module(_df)  # type: ignore[union-attr]
 
 STOPWORDS = {"the", "a", "an", "to", "with", "and", "of"}
 ALIASES = {"stats m5x2": "stats m5x2",
+           # 0n headers renamed 2026-12-08 (JM): 1st hci → 大洗, 2nd hci → 小洗.
+           # Old names still route, for muscle memory.
+           "1st hci": "大洗", "2nd hci": "小洗",
            # The daily 夜neon card is named "evening hcmc"; the 0n header is
            # "night hcmc" (registry alias since 2026-07-25 — mirrored here so
            # DIRECT did-fast invocations, e.g. dtd's worker, route it too).
@@ -5973,7 +5976,7 @@ def main():
         for r in fast:
             td = r.todoist_task or {}
             if (r.step == "todoist"
-                    and td.get("content", "").lower().startswith("1st hci")
+                    and td.get("content", "").lower().startswith(("大洗", "1st hci"))
                     and close_results.get(td.get("id"), (False, None))[0]):
                 try:
                     with open("/tmp/1st-hci-selfie.log", "a") as _sl:

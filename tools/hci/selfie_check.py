@@ -124,7 +124,7 @@ def dock(points: int, date_md: str) -> dict:
     from neon import excel as neon_excel
     col = neon_cols.domain_col("0分", "个")
     return neon_excel.append("0分", col, date=date_md, value=f"-{points}",
-                             src="1st hci: no selfie in window")
+                             src="大洗: no selfie in window")
 
 
 def main(argv=None) -> int:
@@ -185,7 +185,7 @@ def main(argv=None) -> int:
 
     m = rec["match"]
     detail = f" ({m['created']} {m['lens'] or 'lens?'} faces={m['faces']})" if m else ""
-    print(f"1st hci selfie: {rec['status']}{detail}"
+    print(f"大洗 selfie: {rec['status']}{detail}"
           + (f" → 0分!个 -{rec['docked']} on {date_md}" if rec["docked"] else "")
           + (f" · newest asset added {rec['newest_added']}" if rec["status"] == "no-source" else "")
           + (f" · {rec['error']}" if rec["error"] else ""))

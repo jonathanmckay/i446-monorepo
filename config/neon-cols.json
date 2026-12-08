@@ -2,7 +2,7 @@
   "_meta": {
     "source_of_truth": "row 1 of each sheet in ~/OneDrive/vault-excel/Neon分v12.2.xlsx",
     "regenerated_by": "~/i446-monorepo/scripts/regen-neon-cols.py",
-    "last_regen": "2026-11-09",
+    "last_regen": "2026-12-08",
     "note": "Skills MUST read this file at runtime — never hard-code column letters."
   },
   "sheets": {
@@ -78,8 +78,8 @@
         "i447": "H",
         "charge": "I",
         "tmrw": "J",
-        "2nd hci": "K",
-        "1st hci": "L",
+        "小洗": "K",
+        "大洗": "L",
         "ibx s897": "M",
         "新闻": "N",
         "词汇": "O",
@@ -317,6 +317,7 @@
         "caf": "W",
         "food": "X",
         "hcbp": "AC",
+        "hcbp≤315": "Z",
         "∑c": "AA",
         "hcbc": "AB",
         "社": "BN",

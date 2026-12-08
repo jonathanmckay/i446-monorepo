@@ -60,11 +60,11 @@ def m(monkeypatch):
 
 
 def _zero_n(days, first="L", second="K"):
-    """0n with `1st hci` in column `first`, `2nd hci` in `second`, weights in
+    """0n with `大洗` in column `first`, `小洗` in `second`, weights in
     row 2 and {row: (date, 1st, 2nd)} below."""
     cells = {("0n", "C", 1): "2026.0", ("0n", "C", 2): "⊖分",
-             ("0n", first, 1): "1st hci", ("0n", first, 2): "26.0",
-             ("0n", second, 1): "2nd hci", ("0n", second, 2): "7.0"}
+             ("0n", first, 1): "大洗", ("0n", first, 2): "26.0",
+             ("0n", second, 1): "小洗", ("0n", second, 2): "7.0"}
     for row, (d, a, b) in days.items():
         cells[("0n", "C", row)] = long_date(d) if isinstance(d, date) else d
         cells[("0n", first, row)] = a
@@ -82,9 +82,9 @@ def test_read_0n_finds_columns_by_header_and_keys_rows_by_month_day(m, monkeypat
     }))
     monkeypatch.setattr(m, "_excel", fake)
     weights, rows = m.read_0n()
-    assert weights == {"1st hci": 26.0, "2nd hci": 7.0}
-    assert rows["1st hci"] == {"10/26": "15", "10/27": "", "10/28": "1", "Q3": ""}
-    assert rows["2nd hci"] == {"10/26": "1", "10/27": "0", "10/28": "230", "Q3": ""}
+    assert weights == {"大洗": 26.0, "小洗": 7.0}
+    assert rows["大洗"] == {"10/26": "15", "10/27": "", "10/28": "1", "Q3": ""}
+    assert rows["小洗"] == {"10/26": "1", "10/27": "0", "10/28": "230", "Q3": ""}
     assert fake.calls == [("0n", "A1:CB2"), ("0n", "C5:C400"), ("0n", "L5:L400"), ("0n", "K5:K400")]
 
 
@@ -92,7 +92,7 @@ def test_read_0n_follows_moved_columns(m, monkeypatch):
     fake = FakeExcel(_zero_n({5: (date(2026, 10, 26), "15.0", "2.0")}, first="AB", second="D"))
     monkeypatch.setattr(m, "_excel", fake)
     _w, rows = m.read_0n()
-    assert rows["1st hci"]["10/26"] == "15" and rows["2nd hci"]["10/26"] == "2"
+    assert rows["大洗"]["10/26"] == "15" and rows["小洗"]["10/26"] == "2"
     assert fake.calls[2:] == [("0n", "AB5:AB400"), ("0n", "D5:D400")]
 
 
@@ -106,8 +106,8 @@ def test_scores_from_a_daemon_read(m, monkeypatch):
         7: (date.today().replace(month=10, day=28), "1.0", "230.0")})))
     _w, rows = m.read_0n()
     y = date.today().year
-    one = m.score_habit(rows["1st hci"], date(y, 10, 26), date(y, 10, 28))
-    two = m.score_habit(rows["2nd hci"], date(y, 10, 26), date(y, 10, 28))
+    one = m.score_habit(rows["大洗"], date(y, 10, 26), date(y, 10, 28))
+    two = m.score_habit(rows["小洗"], date(y, 10, 26), date(y, 10, 28))
     assert (one["full"], one["miss"], one["na"], one["minutes"]) == (2, 1, 0, 15)
     assert (two["full"], two["miss"], two["na"], two["minutes"]) == (2, 0, 1, 230)
 

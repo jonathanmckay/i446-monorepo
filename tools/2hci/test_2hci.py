@@ -53,7 +53,7 @@ def test_score_full_na_miss():
 def test_other_hci_excludes_habit_cards_and_defers():
     ok = {"content": "more hair (5) [10]", "labels": ["hci"]}
     assert m.is_other_hci(ok)
-    for c in ["1st hci (15) [26]", "2nd hci 10.22 (15) [7]", "2 hci (15) [15]"]:
+    for c in ["大洗 (15) [26]", "1st hci (15) [26]", "小洗 (5) [7]", "2nd hci 10.22 (15) [7]", "2 hci (15) [15]"]:
         assert not m.is_other_hci({"content": c, "labels": ["hci"]})
     assert not m.is_other_hci({"content": "deferred: nails", "labels": ["hci", "posthoc"]})
     assert not m.is_other_hci({"content": "gym", "labels": ["hcb"]})

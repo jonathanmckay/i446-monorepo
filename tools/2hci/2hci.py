@@ -37,14 +37,14 @@ from neon import monthly as _monthly  # noqa: E402 - bound before tests swap sys
 from neon import excel as _excel  # noqa: E402 - excel-http daemon client (0n reads); bound here for the same reason
 
 TZ = ZoneInfo("America/Los_Angeles")
-HABITS = ["1st hci", "2nd hci"]
+HABITS = ["大洗", "小洗"]   # 0n headers; were "1st hci" / "2nd hci" until 2026-12-08
 WINDOW_DAY = 26  # window starts on the 26th, ends on the 25th
 
 MONTHS = ["jan", "feb", "mar", "apr", "may", "jun",
           "jul", "aug", "sep", "oct", "nov", "dec"]
 
 # Habit cards and bookkeeping that must not count as "other" image work.
-HABIT_CARD_RX = re.compile(r"^\s*(1st hci|2nd hci|2 hci)\b", re.I)
+HABIT_CARD_RX = re.compile(r"^\s*(大洗|小洗|1st hci|2nd hci|2 hci)(?![A-Za-z0-9])", re.I)
 POINTS_RX = re.compile(r"\[(\d+)\]")
 # "[N]" with the @code bound to it (same grammar as lib/fen_split.PAIR_RE).
 SPLIT_RX = re.compile(r"\[(\d+)\](?:[ \t]*@([\w\-一-鿿]+))?")

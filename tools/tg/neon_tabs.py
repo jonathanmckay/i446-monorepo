@@ -151,7 +151,7 @@ ALL_DONE_STYLE = "#5faf5f"
 # 2026-11-30: "let's try and shorten them, and put them on the same row - like
 # 2h rather than 2nd hci"). Habits not listed show their header name.
 SHORT = {"睡觉": "睡", "wake up": "wak", "i447": "447", "charge": "chg", "i446": "446", "tmrw": "tmr",
-         "2nd hci": "2h", "1st hci": "1h", "ibx s897": "ibs", "night hcmc": "nhc", "₦156": "156",
+         "2nd hci": "2h", "1st hci": "1h", "小洗": "小", "大洗": "大", "ibx s897": "ibs", "night hcmc": "nhc", "₦156": "156",
          "stats i9": "st9", "notes": "nts", "ibx i9": "ib9", "teams": "tms", "slack i9": "sl9",
          "slack m5x2": "slm", "ibx m5x2": "ibm", "m5x2 stats": "stm", "早餐": "早", "cpap": "cp"}
 MISSING_LINES = 3           # lines one day may wrap onto; the rest is "+N"

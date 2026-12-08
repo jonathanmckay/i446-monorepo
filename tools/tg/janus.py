@@ -2770,7 +2770,7 @@ def render_header() -> list[tuple[str, str]]:
 # columns (N color, ⎣∀clr, #) are skipped entirely rather than guessed at.
 HABIT_COLOR_DOMAIN = {
     "睡觉": "睡觉", "cpap": "hcb", "wake up": "hcb", "i444": "i444", "i447": "i447",
-    "charge": "infra", "tmrw": "g245", "2nd hci": "hci", "1st hci": "hci",
+    "charge": "infra", "tmrw": "g245", "2nd hci": "hci", "1st hci": "hci", "小洗": "hci", "大洗": "hci",
     "ibx s897": "s897", "新闻": "hcmc", "词汇": "hcmc", "night hcmc": "hcmc",
     "0t": "n156", "₦156": "n156", "0l": "g245", "0g": "g245",
     "stats i9": "i9", "notes": "i9", "ibx i9": "i9", "push": "i447", "teams": "i9",
