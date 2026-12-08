@@ -7744,7 +7744,7 @@ def _run_done_command(app, cmd: str, flags: tuple[str, ...] | None = None) -> No
         flash(f"$ did {cmd}  (stop + done)")
         app.invalidate()
         t0 = time.monotonic()
-        res = await asyncio.to_thread(run_did_fast, cmd, flags)
+        res = await asyncio.to_thread(run_did_fast, _safe_event_title(cmd), flags)
         JE.emit("outcome", "done", (), f"{time.monotonic() - t0:.1f}s {cmd} -> {res}")
         flash(res, 8.0)
         app.invalidate()
@@ -8240,7 +8240,7 @@ def _on_enter(event):
                     event.app.invalidate()
                     t0 = time.monotonic()
                     _tid = janus_done.task_for_entries(ids)  # Neon writes name the row's task
-                    res = await asyncio.to_thread(run_did_fast, done_cmd,
+                    res = await asyncio.to_thread(run_did_fast, _safe_event_title(done_cmd),
                                                   **({"task": _tid} if _tid else {}))
                     JE.emit("outcome", "done", ids, f"{time.monotonic() - t0:.1f}s {done_cmd} -> {res}")
                     flash(res, 8.0)
@@ -8885,7 +8885,7 @@ def _run_row_did(app, cmd: str, key: str, flags: tuple[str, ...] | None = None,
     async def _run_did_and_refresh():
         flash(f"$ did {cmd}")
         app.invalidate()
-        res, data = await asyncio.to_thread(run_did_fast_data, cmd, flags,
+        res, data = await asyncio.to_thread(run_did_fast_data, _safe_event_title(cmd), flags,
                                             janus_done.task_for_entries(entry_ids))
         if _did_may_have_credited(res, data):
             _mark_cmd_done_today(key)

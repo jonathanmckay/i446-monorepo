@@ -1870,9 +1870,9 @@ def log_entry(entry_id: str, desc: str, minutes: int, project: str,
             return {"ok": False, "error": f"not a number or rate: {points!r}"}
         rate_answer = janus_done.is_rate_answer(points)
     if time_range:
-        text = f"{desc} {time_range}" + (f" [{pts}]" if pts is not None else "")
+        text = f"{_safe_title(desc)} {time_range}" + (f" [{pts}]" if pts is not None else "")
     else:
-        text = f"{desc} [{pts}]" if pts is not None else f"{desc} {minutes}"
+        text = f"{_safe_title(desc)} [{pts}]" if pts is not None else f"{_safe_title(desc)} {minutes}"
     if project:
         text += f" @{project}"
     text += _tag_tokens(entry_tags)
@@ -2084,7 +2084,7 @@ def done_current(entry_id: str, desc: str, project: str, points: str | None = No
                 return {"ok": False, "error": f"not a number or rate: {points!r}"}
             if janus_done.is_rate_answer(points):
                 flags = ("--rate",)  # per-minute: split-eligible (SPLIT_MIN_POINTS)
-        text = f"{desc} {start:%H%M}-{now:%H%M}"
+        text = f"{_safe_title(desc)} {start:%H%M}-{now:%H%M}"
         if pts is not None:
             text += f" [{pts}]"
         if project:

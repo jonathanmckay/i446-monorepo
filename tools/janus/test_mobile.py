@@ -109,6 +109,23 @@ def test_ledger_blocks_double_log(jm, monkeypatch):
         "second swipe on the same entry must not re-run did-fast"
 
 
+def test_log_entry_strips_separators_from_desc(jm, monkeypatch):
+    """2026-12-08: an entry named "Book remaining flights," went to did-fast
+    as "Book remaining flights, 1657-1714 @i444 [20]"; did-fast split on the
+    comma and the second item ("1657-1714 @i444 [20]") had no name."""
+    seen = {}
+    def fake_run(cmd, **kw):
+        seen["text"] = cmd[-1]
+        class P:
+            returncode = 0
+            stdout = json.dumps({"results": [{"step": "variable"}]})
+            stderr = ""
+        return P()
+    monkeypatch.setattr(jm.subprocess, "run", fake_run)
+    jm.log_entry("e9", "Book remaining flights,", 17, "i444", points="20")
+    assert seen["text"] == "Book remaining flights [20] @i444"
+
+
 def test_log_entry_passes_minutes_and_project(jm, monkeypatch):
     seen = {}
     def fake_run(cmd, **kw):
