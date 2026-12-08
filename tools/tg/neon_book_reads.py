@@ -288,6 +288,119 @@ def _ask_ix(args: list, run=None):
         return None
 
 
+# --- Strip snapshot (2026-12-08) ------------------------------------------
+# Janus on Straylight has no book and cannot be nudged from Ix, so an /ate
+# showed only on its 120 s ssh poll, if at all. Ix now publishes both replies
+# into the Syncthing-shared files folder on every ledger write; off Ix,
+# points()/habits() read that file first and ticker_ledger watches its mtime.
+# Latency is Syncthing's (~10-15 s), not ssh's.
+SNAPSHOT = Path.home() / "files" / "i447" / "neon-strip.json"
+# Syncthing never syncs ".syncthing.*.tmp": a plain tmp name would be synced
+# and deleted mid-flight on the other side.
+_SNAPSHOT_TMP = SNAPSHOT.with_name(".syncthing.neon-strip.json.tmp")
+# Mirrors janus.HABIT_YTD_CELLS / HCBI_HCB_TOTAL_CELL; a mismatch only means
+# the reader falls back to ssh.
+YTD_CELLS = ("AQ375", "AR375", "AS375")
+TOTAL_CELL = "X388"
+HEARTBEAT_S = 10 * 60
+SNAPSHOT_MAX_AGE_S = 25 * 60   # > two heartbeats plus Syncthing delay
+
+
+def _testing() -> bool:
+    return bool(os.environ.get("PYTEST_CURRENT_TEST")) and not os.environ.get("NEON_TEST_SNAPSHOT_OK")
+
+
+def snapshot_key():
+    """The snapshot's mtime (what janus's ticker_ledger watches off Ix), or
+    None when there is none, under pytest, or on Ix itself (Ix watches the
+    ledger directly)."""
+    if _testing():
+        return None
+    try:
+        import neon_tabs
+        if neon_tabs.on_ix():
+            return None
+    except Exception:
+        pass
+    try:
+        return SNAPSHOT.stat().st_mtime
+    except OSError:
+        return None
+
+
+def _snapshot_reply(kind: str, day: dt.date, ytd_cells=None, total_cell=None, path=None):
+    """(hit, reply). hit=False: no usable snapshot, ask Ix. hit=True with
+    reply None: Ix published that its book cannot answer (a tombstone), so the
+    caller must NOT fall back to ssh either; janus takes its Excel path."""
+    if path is None and _testing():
+        return False, None
+    try:
+        import json
+        d = json.loads((path or SNAPSHOT).read_text())
+        if time.time() - float(d["at"]) > SNAPSHOT_MAX_AGE_S or d.get("day") != day.isoformat():
+            return False, None
+        if kind == "habits" and (list(ytd_cells) != list(d.get("ytd_cells") or [])
+                                 or total_cell != d.get("total_cell")):
+            return False, None
+        return True, d.get(kind)
+    except Exception:
+        return False, None
+
+
+def build_snapshot(day: dt.date, book=None) -> dict:
+    """The snapshot body for `day`: both replies, or nulls (a tombstone) when
+    the book cannot answer."""
+    b = book if book is not None else live_book()
+    pts = hab = None
+    if b is not None:
+        try:
+            pts = raw_points(b, day)
+            hab = raw_habits(b, day, YTD_CELLS, TOTAL_CELL)
+        except Exception:
+            pts = hab = None
+    return {"day": day.isoformat(), "ytd_cells": list(YTD_CELLS), "total_cell": TOTAL_CELL,
+            "points": pts, "habits": hab}
+
+
+def write_snapshot(body: dict, path=None) -> None:
+    import json
+    path = path or SNAPSHOT
+    tmp = path.with_name(".syncthing." + path.name + ".tmp")
+    tmp.write_text(json.dumps(dict(body, at=time.time()), ensure_ascii=False))
+    os.replace(tmp, path)
+
+
+def publish_loop(tick=0.5, today=None, sleep=time.sleep, iterations=None) -> None:
+    """Ix daemon: publish whenever the ledger key settles on a new value, the
+    day changes, or the heartbeat is due; skip writes whose content is
+    unchanged otherwise (each write is a Syncthing version)."""
+    today = today or (lambda: dt.date.today())
+    last_body = None
+    last_at = 0.0
+    prev = shown = None
+    n = 0
+    while iterations is None or n < iterations:
+        n += 1
+        key = ledger_key()
+        stable, prev = key == prev, key
+        due = time.monotonic() - last_at >= HEARTBEAT_S
+        day = today()
+        new_day = last_body is None or last_body["day"] != day.isoformat()
+        if key is not None and stable and (key != shown or due or new_day):
+            with _lock:
+                body = build_snapshot(day)
+            if body != last_body or due:
+                try:
+                    write_snapshot(body)
+                    last_body, last_at = body, time.monotonic()
+                except OSError as e:
+                    print("neon-strip: write failed: %s" % e, file=sys.stderr, flush=True)
+            # Shown only once the book reflects this key (RELOAD_S cache).
+            if body["points"] is None or loaded_key() == key:
+                shown = key
+        sleep(tick)
+
+
 def points(day: dt.date, run=None):
     with _lock:
         b = live_book()
@@ -296,6 +409,9 @@ def points(day: dt.date, run=None):
                 return raw_points(b, day)
         except Exception:
             return None
+    hit, reply = _snapshot_reply("points", day)
+    if hit:
+        return reply
     return _ask_ix(["points", day.isoformat()], run)
 
 
@@ -307,6 +423,9 @@ def habits(day: dt.date, ytd_cells, total_cell: str, run=None):
                 return raw_habits(b, day, ytd_cells, total_cell)
         except Exception:
             return None
+    hit, reply = _snapshot_reply("habits", day, ytd_cells, total_cell)
+    if hit:
+        return reply
     return _ask_ix(["habits", day.isoformat(), ",".join(ytd_cells), total_cell], run)
 
 
@@ -314,6 +433,9 @@ def main(argv) -> int:
     """points YYYY-MM-DD | habits YYYY-MM-DD AQ375,AR375 X388 → "OK\t<reply>"
     (the reply janus parses), or exit 1 when the book cannot answer."""
     os.environ.setdefault("NEON_TEST_DB_OK", "1")
+    if argv and argv[0] == "publish-loop":
+        publish_loop()
+        return 0
     try:
         day = dt.date.fromisoformat(argv[1])
         b = live_book()

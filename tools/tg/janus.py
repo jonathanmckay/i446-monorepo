@@ -9753,7 +9753,11 @@ def _ledger_refresh() -> None:
     a no-op: the Excel fallback stays on ticker_points' 120 s cadence instead
     of firing 2 × 15 s AppleScripts on every ledger write."""
     if neon_book_reads.live_book() is None:
-        return
+        # Off Ix (2026-12-08): the published strip snapshot stands in for the
+        # book. Today's view only: a past day would cost two ssh reads per
+        # publish.
+        if neon_book_reads.snapshot_key() is None or STATE.day_offset != 0:
+            return
     fetch_points()
     fetch_habits_today()
 
@@ -9774,6 +9778,8 @@ async def ticker_ledger(app):
         await asyncio.sleep(LEDGER_TICK_S)
         try:
             key = await asyncio.to_thread(neon_book_reads.ledger_key)
+            if key is None:  # off Ix: watch Ix's published strip snapshot instead
+                key = await asyncio.to_thread(neon_book_reads.snapshot_key)
             if key is None:
                 continue
             if shown is None:

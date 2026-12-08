@@ -91,3 +91,64 @@ def test_off_ix_the_reply_is_asked_of_ix(monkeypatch):
     assert nbr.points(DAY, lambda cmd, **kw: _P(255, "")) is None            # ix unreachable: the caller falls back
     assert nbr.points(DAY, lambda cmd, **kw: _P(0, "Last login: Sun")) is None
     assert nbr.points(DAY) is None                                           # pytest never opens an ssh connection
+
+
+# --- strip snapshot (2026-12-08): Ix publishes, janus off Ix reads ---------
+
+def test_snapshot_round_trip(tmp_path):
+    p = tmp_path / "neon-strip.json"
+    nbr.write_snapshot(nbr.build_snapshot(DAY, book=_book()), path=p)
+    hit, pts = nbr._snapshot_reply("points", DAY, path=p)
+    assert hit and pts == nbr.raw_points(_book(), DAY)
+    hit, hab = nbr._snapshot_reply("habits", DAY, nbr.YTD_CELLS, nbr.TOTAL_CELL, path=p)
+    assert hit and hab.endswith("||kcal=480.0")
+    assert not (tmp_path / ".syncthing.neon-strip.json.tmp").exists()
+
+
+def test_snapshot_misses_on_other_day_cells_or_age(tmp_path, monkeypatch):
+    p = tmp_path / "neon-strip.json"
+    nbr.write_snapshot(nbr.build_snapshot(DAY, book=_book()), path=p)
+    assert nbr._snapshot_reply("points", DAY + dt.timedelta(days=1), path=p) == (False, None)
+    assert nbr._snapshot_reply("habits", DAY, ["AQ375"], nbr.TOTAL_CELL, path=p) == (False, None)
+    monkeypatch.setattr(nbr.time, "time", lambda: 10 ** 12)
+    assert nbr._snapshot_reply("points", DAY, path=p) == (False, None)
+
+
+def test_tombstone_is_a_hit_with_no_reply(tmp_path, monkeypatch):
+    # Ix's book could not answer: janus must take its Excel path, not serve
+    # an older snapshot and not ask Ix over ssh for the same no.
+    p = tmp_path / "neon-strip.json"
+    monkeypatch.setattr(nbr, "live_book", lambda: None)
+    nbr.write_snapshot(nbr.build_snapshot(DAY), path=p)
+    assert nbr._snapshot_reply("points", DAY, path=p) == (True, None)
+
+
+def test_off_ix_reads_the_snapshot_before_ssh(tmp_path, monkeypatch):
+    p = tmp_path / "neon-strip.json"
+    nbr.write_snapshot(nbr.build_snapshot(DAY, book=_book()), path=p)
+    monkeypatch.setattr(nbr, "SNAPSHOT", p)
+    monkeypatch.setenv("NEON_TEST_SNAPSHOT_OK", "1")
+    monkeypatch.setattr(nbr, "live_book", lambda: None)
+    asked = []
+    monkeypatch.setattr(nbr, "_ask_ix", lambda *a, **k: asked.append(a))
+    assert nbr.points(DAY) == nbr.raw_points(_book(), DAY)
+    assert asked == []
+
+
+def test_snapshot_ignored_under_pytest(monkeypatch):
+    monkeypatch.delenv("NEON_TEST_SNAPSHOT_OK", raising=False)
+    assert nbr.snapshot_key() is None
+    assert nbr._snapshot_reply("points", DAY) == (False, None)
+
+
+def test_publish_loop_writes_on_settled_change_and_skips_repeats(tmp_path, monkeypatch):
+    keys = iter([1, 1, 1, 2, 2, 2])
+    monkeypatch.setattr(nbr, "ledger_key", lambda: next(keys))
+    monkeypatch.setattr(nbr, "loaded_key", lambda: None)
+    bodies = iter([{"day": DAY.isoformat(), "points": "a"}, {"day": DAY.isoformat(), "points": "a"},
+                   {"day": DAY.isoformat(), "points": "b"}] + [{"day": DAY.isoformat(), "points": "b"}] * 5)
+    monkeypatch.setattr(nbr, "build_snapshot", lambda day: next(bodies))
+    wrote = []
+    monkeypatch.setattr(nbr, "write_snapshot", lambda body: wrote.append(body["points"]))
+    nbr.publish_loop(today=lambda: DAY, sleep=lambda _: None, iterations=6)
+    assert wrote == ["a", "b"]

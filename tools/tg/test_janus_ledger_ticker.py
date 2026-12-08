@@ -84,3 +84,11 @@ def test_skips_during_conversion():
 
 def test_off_ix_is_a_noop():
     assert _run([None, None, None], {}) == 0
+
+
+def test_off_ix_watches_the_published_snapshot(monkeypatch):
+    # 2026-12-08: janus on Straylight has no ledger; Ix's strip snapshot
+    # (Syncthing) moving must repaint the strip.
+    snaps = iter([10, 20, 20, 20])
+    monkeypatch.setattr(janus.neon_book_reads, "snapshot_key", lambda: next(snaps, 20))
+    assert _run([None, None, None, None], {}, book=False) == 1
