@@ -1436,3 +1436,24 @@ def test_start_task_timer_stop_false_skips_stop(hooked, monkeypatch):
     monkeypatch.setattr(ac, "link_timer", lambda *a, **k: True)
     ac.start_task_timer({"id": "T1", "content": "source logging"}, stop=False)
     assert ("stop",) not in calls and calls[0][0] == "start"
+
+
+# `/d <mid cycle feedback>` (2026-12-08): angle brackets = "find the task that
+# fits; one exists". The hook claims nothing, never creates, and hands the model
+# every open task with the claim command matching the verb's timer rule.
+@pytest.mark.parametrize("verb,cmd", [("/d", "agent_claims.py d <id>"),
+                                      ("/dt", "agent_claims.py dt <id>"),
+                                      ("/claim", "agent_claims.py claim <id>")])
+def test_angle_brackets_hand_model_all_tasks_never_create(hooked, monkeypatch, verb, cmd):
+    monkeypatch.setattr(ac, "new_task", lambda c: (_ for _ in ()).throw(AssertionError("created")))
+    out = _fast(f"{verb} <the logging thing>: also check the tests")
+    assert out.startswith(f"[claim hook] fuzzy /d <the logging thing>")
+    assert "T1: source logging" in out and "T2: source review" in out
+    assert cmd in out and "Never create" in out
+    assert ac.load(hooked) == {}
+
+
+def test_angle_brackets_survive_command_wrapper(hooked):
+    out = _fast("<command-message>d</command-message><command-name>/d</command-name>"
+                "<command-args><mid cycle feedback></command-args>")
+    assert out.startswith("[claim hook] fuzzy /d <mid cycle feedback>")

@@ -21,6 +21,15 @@ user-invocable: true
   the hook line then says `Matched by the leading dtd code`. If two dtds drew the code on
   different rows the hook answers `ambiguous`; if no row has it, nothing is
   claimed and no task is created. `/claim <code>` and `done <code>` take it too.
+- `/d <description>[: request]` (2026-12-08), literal angle brackets as in
+  `/d <mid cycle feedback>`: JM is sure an existing task fits but isn't naming
+  it. The hook claims nothing and never creates; its line
+  (`[claim hook] fuzzy /d <...>`) lists every open task with ids. Pick the one
+  that IS the described work (paraphrase, people, deliverable) and run
+  `python3 ~/i446-monorepo/tools/did/agent_claims.py d <id>` (`dt <id>` for
+  `/dt`, as the line says), then confirm `😈 claimed: <task>` and do the
+  request. Two equal fits → show them numbered and ask. None fits → say so,
+  list the 3 closest; never create.
 - `/d <N>` (2026-10-24) still resolves an old row number against this host's
   latest render (`~/.local/state/jm/dtd-order.json`), but dtd no longer
   displays numbers; prefer the code.
@@ -71,6 +80,7 @@ context starting with `[claim hook]`:
   session's ✅). Do the follow-up, then run `agent_claims.py done` again, also
   when the prompt needed no work on that task, so the card returns to ✅. If the
   prompt is about something else, `/d off` (restores ✅) or `/d <task>`.
+- `fuzzy /d <...> ... Open tasks: ...` → pick and claim as above (`agent_claims.py d <id>`).
 - `released ...` → done; just confirm.
 - `ambiguous ... Candidates: <id>: <task>; ...` → show them numbered, ask which,
   then run `python3 ~/i446-monorepo/tools/did/agent_claims.py claim <id>`.

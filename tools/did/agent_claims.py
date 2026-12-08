@@ -967,6 +967,25 @@ def bare_d_line(tasks: list[dict], df, tq: dict | None = None) -> str:
             "new \"<thread goal> (N) [N] @code\"`. Surfaced: " + (opts or "(none)"))
 
 
+# `/d <mid cycle feedback>` (2026-12-08): literal angle brackets mean "you
+# figure out which task this is; I'm sure one exists". Name matching would
+# miss a paraphrase and then create a duplicate, so the hook claims nothing,
+# never creates, and hands the model every open task to pick from.
+FUZZY_RE = __import__("re").compile(r"^\s*<([^<>]+)>\s*(?::(?!//)\s*(.*))?$", __import__("re").S)
+FUZZY_MAX = 250
+
+
+def fuzzy_d_line(desc: str, tasks: list[dict], timer) -> str:
+    cmd = "dt" if timer is True else ("d" if timer == "if_idle" else "claim")
+    opts = "; ".join(f"{t['id']}: {t.get('content', '')}" for t in tasks[:FUZZY_MAX])
+    return (f"[claim hook] fuzzy /d <{desc}>, nothing claimed yet. JM is highly certain an EXISTING "
+            "task fits this description; it may be paraphrased, abbreviated, or name the person or "
+            "deliverable differently. Pick the one task that IS this work and claim it: "
+            f"`python3 ~/i446-monorepo/tools/did/agent_claims.py {cmd} <id>`, then confirm "
+            "`😈 claimed: <task>`. Never create a task. If two fit equally, show them numbered "
+            "and ask; if none fits, say so and list the 3 closest. Open tasks: " + (opts or "(none)"))
+
+
 def new_task(content: str) -> dict:
     """`/d new <task>`: create it in Todoist, due today, and return it. An
     `@code` token becomes its label (like /todo). dtd's cache refresh runs
@@ -1247,6 +1266,9 @@ def hook(payload: str) -> str:
     # paragraph used to become one long query that matched nothing and was
     # created as a new task (2026-10-22).
     query = TASK_COLON_RE.split(arg.split("\n", 1)[0], 1)[0].strip()
+    fz = FUZZY_RE.match(arg.split("\n", 1)[0])
+    if fz:
+        return fuzzy_d_line(fz.group(1).strip(), all_tasks(_did().load_task_queue()), timer)
     if query.lower() in ("off", "release", "done"):
         release(session)
         push()
@@ -1485,8 +1507,8 @@ def main(argv: list[str]) -> int:
     if not session:
         print(json.dumps({"ok": False, "error": "no CLAUDE_CODE_SESSION_ID; run inside Claude"}))
         return 1
-    if cmd == "dt":
-        out = hook(json.dumps({"session_id": session, "prompt": f"/dt {rest}".rstrip()}))
+    if cmd in ("dt", "d"):   # `d`: claim as `/d` does, timer only if none runs
+        out = hook(json.dumps({"session_id": session, "prompt": f"/{cmd} {rest}".rstrip()}))
         print(out)
         return 1 if "Timer failed:" in out else 0
     if cmd == "release":
