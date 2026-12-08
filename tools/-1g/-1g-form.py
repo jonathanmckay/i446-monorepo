@@ -360,9 +360,52 @@ def open_zerog_goals(text: str) -> list[str]:
         if l.startswith("#"):
             break
         m = re.match(r"^\s*- \[ \]\s*(.+)$", l)
-        if m:
+        if m and m.group(1).strip():   # blank `- [ ]` placeholders aren't goals
             out.append(m.group(1).strip())
     return out
+
+
+# Goal colors by domain (2026-12-08). The palette's source is janus.py's
+# PROJECT_COLORS; slice the literal out rather than import a 10k-line TUI
+# (same trick as tools/did/test_dtd_colors.py). Domain = explicit @code, else
+# the card's Todoist label; never the keyword table, whose substring matches
+# ("rent" in "current") would paint a goal the wrong color, worse than grey.
+JANUS = Path.home() / "i446-monorepo" / "tools" / "tg" / "janus.py"
+_PREFIX_DOMAIN = (("xk2", "xk87"), ("hcb", "hcb"), ("i15", "i447"))
+
+
+def _palette() -> dict[str, str]:
+    import ast
+    try:
+        src = JANUS.read_text(encoding="utf-8")
+        i = src.index("PROJECT_COLORS = {")
+        lit = src[src.index("{", i):src.index("}", i) + 1]
+        return {k: _lift(v) for k, v in ast.literal_eval(lit).items()}
+    except Exception:  # noqa: BLE001 - no palette = grey goals, never a crash
+        return {}
+
+
+def _lift(hexv: str, floor: float = 0.45) -> str:
+    """Mix a dark color toward white until it reads on the form's near-black
+    background (hcmc's Deep Sea #0d3b66 is otherwise invisible)."""
+    r, g, b = (int(hexv[i:i + 2], 16) for i in (1, 3, 5))
+    lum = lambda r, g, b: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
+    t = 0.0
+    while lum(r + (255 - r) * t, g + (255 - g) * t, b + (255 - b) * t) < floor and t < 1:
+        t += 0.05
+    return "#%02x%02x%02x" % tuple(round(c + (255 - c) * t) for c in (r, g, b))
+
+
+def goal_domain(text: str, labels=(), palette: dict | None = None) -> str | None:
+    pal = palette or {}
+    m = nb._GOAL_AT_RE.search(text)
+    for code in ([m.group(1)] if m else []) + list(labels):
+        if code in pal:
+            return code
+        for pre, dom in _PREFIX_DOMAIN:
+            if code.startswith(pre) and dom in pal:
+                return dom
+    return None
 
 
 def _clean_1g(content: str) -> str:
@@ -387,7 +430,9 @@ def open_onegee_goals(timeout: float = 4.0) -> list[str]:
             res = json.loads(r.read()).get("results", [])
         res = [t for t in res if t.get("content", "").startswith("😈 1g:")]
         res.sort(key=lambda t: ((t.get("due") or {}).get("date") or "9999"))
-        goals = [_clean_1g(t["content"]) for t in res]
+        pal = _palette()
+        goals = [[_clean_1g(t["content"]), goal_domain(t["content"], t.get("labels") or [], pal)]
+                 for t in res]
         try:
             ONE_G_CACHE.parent.mkdir(parents=True, exist_ok=True)
             ONE_G_CACHE.write_text(json.dumps(goals, ensure_ascii=False))
@@ -396,7 +441,9 @@ def open_onegee_goals(timeout: float = 4.0) -> list[str]:
         return goals
     except Exception:  # noqa: BLE001 - the panel is context, never a blocker
         try:
-            return json.loads(ONE_G_CACHE.read_text())
+            # pre-2026-12-08 cache held bare strings
+            return [g if isinstance(g, list) else [g, None]
+                    for g in json.loads(ONE_G_CACHE.read_text())]
         except Exception:  # noqa: BLE001
             return []
 
@@ -411,8 +458,58 @@ def goals_panel_lines(daily: bool, zerog: list[str] | None, onegee: list[str] | 
     if onegee is None:
         out.append("   …")
     else:
-        out += [f"   · {g}" for g in onegee] if onegee else ["   none open"]
+        out += [f"   · {g[0] if isinstance(g, (list, tuple)) else g}" for g in onegee] \
+            if onegee else ["   none open"]
     return out
+
+
+def _wrap(text: str, width: int | None, indent: str = "     ") -> str:
+    """Word-wrap `text` to `width` display columns (CJK = 2), continuation
+    lines hanging under the goal text. A word longer than a line is left for
+    the Window's own char wrap (which hangs it the same way)."""
+    if not width or width < 20:
+        return text
+    from prompt_toolkit.utils import get_cwidth
+    lead = text[:len(text) - len(text.lstrip(" "))]
+    lines, cur = [], lead
+    for w in text.lstrip(" ").split(" "):
+        cand = f"{cur} {w}" if cur.strip() else cur + w
+        if cur.strip() and get_cwidth(cand) > width:
+            lines.append(cur)
+            cur = indent + w
+        else:
+            cur = cand
+    lines.append(cur)
+    return "\n".join(lines)
+
+
+def goals_panel_fragments(daily: bool, zerog: list[str] | None, onegee: list | None,
+                          palette: dict[str, str], width: int | None = None) -> list[tuple[str, str]]:
+    """goals_panel_lines as prompt_toolkit fragments, each goal in its
+    domain's color. 0₲ goals are build-order strings (domain only from an
+    @code); 1₲ goals are [text, domain] pairs."""
+    frags: list[tuple[str, str]] = []
+
+    def goal(text, dom):
+        frags.append((f"fg:{palette[dom]}" if dom in palette else "", _wrap(f"   · {text}", width) + "\n"))
+
+    if not daily:
+        frags.append(("", " 0₲\n"))
+        for g in zerog or []:
+            goal(g, goal_domain(g, (), palette))
+        if not zerog:
+            frags.append(("", "   none open\n"))
+    frags.append(("", " 1₲\n"))
+    if onegee is None:
+        frags.append(("", "   …\n"))
+    elif not onegee:
+        frags.append(("", "   none open\n"))
+    for g in onegee or []:
+        text, dom = (g if isinstance(g, (list, tuple)) else (g, None))
+        goal(text, dom)
+    if frags:
+        frags[-1] = (frags[-1][0], frags[-1][1].rstrip("\n"))
+    return frags
 
 
 def run_form(block: str, daily: bool = False) -> list[str] | None:
@@ -461,12 +558,17 @@ def run_form(block: str, daily: bool = False) -> list[str] | None:
         zerog = open_zerog_goals(nb.BUILD_ORDER.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
         zerog = []
+    palette = _palette()
     panel = {"1g": None}
 
     def _panel_text():
-        return "\n".join(goals_panel_lines(daily, zerog, panel["1g"]))
+        # interior of the frame = terminal width minus its two borders
+        cols = get_app().output.get_size().columns - 2
+        return goals_panel_fragments(daily, zerog, panel["1g"], palette, width=cols)
+    # Wrapped goal lines hang under the goal text, not at column 0 (2026-12-08).
     goals_win = Window(FormattedTextControl(_panel_text), wrap_lines=True,
-                       dont_extend_height=True, style="class:goals")
+                       dont_extend_height=True, style="class:goals",
+                       get_line_prefix=lambda _ln, wrap: "     " if wrap else "")
     root = HSplit([Frame(goals_win, title="active goals"),
                    Frame(HSplit([hint, *rows]), title=title), status])
     last = len(areas) - 1
@@ -514,7 +616,7 @@ def run_form(block: str, daily: bool = False) -> list[str] | None:
     app.timeoutlen = 0.05   # lone Esc fires after 50ms instead of the 1s chord wait
 
     def _load_1g():
-        panel["1g"] = open_onegee_goals()
+        panel["1g"] = open_onegee_goals()   # one assignment; _panel_text reads it whole
         try:
             app.invalidate()
         except Exception:  # noqa: BLE001
