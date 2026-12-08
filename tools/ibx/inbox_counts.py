@@ -184,6 +184,10 @@ def read_badges(z_ibx: Path | None = None, now: float | None = None,
                 count, ok = rec["count"], rec.get("ok")
             new = {"count": int(count), "ok": bool(ok), "ts": ts,
                    "host": snap.get("host", "")}
+            # Unread with nothing addressed to JM (slack_local_count: XBOX
+            # mentions are 0 but channels are unread). Only set when true.
+            if rec.get("dot"):
+                new["dot"] = True
             key = norm(habit)
             cur = out.get(key)
             if cur is None or _rank(new, prefer_host) > _rank(cur, prefer_host):
@@ -236,7 +240,7 @@ def badge_text(rec: dict | None) -> str:
     """
     if not rec or not rec.get("ok"):
         return ""
-    return "✉" + str(rec["count"])
+    return "✉" + str(rec["count"]) + ("\u2022" if rec.get("dot") else "")
 
 
 # The 😈 -1ibx block-ritual card: one count per inbox, labelled by account
@@ -264,7 +268,8 @@ def card_badge(name: str, badges: dict[str, dict]) -> str:
         return ""
     key = norm(name.replace("\U0001F608", " "))
     if "-1ibx" in key.split():
-        return " ".join("%s:%d" % (label, int(badges[h]["count"]))
+        return " ".join("%s:%d%s" % (label, int(badges[h]["count"]),
+                                     "\u2022" if badges[h].get("dot") else "")
                         for h, label in RITUAL_HABITS
                         if h in badges and badges[h].get("ok"))
     return badge_text(badges.get(key))

@@ -137,10 +137,17 @@ def main() -> int:
     habits = {}
     if team:
         u = unreads[team]
-        count = int(u.get("unreads", 0))
+        # `unreads` is a 0/1 flag, not a count (2026-12-08: m5x2 had 182 unread
+        # messages across 6 channels with unreads=1). The real count Slack keeps
+        # is unreadHighlights (mentions + DMs, its Dock number), shown as the
+        # badge; the raw count stays the flag so 0 still means nothing unread.
+        # `dot`: channels unread but nothing addressed to JM -> "si:0•".
         # ok only while Slack runs: a quit app leaves a frozen file behind.
-        habits["slack i9"] = {"count": count, "ok": running,
-                              "highlights": int(u.get("unreadHighlights", 0)), "team": team}
+        flag = 1 if u.get("unreads") else 0
+        hl = int(u.get("unreadHighlights", 0))
+        habits["slack i9"] = {"count": flag, "ok": running,
+                              "badge_count": hl, "badge_ok": running,
+                              "dot": bool(flag and hl == 0), "team": team}
     lines.append(f"slack i9 -> {habits.get('slack i9')}  ({why})")
 
     write_atomic(Z_IBX / f"inbox-counts-{host}.json",

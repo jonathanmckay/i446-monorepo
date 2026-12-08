@@ -251,3 +251,33 @@ def test_read_badges_prefers_other_hosts_ok_over_own_failure(tmp_path):
 
 def _write(d, host, ts, habits):
     ic.write_snapshot({"ts": ts, "host": host, "habits": habits}, d)
+
+
+# ── XBOX Slack from Slack desktop's local state (2026-12-08) ────────────────
+# root-state `unreads` is a 0/1 flag; the badge shows unreadHighlights
+# (mentions + DMs) and a dot when channels are unread but nothing is
+# addressed to JM. Raw count stays the flag.
+
+def _local_slack(tmp_path, flag, hl, now=1000.0):
+    rec = {"count": flag, "ok": True, "badge_count": hl, "badge_ok": True,
+           "dot": bool(flag and hl == 0)}
+    ic.write_snapshot({"ts": now, "host": "s-slack", "habits": {"slack i9": rec}}, tmp_path)
+    return ic.read_badges(tmp_path, now=now + 1)
+
+
+def test_local_slack_mentions_are_the_count(tmp_path):
+    b = _local_slack(tmp_path, 1, 3)
+    assert "dot" not in b["slack i9"]
+    assert ic.card_badge("-1ibx", b) == "si:3"
+    assert ic.card_badge("slack i9", b) == "✉3"
+
+
+def test_local_slack_unread_channels_without_mentions_show_a_dot(tmp_path):
+    b = _local_slack(tmp_path, 1, 0)
+    assert ic.card_badge("-1ibx", b) == "si:0•"
+    assert ic.card_badge("slack i9", b) == "✉0•"
+
+
+def test_local_slack_nothing_unread_is_plain_zero(tmp_path):
+    b = _local_slack(tmp_path, 0, 0)
+    assert ic.card_badge("-1ibx", b) == "si:0"
