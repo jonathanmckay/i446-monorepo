@@ -14,10 +14,10 @@ public enum RitualLabels {
         return tag == ibxTag && !badge.isEmpty ? "\(label)\n\(badge)" : label
     }
 
-    /// (tag, row text) for the not-done rituals the list shows, in bar order.
-    public static func rows(for status: Neg1nStatus) -> [(tag: String, text: String)] {
+    /// The not-done rituals the list shows, in bar order.
+    public static func rows(for status: Neg1nStatus) -> [RitualRow] {
         NeonConfig.rituals.filter { status.notDone.contains($0.tag) }
-            .map { ($0.tag, rowLabel(tag: $0.tag, label: $0.label, ibxBadge: status.ibxBadge)) }
+            .map { RitualRow(tag: $0.tag, text: rowLabel(tag: $0.tag, label: $0.label, ibxBadge: status.ibxBadge), rgb: $0.rgb) }
     }
 
     /// "3/5 · 😈 -1t, 😈 -1l left" (BarRenderer.summaryText).
@@ -28,4 +28,11 @@ public enum RitualLabels {
         let left = status.notDone.compactMap { NeonConfig.label($0) }.joined(separator: ", ")
         return "\(doneCount)/\(total) · \(left) left"
     }
+}
+
+public struct RitualRow: Identifiable, Equatable {
+    public let tag: String
+    public let text: String
+    public let rgb: UInt32
+    public var id: String { tag }
 }

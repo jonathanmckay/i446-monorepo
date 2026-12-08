@@ -123,6 +123,29 @@ swiftc -typecheck -I InkwellCore/.build/arm64-apple-macosx/debug/Modules \
   -I VaultCore/.build/arm64-apple-macosx/debug/Modules App/*.swift
 ```
 
+## Neon Watch (Apple Watch, 2026-12-07)
+
+Port of the Wear OS app (`../neg1n-watch/wear`). Watch-only app `neonwatch`
+(com.mckay.neonwatch, watchOS 10+) plus complication extension
+`neonwatchWidgets`; NOT embedded in dtd, so iPhone deploys never need the
+watchOS SDK or a watch provisioning profile. It talks to Ix itself over the
+Funnel: `GET /api/watch` (status + 分 + hcb + hcmp in one call), `POST
+/api/neg1n/complete` (ritual swipe, prayer `ص:<ms>` / `ص:<ms>=<n>`), `POST
+/api/neg1n/goal`. Token: device `neg1n-applewatch` in `~/.config/neg1n/tokens.json`,
+secret `~/files/i447/secrets/neg1n-applewatch.token`, baked in by deploy.sh as
+`Watch/Shared/WatchSecrets.swift` (gitignored).
+
+- `NeonWatchCore/` pure logic + tests (`swift test`; on Ix add
+  `-Xswiftc -F/Library/Developer/CommandLineTools/Library/Developer/Frameworks`
+  plus matching `-Xlinker -F/-rpath`). Nudge cadence: `NudgeLogic.intervalMinutes`
+  (20: +20…+100 in each block), pre-scheduled Time Sensitive local notifications,
+  re-planned on every refresh; stale after `NeonConfig.freshWithin` (20 min).
+- Complications: -1n (bars / gauge, tap → ritual list), 分 today (gauge /1440),
+  hcb (text, negative-safe), صلاة (tap → +1 and set stepper).
+- Trigger verbs: `watchbuild` (simulator build + tests, log tail in
+  ios-deploy.log, full log `build/neonwatch-build.log`); `watch <udid>` (device
+  build + devicectl install).
+
 ## Vault tab (2026-10-19)
 
 The phone holds the subset declared in `vault/z_meta/phone-subset.md` (~9k

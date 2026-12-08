@@ -185,6 +185,8 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
         #expect(!v.stale)
         #expect(v.neg1nShort == "午 2/5")
         #expect(v.pointsText == "900")
+        #expect(!v.numbersStale)
+        #expect(store.view(at: now.addingTimeInterval(30 * 60), calendar: cal).numbersStale)
         let later = store.view(at: now.addingTimeInterval(25 * 60), calendar: cal)
         #expect(later.stale)
         #expect(later.neg1nShort == "午 ?/5")

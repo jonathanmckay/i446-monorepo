@@ -19,6 +19,7 @@ public struct NeonView: Equatable {
     public let numbers: DayNumbers
     /// Today's numbers are from today (else shown as no data).
     public let numbersToday: Bool
+    public let numbersAgeMinutes: Int
     public let prayers: Int?
     public let lastError: String?
 
@@ -39,7 +40,9 @@ public struct NeonView: Equatable {
             status: status, block: slot?.block, done: done,
             doneCount: NeonConfig.rituals.filter { done.contains($0.tag) }.count,
             total: NeonConfig.rituals.count, stale: stale, ageMinutes: age,
-            numbers: n, numbersToday: numbersToday, prayers: prayers, lastError: lastError)
+            numbers: n, numbersToday: numbersToday,
+            numbersAgeMinutes: n.updatedAt == .distantPast ? Int.max : max(0, Int(now.timeIntervalSince(n.updatedAt) / 60)),
+            prayers: prayers, lastError: lastError)
     }
 
     /// "午 3/5", "午 ?/5 stale 34m", "—" outside blocks.
@@ -53,6 +56,9 @@ public struct NeonView: Equatable {
         if let a = ageMinutes { return "stale \(a)m" + (lastError.map { " · \($0)" } ?? "") }
         return "no status" + (lastError.map { " · \($0)" } ?? "")
     }
+
+    /// Today's numbers older than freshWithin: shown with a trailing "?".
+    public var numbersStale: Bool { !numbersToday || numbersAgeMinutes > Int(NeonConfig.freshWithin / 60) }
 
     public var pointsText: String {
         guard numbersToday, let p = numbers.points else { return "-" }
@@ -76,5 +82,18 @@ public struct NeonView: Equatable {
     public var hcmpText: String {
         let m = numbersToday ? numbers.hcmpMinutes.map { "\($0)m" } : nil
         return "\(prayersText) صلاة · \(m ?? "-")"
+    }
+}
+
+public extension NeonView {
+    /// Complication picker / placeholder: 3 of 5 done, as on Wear.
+    static var preview: NeonView {
+        let now = Date()
+        let slot = NudgeLogic.slotAt(now)
+        let status = Neg1nStatus(block: slot?.block ?? "午", done: ["سمش", "-1g", "-1ibx"], notDone: ["-1t", "-1l"],
+                                 updatedAt: now, ibxBadge: "e5:1")
+        let numbers = DayNumbers(points: 940, calories: 1530, hcbpHcbc: 118, prayers: 3, hcmpMinutes: 57, updatedAt: now)
+        return make(snapshot: WatchSnapshot(status: status, numbers: numbers), pending: PendingCompletions(),
+                    prayerOpt: nil, lastError: nil, now: now)
     }
 }
