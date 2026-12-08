@@ -13,6 +13,7 @@ struct DtdView: View {
     @State private var editing: (task: DtdTask, fields: DtdEditFields)? = nil
     @State private var splitTarget: DtdTask? = nil
     @State private var formOpen: (task: DtdTask, form: DtdForm)? = nil
+    @State private var deleteTarget: DtdTask? = nil
     @FocusState private var addFocused: Bool
 
     var body: some View {
@@ -55,6 +56,15 @@ struct DtdView: View {
             if let o = formOpen {
                 DtdFormSheet(form: o.form) { values in store.submitForm(o.task, o.form, values: values) }
             }
+        }
+        // Delete confirm (2026-12-08), janus's pattern: the swipe button only
+        // opens this; the destructive role lives here, not on the swipe.
+        .confirmationDialog("delete task?", isPresented: isPresented($deleteTarget),
+                            titleVisibility: .visible, presenting: deleteTarget) { t in
+            Button(t.recurring ? "delete whole series" : "delete", role: .destructive) { store.delete(t) }
+            Button("cancel", role: .cancel) {}
+        } message: { t in
+            Text(t.title + "\n" + t.deleteWarning)
         }
     }
 
@@ -142,6 +152,7 @@ struct DtdView: View {
                             } else if !t.domain.isEmpty {
                                 Button { store.toggleFocus(t.domain) } label: { Label("focus \(t.domain)", systemImage: "scope") }
                             }
+                            Button(role: .destructive) { deleteTarget = t } label: { Label("delete…", systemImage: "trash") }
                         }
                         .disabled(store.inFlight.contains(t.id))
                 }
@@ -198,6 +209,9 @@ struct DtdView: View {
         // Round 3 #5: edit (ctrl-g) and split / done-so-far (ctrl-p), as in the CLI.
         Button { openEdit(t) } label: { Label("edit", systemImage: "pencil") }.tint(Theme.edit)
         Button { splitTarget = t } label: { Label("split", systemImage: "scissors") }.tint(.teal)
+        // Last, so it is never the full-swipe action. Tint, not .destructive
+        // role: that role animates the row away before the confirm (janus).
+        Button { deleteTarget = t } label: { Label("delete", systemImage: "trash") }.tint(.red)
     }
 
     private func openEdit(_ t: DtdTask) {

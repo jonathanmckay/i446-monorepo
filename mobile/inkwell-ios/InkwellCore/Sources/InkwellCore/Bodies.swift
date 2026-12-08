@@ -13,6 +13,8 @@ public enum Bodies {
     /// shares (tools/did/dtd_started.py, 2026-12-05).
     public static func start(_ t: DtdTask) -> [String: Any] { ["content": t.raw, "id": t.id] }
     public static func byId(_ t: DtdTask) -> [String: Any] { ["id": t.id] }
+    /// /api/delete (2026-12-08): deletes the Todoist task outright.
+    public static func deleteTask(_ t: DtdTask) -> [String: Any] { ["id": t.id] }
     public static func delayHour(_ t: DtdTask, hour: Int) -> [String: Any] { ["id": t.id, "hour": hour] }
     /// days 0 = next occurrence (recurring) / one day (one-off), N = N days out.
     public static func delayDays(_ t: DtdTask, days: Int) -> [String: Any] { ["id": t.id, "days": days] }

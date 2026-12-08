@@ -1078,6 +1078,52 @@ def create_todoist_task(content: str, labels: list[str]) -> dict:
     except Exception as e:
         return {"ok": False, "error": str(e)}
 
+def _drop_from_cache(task_id: str) -> None:
+    """Take a deleted task off the task-queue cache at once (same reason as
+    _patch_cache_split): the next real refresh agrees with Todoist anyway."""
+    try:
+        d = json.loads(CACHE.read_text())
+        hit = False
+        for k, v in d.items():
+            if not isinstance(v, list):
+                continue
+            keep = [t for t in v
+                    if not (isinstance(t, dict) and str(t.get("id")) == str(task_id))]
+            hit = hit or len(keep) != len(v)
+            d[k] = keep
+        if hit:
+            tmp = CACHE.with_suffix(".patch.tmp")
+            tmp.write_text(json.dumps(d, ensure_ascii=False))
+            tmp.replace(CACHE)
+    except Exception as e:
+        print("WARN patch cache (delete):", e, file=sys.stderr)
+
+def delete_task(task_id: str) -> dict:
+    """Phone delete (2026-12-08, 6j84M5CJPWPvHHPc: "need to be able to delete
+    tasks from phone"): DELETE the Todoist task outright. A recurring task's
+    whole series goes with it; the phone's confirm says so. A 404 means it is
+    already gone (deleted or closed elsewhere): report ok so the row stays off."""
+    import urllib.error
+    try:
+        tok = TODOIST_TOKEN_FILE.read_text().strip()
+    except Exception:
+        return {"ok": False, "error": "no Todoist token"}
+    req = urllib.request.Request(
+        "https://api.todoist.com/api/v1/tasks/" + urllib.request.quote(task_id, safe=""),
+        method="DELETE", headers={"Authorization": "Bearer " + tok})
+    already = False
+    try:
+        with urllib.request.urlopen(req, timeout=15):
+            pass
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            return {"ok": False, "error": f"Todoist HTTP {e.code}"}
+        already = True
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+    _drop_from_cache(task_id)
+    return {"ok": True, "id": task_id, "already": already}
+
 # ---------------------------------------------------------------------------
 # Start timer (swipe left): exactly mirrors terminal dtd's `enter` binding
 # (tools/did/dtd.sh's DTD_START heredoc) — same project resolution, same
@@ -1963,6 +2009,15 @@ def api_edit():
                      str(body.get("points") or ""),
                      str(body.get("desc") or ""))
     return jsonify(res), (200 if res.get("ok") else 400)
+
+@app.route("/api/delete", methods=["POST"])
+def api_delete():
+    body = request.get_json(force=True, silent=True) or {}
+    task_id = str(body.get("id") or "").strip()
+    if not task_id:
+        return jsonify({"ok": False, "error": "no id"}), 400
+    res = delete_task(task_id)
+    return jsonify(res), (200 if res.get("ok") else 502)
 
 def _opt_int(v):
     """None, or a non-negative int (JSON bools are not ints here)."""

@@ -189,6 +189,14 @@ extension DtdTask {
             + (recurring ? "↻ " : "") + (ctx.isEmpty ? "" : ctx + " ")
     }
 
+    /// Delete confirm text (2026-12-08). Todoist deletes a recurring task's
+    /// whole series, not just today's occurrence, so say so before it goes.
+    public var deleteWarning: String {
+        recurring
+            ? "↻ recurring: this deletes the whole series, not just today. Use delay ↻ next occurrence to skip one."
+            : "Deletes the task from Todoist. No points."
+    }
+
     /// Right-justified "(time) [value]" like the terminal and the web.
     public var meta: String {
         [est.map { "(\($0))" }, points.map { "[\($0)]" }].compactMap { $0 }.joined(separator: " ")

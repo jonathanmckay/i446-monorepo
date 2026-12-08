@@ -141,6 +141,15 @@ do {
     eq(Bodies.done(t)["id"] as? String, "6hcW2", "id")
 }
 
+// delete_body_and_recurring_warning (2026-12-08)
+do {
+    let ts = Parsers.tasks(JSON.parse(tasksJson)!)
+    eq(Bodies.deleteTask(ts[1])["id"] as? String, "6hcW2", "delete body = id")
+    eq(Bodies.deleteTask(ts[1]).count, 1, "delete body carries only the id")
+    check(ts[0].deleteWarning.contains("whole series"), "recurring delete warns about the series")
+    check(!ts[1].deleteWarning.contains("series"), "one-off delete has no series warning")
+}
+
 // delay_options_shape
 do {
     let d = Parsers.delayOptions(JSON.parse(#"{"ok":true,"blocks":[{"glyph":"酉","hour":16},{"glyph":"戌","hour":18}],"minutes":[10,30,60]}"#)!)

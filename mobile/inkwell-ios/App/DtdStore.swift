@@ -375,6 +375,28 @@ final class DtdStore: ObservableObject {
         }
     }
 
+    /// Delete (2026-12-08, 6j84M5CJPWPvHHPc): the view confirms first. The row
+    /// leaves at once; a failure puts it back with a retry. Never queued
+    /// offline: a destructive call should not fire later out of sight.
+    func delete(_ t: DtdTask) {
+        guard !t.isLocal else { toast.show("added offline: delete it once it syncs"); return }
+        guard let pos = index(of: t), !inFlight.contains(t.id) else { return }
+        inFlight.insert(t.id)
+        removeRow(at: pos)
+        Platform.haptic(.commit)
+        Task {
+            let r = await send("/api/delete", Bodies.deleteTask(t))
+            inFlight.remove(t.id)
+            switch r {
+            case .ok(let j): toast.show(j.bool("already") ? "already gone" : "🗑 \(t.title)")
+            case .error(let m):
+                restoreRow(t, at: pos)
+                Platform.haptic(.failure)
+                toast.show("not deleted: \(m)", retry: { [weak self] in self?.delete(t) })
+            }
+        }
+    }
+
     /// Fetched fresh each time the sheet opens so the block list is never stale.
     func delayOptions() async -> DelayOptions? {
         if case .ok(let j) = await api.get(base + "/api/delay-options") { return Parsers.delayOptions(j) }
