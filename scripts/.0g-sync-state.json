@@ -1,10 +1,6 @@
 {
   "version": 1,
   "tasks": {
-    "try whispr a bit more with pinning tasks": {
-      "todoist_id": "6j85vhHWPGVC8GV2",
-      "minutes": 30
-    },
     "fun birthday w/lx": {
       "todoist_id": "6j85vhJ3P3XJhvfM",
       "minutes": 60
@@ -14,5 +10,5 @@
       "minutes": 60
     }
   },
-  "last_sync": "2026-12-08T12:00:04.210551-08:00"
+  "last_sync": "2026-12-08T14:00:05.275113-08:00"
 }
