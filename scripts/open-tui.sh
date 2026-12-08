@@ -16,7 +16,15 @@ hold=1
 name="$1"; cmd="$2"
 [[ -n "$name" && -n "$cmd" ]] || { print -u2 "usage: open-tui.sh [--no-hold] <name> <command>"; exit 2; }
 
-if command -v cmux >/dev/null 2>&1; then
+# cmux's CLI is only on PATH in shells cmux spawned itself; janus/dtd started by
+# `zsh -ic` or a resume binding have a bare PATH and fell through to Terminal.app
+# (2026-12-07, /-1l from janus). Same app-bundle fallback as cmux-resume-bind.sh.
+CMUX="$(command -v cmux 2>/dev/null)"
+if [[ -z "$CMUX" && -n "${CMUX_SURFACE_ID:-}" && -x /Applications/cmux.app/Contents/Resources/bin/cmux ]]; then
+  CMUX=/Applications/cmux.app/Contents/Resources/bin/cmux
+fi
+if [[ -n "$CMUX" ]]; then
+  cmux() { "$CMUX" "$@"; }
   out="$(cmux new-surface --type terminal 2>&1)"
   if [[ "$out" =~ 'surface:([0-9]+)' ]]; then
     surface="${match[1]}"

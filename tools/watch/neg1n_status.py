@@ -470,6 +470,30 @@ def api_hcmp():
     })
 
 
+def watch_snapshot(now: datetime | None = None) -> dict:
+    """Everything the Apple Watch app and its four complications show, in one
+    response (2026-12-07, mobile/inkwell-ios/Watch): a watchOS widget refresh
+    gets a small network budget, four round trips would waste it. Same bodies
+    as /api/neg1n, /api/day-points, /api/hcb and /api/hcmp; an unreadable
+    build-order.md keeps its {"error": ...} inside "neg1n", which the watch
+    treats as a failed fetch."""
+    w = _today_watch()
+    date = (now or datetime.now()).date().isoformat()
+    return {
+        "neg1n": compute_status(now),
+        "day_points": {"date": date, "points": _int(w.get("points")), "max": 1440},
+        "hcb": {"date": date, "calories": _int(w.get("calories")),
+                "hcbp_hcbc": _int(w.get("hcbp_hcbc")), "goal": 131},
+        "hcmp": {"date": date, "prayers": _int(w.get("prayers")),
+                 "hcmp_minutes": _int(w.get("hcmp_minutes"))},
+    }
+
+
+@app.route("/api/watch")
+def api_watch():
+    return jsonify(watch_snapshot())
+
+
 @app.route("/api/cardio", methods=["POST"])
 def api_cardio():
     """VO2max + resting HR from the phone's Health Connect (phone
@@ -493,7 +517,9 @@ def api_cardio():
 # every device in that file, so a token baked into the APK would open it.
 FUNNEL_PORT = 15562
 FUNNEL_TOKENS = Path.home() / ".config" / "neg1n" / "tokens.json"
-FUNNEL_DEVICES = {"neg1n-watch"}
+# neg1n-applewatch: the Apple Watch app (2026-12-07), its own token so either
+# watch can be revoked alone.
+FUNNEL_DEVICES = {"neg1n-watch", "neg1n-applewatch"}
 
 if __name__ == "__main__":
     import funnel_gate  # lib/, already on sys.path for neon

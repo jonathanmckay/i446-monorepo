@@ -5,3 +5,4 @@ xcuserdata/
 DerivedData/
 .swiftpm/
 App/Secrets.swift
+Watch/Shared/WatchSecrets.swift
