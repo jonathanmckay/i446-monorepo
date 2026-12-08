@@ -64,9 +64,13 @@ QUESTIONS = {
         ("time_other", "Other time (Toggl)", "image", False),
         ("time_daily", "Time per day (Toggl)", "image", False),
         ("points_donut", "分 by domain", "image", False),
-        # Org chart: active again 2026-12-06 as its own column (JM); months
-        # through 2026-03 are the pasted f693 charts, later ones the hub's.
-        ("org_m5c7", "Org chart", "image", True),
+        # Org charts, one column per org (JM 2026-12-07). org_m5c7 is m5x2
+        # only: all 13 distinct images through 2026-11 (Excel '18-26 2s'
+        # col V, then hub.m5x2.com) were checked and are m5x2. The key keeps
+        # its old name so the journal needs no migration. org_i9 is the
+        # Microsoft side (i9 Xbox / i8 / f8), new 2026-12; no history.
+        ("org_m5c7", "Org chart (m5x2)", "image", True),
+        ("org_i9", "Org chart (i9 / f8)", "image", True),
     ],
 }
 
