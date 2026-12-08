@@ -621,6 +621,28 @@ def pane_numbers(root: Path = CLAIMS_DIR) -> dict[str, int]:
     return out
 
 
+PINS_FILE = Path(__file__).resolve().parent.parent / "cs" / "pins"
+PIN_STATE = Path.home() / ".local" / "state" / "jm" / "pins"
+
+
+def _pins() -> tuple[set[str], dict[str, str]]:
+    """Pinned threads (tools/cs/pin.py, 2026-12-08): their tmux names (synced list) and, on the
+    host that runs them, session id -> pin name. dtd draws 📌 for a claim held in one."""
+    try:
+        names = {l.split("#")[0].strip() for l in PINS_FILE.read_text().splitlines()} - {""}
+    except OSError:
+        names = set()
+    sids = {}
+    for n in names:
+        try:
+            sid = (PIN_STATE / n).read_text().strip()
+        except OSError:
+            continue
+        if sid:
+            sids[sid] = n
+    return names, sids
+
+
 def load(root: Path = CLAIMS_DIR, now: float | None = None, *, queue: dict | None = None) -> dict[str, dict]:
     """task_id -> claim record with 'state', derived 'working', 'pane' (the
     session's cmux number, or None when unknown) and 'toggl_entry_id' (the
@@ -647,6 +669,7 @@ def load(root: Path = CLAIMS_DIR, now: float | None = None, *, queue: dict | Non
         except OSError:
             pass
     panes = pane_numbers(root)
+    pin_names, pin_sids = _pins()
     for f in files:
         here = f.parent
         try:
@@ -683,6 +706,9 @@ def load(root: Path = CLAIMS_DIR, now: float | None = None, *, queue: dict | Non
         # "6✅" and JM can see which tab finished it (2026-10-22).
         rec["done"] = state == "done"
         rec["pane"] = None if state == "released" else panes.get(str(rec.get("session", "")))
+        rec["pin"] = (None if state == "released" else
+                      pin_sids.get(str(rec.get("session", "")))
+                      or (rec.get("tmux") if rec.get("tmux") in pin_names else None))
         out[tid] = rec
     return out
 

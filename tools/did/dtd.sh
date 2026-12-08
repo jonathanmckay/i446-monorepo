@@ -2569,8 +2569,10 @@ try:
     # code now leads every row (2026-11-15) and the tab shows the same code
     # (title_tiers), so repeating the claim's recorded initial here would
     # print it twice, or print a stale one.
-    _claim_pane = {i: str(r['pane']) for i, r in _claims.items()
-                   if r.get('pane') is not None}
+    # A claim held in a pinned thread (tools/cs/pin.py, 2026-12-08) shows 📌 in the
+    # pane slot: '📌😈' working, '📌🕐' waiting, '📌✅' done.
+    _claim_pane = {i: ('📌' if r.get('pin') else str(r['pane'])) for i, r in _claims.items()
+                   if r.get('pin') or r.get('pane') is not None}
 except Exception:
     pass
 AGENT_GREY = '\x1b[38;2;110;110;110m'

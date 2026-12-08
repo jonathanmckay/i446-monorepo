@@ -606,7 +606,9 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
         # agent thinks it's finished (2026-10-22) → ✅ on the left
         agent_done = {i for i, r in _claims.items() if r.get("done")}
         # the claiming session's cmux number, drawn before 😈 (2026-10-21)
-        agent_pane = {i: str(r["pane"]) for i, r in _claims.items() if r.get("pane") is not None}
+        # a pinned thread's claim (tools/cs/pin.py, 2026-12-08) shows 📌 in the pane slot
+        agent_pane = {i: ("📌" if r.get("pin") else str(r["pane"])) for i, r in _claims.items()
+                      if r.get("pin") or r.get("pane") is not None}
         # every claim, idle ones too: terminal dtd's tier B (_claim_ids)
         claim_ids = {str(i) for i in _claims}
     except Exception:
