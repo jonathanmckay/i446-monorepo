@@ -500,29 +500,160 @@ def fetch_occupancy_series(prop_ids, month_keys):
     return occ
 
 
+def fetch_gl_principal(prop_ids, from_month, to_month):
+    """Post-cutover mortgage principal, {YYYY-MM: amount}.
+
+    Since the June 2026 GL cutover the income statement carries interest only.
+    Each mortgage payment still books principal as its own line: the same txn
+    that debits 800200 Mortgage Interest also debits 220000 Mortgage Payable.
+    Count 220000 only inside such txns; that skips the "Adjust account balance"
+    JEs that also touch 220000 but are reclasses, not payments. Cash basis: the
+    accrual GL double-books bill and payment against 220000."""
+    import calendar
+    y, m = int(to_month[:4]), int(to_month[5:7])
+    payload = {
+        "posted_on_from": f"{from_month}-01",
+        "posted_on_to": f"{to_month}-{calendar.monthrange(y, m)[1]:02d}",
+        "properties": {"properties_ids": prop_ids},
+        "accounting_basis": "Cash",
+    }
+    data = appfolio_post("general_ledger.json", payload)
+    rows = list(data.get("results", []))
+    nxt = data.get("next_page_url")
+    while nxt:
+        if nxt.startswith("/"):  # GL's next_page_url is host-relative
+            nxt = BASE_URL.split("/api/")[0] + nxt
+        req = urllib.request.Request(nxt, headers={"Authorization": _auth_header()})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            page = json.loads(resp.read().decode())
+        rows += page.get("results", [])
+        nxt = page.get("next_page_url")
+    by_txn = defaultdict(list)
+    for r in rows:
+        by_txn[r.get("txn_id")].append(r)
+    principal = defaultdict(float)
+    for lines in by_txn.values():
+        nums = {str(r.get("account_name", ""))[:6] for r in lines}
+        if "800200" not in nums or "220000" not in nums:
+            continue
+        for r in lines:
+            if str(r.get("account_name", "")).startswith("220000"):
+                amt = float(r.get("debit") or 0) - float(r.get("credit") or 0)
+                principal[r["post_date"][:7]] += amt
+    return dict(principal)
+
+
+OCC_CACHE = Path(__file__).resolve().parent / "data" / "occupancy-cache.json"
+OCC_FLOOR = "2010-01"   # backfill never scans earlier than this
+
+
+def _prev_month(mk):
+    y, m = int(mk[:4]), int(mk[5:7])
+    return f"{y - 1:04d}-12" if m == 1 else f"{y:04d}-{m - 1:02d}"
+
+
+def load_occupancy_history(code, prop_ids, window, backfill=False):
+    """Month-end occupancy for the report window plus every cached month.
+
+    Months more than two months old are settled, so they come from
+    data/occupancy-cache.json; newer ones are refetched each run. Normal runs
+    never scan backward (portfolio runs give each property 60s). --occ-backfill
+    walks back one month at a time until AppFolio answers (0, 0), i.e. before
+    the property was on AppFolio, and caches what it finds. Failed fetches are
+    never cached, and a failure ends the scan without being read as (0, 0)."""
+    try:
+        cache = json.loads(OCC_CACHE.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    mine = {mk: tuple(v) for mk, v in cache.get(code, {}).items()}
+    t = date.today()
+    settled = _prev_month(_prev_month(f"{t.year:04d}-{t.month:02d}"))
+    need = [mk for mk in window if not (mk in mine and mk < settled)]
+    fetched = fetch_occupancy_series(prop_ids, need) if need else {}
+    mine.update(fetched)
+
+    if backfill:
+        import calendar
+        mk = _prev_month(min(list(mine) + list(window)))
+        while mk >= OCC_FLOOR:
+            if mk in mine:
+                mk = _prev_month(mk)
+                continue
+            y, m = int(mk[:4]), int(mk[5:7])
+            d = f"{y:04d}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}"
+            try:
+                val = fetch_occupancy(prop_ids, d)
+            except Exception as e:
+                time.sleep(10)
+                try:
+                    val = fetch_occupancy(prop_ids, d)
+                except Exception as e2:
+                    print(f"Warning: occupancy backfill stopped at {mk}: {e2}", file=sys.stderr)
+                    break
+            if not val[1]:
+                print(f"  occupancy history starts {_next_month(mk)}", file=sys.stderr)
+                break
+            mine[mk] = val
+            mk = _prev_month(mk)
+            time.sleep(1)
+
+    cache[code] = {k: list(v) for k, v in sorted(mine.items()) if v[1]}
+    OCC_CACHE.parent.mkdir(parents=True, exist_ok=True)
+    OCC_CACHE.write_text(json.dumps(cache, indent=1, sort_keys=True) + "\n")
+    return {k: v for k, v in mine.items() if v[1]}
+
+
+def _next_month(mk):
+    y, m = int(mk[:4]), int(mk[5:7])
+    return f"{y + 1:04d}-01" if m == 12 else f"{y:04d}-{m + 1:02d}"
+
+
 def build_occupancy_section(occupancy_data, months, labels):
-    """12-month occupancy table + Mermaid line chart (Obsidian renders xychart-beta).
+    """Trailing-12 occupancy table, then a Mermaid line chart (Obsidian renders
+    xychart-beta) and a by-year table over every month of history on file.
     Kept out of the main Account table: portfolio-pnl-fast sums every row there."""
     pts = [(lab, occupancy_data[mk]) for mk, lab in zip(months, labels)
            if mk in occupancy_data and occupancy_data[mk][1]]
     if len(pts) < 2:
         return ""
     pcts = [round(100 * o / t) for _, (o, t) in pts]
-    r = ["## Occupancy (month-end, trailing 12 months)", ""]
+    r = ["## Occupancy (month-end)", ""]
     r.append("| | " + " | ".join(lab for lab, _ in pts) + " |")
     r.append("|:--|" + "--:|" * len(pts))
     r.append("| Occupied | " + " | ".join(f"{o}/{t}" for _, (o, t) in pts) + " |")
     r.append("| Occupancy | " + " | ".join(f"{p}%" for p in pcts) + " |")
     r.append("")
-    lo = max(0, (min(pcts) // 10) * 10 - 10)
+
+    hist = sorted((mk, v) for mk, v in occupancy_data.items() if v[1] and mk <= months[-1])
+    hpct = [(mk, round(100 * o / t)) for mk, (o, t) in hist]
+    first = hist[0][0]
+    lo = max(0, (min(p for _, p in hpct) // 10) * 10 - 10)
     r.append("```mermaid")
     r.append("xychart-beta")
-    r.append('    title "Month-end occupancy (%)"')
-    r.append("    x-axis [" + ", ".join(f'"{lab}"' for lab, _ in pts) + "]")
+    r.append(f'    title "Month-end occupancy (%), {first} to {months[-1]}"')
+    r.append("    x-axis [" + ", ".join(f'"{mk[2:4]}-{mk[5:7]}"' for mk, _ in hpct) + "]")
     r.append(f'    y-axis "Occupied %" {lo} --> 100')
-    r.append("    line [" + ", ".join(str(p) for p in pcts) + "]")
+    r.append("    line [" + ", ".join(str(p) for _, p in hpct) + "]")
     r.append("```")
     r.append("")
+
+    years = defaultdict(list)
+    for mk, (o, t) in hist:
+        years[mk[:4]].append((mk, o, t))
+    if len(years) > 1:
+        r.append("| Year | Months | Avg | Low | High |")
+        r.append("|:--|--:|--:|--:|--:|")
+        for y, rows in sorted(years.items()):
+            ps = [100 * o / t for _, o, t in rows]
+            low = min(rows, key=lambda x: x[1] / x[2])
+            high = max(rows, key=lambda x: x[1] / x[2])
+            r.append(f"| {y} | {len(rows)} | {round(sum(ps) / len(ps))}% "
+                     f"| {low[1]}/{low[2]} ({low[0][5:]}) | {high[1]}/{high[2]} ({high[0][5:]}) |")
+        r.append("")
+        r.append(f"History is every month-end AppFolio reports for this property ({len(hist)} months); "
+                 "settled months are cached in `tools/pnl/data/occupancy-cache.json`, "
+                 "and `pnl-fast.py <code> --occ-backfill` extends it back to the start.")
+        r.append("")
     return "\n".join(r)
 
 
@@ -736,6 +867,10 @@ def compute_summaries(monthly, months, units):
             "Mortgage": mortgage,
             "DSCR": dscr,
             "NOI/Unit/Mo": noi_unit,
+            # Post-cutover principal comes from the GL (220000), not the income
+            # statement, so AppFolio's Total Expense excludes it.
+            "Off-IS Principal": (m.get("Mortgage Principal", 0)
+                                 if month >= APPFOLIO_GL_CUTOVER else 0),
         }
     return summaries
 
@@ -1582,7 +1717,8 @@ def build_validation(monthly, summaries, months, af_totals, units):
     for m in months:
         af = af_totals.get(m, {})
         if "Total Expense" in af:
-            computed = summaries[m]["Total OpEx"] + summaries[m]["Total Deductions"]
+            computed = (summaries[m]["Total OpEx"] + summaries[m]["Total Deductions"]
+                        - summaries[m]["Off-IS Principal"])
             expected = af["Total Expense"]
             diff = abs(computed - expected)
             if diff > 2:
@@ -1855,7 +1991,8 @@ def generate_full_report(code, prop, monthly, summaries, af_totals, months, labe
             if abs(computed - expected) > 1:
                 mismatches.append(f"{m}: Income computed={computed:.0f} vs AppFolio={expected:.0f}")
         if "Total Expense" in af:
-            computed = summaries[m]["Total OpEx"] + summaries[m]["Total Deductions"]
+            computed = (summaries[m]["Total OpEx"] + summaries[m]["Total Deductions"]
+                        - summaries[m]["Off-IS Principal"])
             expected = af["Total Expense"]
             if abs(computed - expected) > 1:
                 mismatches.append(f"{m}: Expense computed={computed:.0f} vs AppFolio={expected:.0f}")
@@ -1929,6 +2066,8 @@ def main():
     parser.add_argument("property", help="Property code (e.g. s300, b101)")
     parser.add_argument("--date", help="End month YYYY-MM (default: previous full month)", default=None)
     parser.add_argument("--dry-run", action="store_true", help="Print to stdout, don't write file")
+    parser.add_argument("--occ-backfill", action="store_true",
+                        help="Scan occupancy back to the property's first AppFolio month and cache it")
     args = parser.parse_args()
 
     code = args.property.lower()
@@ -2029,6 +2168,23 @@ def main():
         prior_t12_noi = (sum(prior_summaries[m]["NOI"] for m in prior_months)
                          if prior_complete else None)
 
+    # Post-cutover principal lives only in the GL (220000 line of each mortgage
+    # payment). Overlay it so Cashflow, DSCR and Debt Paydown are after principal.
+    gl_principal = {}
+    post = [mk for mk in (prior_months + months) if mk >= APPFOLIO_GL_CUTOVER]
+    if post:
+        try:
+            gl_principal = fetch_gl_principal(prop["ids"], min(post), max(post))
+        except Exception as e:
+            print(f"Warning: Could not fetch GL principal: {e}", file=sys.stderr)
+    for mk, amt in gl_principal.items():
+        if mk in months:
+            monthly[mk]["Mortgage Principal"] = amt
+        if prior_monthly is not None and mk in prior_months:
+            prior_monthly[mk]["Mortgage Principal"] = amt
+    if gl_principal and prior_monthly is not None:
+        prior_summaries = compute_summaries(prior_monthly, prior_months, prop["units"])
+
     # Compute
     summaries = compute_summaries(monthly, months, prop["units"])
     cap_rate = prop["cap"]
@@ -2054,6 +2210,24 @@ def main():
             fetch_budget_comparison(prop["ids"], ytd_start, anchor_month))
     except Exception as e:
         print(f"Warning: Could not fetch budget comparison: {e}", file=sys.stderr)
+    # AppFolio's budget actuals carry no principal (GL-only post-cutover,
+    # archived-report-only before). Top them up to the Actual column's principal
+    # so Var / YTD Act agree with it. Expense var is budget - actual.
+    for struct, window in ((budget_month, [anchor_month]),
+                           (budget_ytd, [mk for mk in months if ytd_start <= mk <= anchor_month])):
+        if struct is None:
+            continue
+        p = (sum(monthly[mk].get("Mortgage Principal", 0.0) for mk in window)
+             - struct["la"].get("Mortgage Principal", 0.0))
+        if abs(p) < 0.5:
+            continue
+        struct["la"]["Mortgage Principal"] = struct["la"].get("Mortgage Principal", 0.0) + p
+        struct["lv"]["Mortgage Principal"] = struct["lv"].get("Mortgage Principal", 0.0) - p
+        struct["lb"].setdefault("Mortgage Principal", 0.0)
+        a, b, v = struct["Total Deductions"]
+        struct["Total Deductions"] = (a + p, b, v - p)
+        a, b, v = struct["Cashflow"]
+        struct["Cashflow"] = (a - p, b, v - p)
 
     # Report date
     today = date.today()
@@ -2067,7 +2241,8 @@ def main():
     yoy_m = f"{lmy - 1:04d}-{lmm:02d}"
     # One series covers the 12-month chart and the Summary's latest/prior;
     # only the YoY month sits outside the window.
-    occupancy_data = fetch_occupancy_series(prop["ids"], months + [yoy_m])
+    occupancy_data = load_occupancy_history(code, prop["ids"], months + [yoy_m],
+                                            backfill=args.occ_backfill)
 
     # Generate
     report = generate_full_report(
