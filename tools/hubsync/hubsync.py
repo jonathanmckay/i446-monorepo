@@ -36,8 +36,10 @@ Rules
   Rejected, Pending Approval) or while the Todoist task is closed; they wait.
 - Hub 401 raises one 😈 Todoist card; it clears on the next good pass.
 
-Sign-in: hublogin.py refreshes HUB_SESSION through Ix Chrome's Google login
-whenever it is missing or the hub says 401 (6h backoff after a failure).
+Sign-in: hublogin.py refreshes HUB_SESSION headlessly from its own saved
+Chrome profile (~/.config/hubsync/browser_profile) whenever it is missing or
+the hub says 401 (6h backoff after a failure). One-time setup, and the fix
+whenever Google wants a password again: hublogin.py --interactive.
 JM's personnel id and node path come from /api/auth/me.
 
 Usage: hubsync.py | hubsync.py people   (refill people.json ids)
@@ -679,15 +681,17 @@ def raise_auth_card(state: dict, detail: str) -> None:
     import todoist  # lib/todoist.py
 
     t = todoist.create_task(
-        "😈 hubsync: hub sign-in failed, check Ix Chrome Google login (10) [20]",
+        "😈 hubsync: hub sign-in failed, run hublogin --interactive on Ix (10) [20]",
         labels=["i447"], due_string="today",
         description=f"hubsync on Ix could not get a hub session: {detail[:200]}\n"
-                    f"hublogin.py signs in through Ix Chrome 'Profile 1' (mckay@m5c7.com) "
-                    f"via Google. Screenshot: /tmp/hublogin-fail.png. Log: /tmp/hubsync.log")
+                    f"Fix: on Ix, python3 ~/i446-monorepo/tools/hubsync/hublogin.py --interactive "
+                    f"and sign in with Google in the window it opens. "
+                    f"Screenshot: /tmp/hublogin-fail.png. Log: /tmp/hubsync.log")
     state["auth_alert_id"] = str(t["id"])
 
 
 LOGIN_BACKOFF = 6 * 3600
+HUBLOGIN_LOCKED = 75   # hublogin.LOCKED: another hublogin holds the profile
 AUTOLOGIN_FLAG = Path.home() / ".config/hubsync/autologin"
 
 
@@ -701,15 +705,23 @@ def refresh_login(state: dict) -> bool:
         return False
     import subprocess
 
-    r = subprocess.run([sys.executable, str(HERE / "hublogin.py")],
-                       capture_output=True, text=True, timeout=180)
-    if r.returncode == 0:
+    try:
+        r = subprocess.run([sys.executable, str(HERE / "hublogin.py")],
+                           capture_output=True, text=True, timeout=180)
+        rc, err = r.returncode, r.stderr.strip()
+    except subprocess.TimeoutExpired:
+        rc, err = 1, "hublogin timed out after 180s"
+    if rc == 0:
         state.pop("login_failed_at", None)
         log("hub session refreshed by hublogin")
         return True
+    if rc == HUBLOGIN_LOCKED:
+        # JM is signing in with `hublogin.py --interactive`: skip, no backoff, no card.
+        log("hublogin: profile busy (interactive sign-in?), skipping this pass")
+        return False
     state["login_failed_at"] = time.time()
-    log(f"hublogin failed: {r.stderr.strip()[-300:]}")
-    raise_auth_card(state, r.stderr.strip()[-200:])
+    log(f"hublogin failed: {err[-300:]}")
+    raise_auth_card(state, err[-200:])
     return False
 
 
