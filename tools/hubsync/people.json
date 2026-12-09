@@ -1,4 +1,17 @@
 {
-  "ian": {"match": "ian", "labels": ["ian"], "personnel_id": null},
-  "lx": {"match": "louisa", "labels": ["lx", "Louisa"], "personnel_id": null}
+  "ian": {
+    "match": "ian mckibben",
+    "labels": [
+      "ian"
+    ],
+    "personnel_id": "019f1e78-6c5f-732e-bc43-c7a50d49d086"
+  },
+  "lx": {
+    "match": "louisa",
+    "labels": [
+      "lx",
+      "Louisa"
+    ],
+    "personnel_id": "01a0c9a1-7f44-7d4b-bf56-bc895fc9bcb9"
+  }
 }

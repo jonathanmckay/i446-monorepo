@@ -208,6 +208,9 @@ class HubClient:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={
             **self.auth,
+            # Cloudflare in front of the hub answers 1010 to urllib's default
+            # "Python-urllib/3.x" signature (2026-12-09).
+            "User-Agent": "m5x2-hubsync/1.0",
             "Content-Type": "application/json",
             "Accept": "application/json",
         })
@@ -743,7 +746,10 @@ def resolve_identity(env: dict, state: dict) -> dict:
         me = whoami(env)
         log(f"auth/me keys: {sorted(me)}")
         pid = me.get("personnel_id") or me.get("personnelId") or me.get("id")
-        fleet = (me.get("fleet_path") or "m5x2").strip("/")
+        # Tasks live at the fleet root: JM's fleet_path is m5x2/r203, and a task
+        # POSTed there is listed and readable only under /m5x2 (404 under
+        # /m5x2/r203; found live 2026-12-09).
+        fleet = (me.get("fleet_path") or "m5x2").strip("/").split("/")[0]
         ident.setdefault("jm_id", str(pid) if pid else None)
         ident.setdefault("base_url", f"https://hub.m5x2.com/{fleet}")
         if not ident["jm_id"]:
