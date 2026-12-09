@@ -28,7 +28,8 @@ def summarize(label: str, raw: str, rc: int) -> tuple[str, str]:
     verb = "proposed" if re.search(r"\bdry\b", label) else "logged"
     parts = [f"✓ {label}", f"{len(rows)} {'entry' if len(rows) == 1 else 'entries'} {verb}"]
     low = text.lower()
-    if "-1l" in label:
+    # A past-day /-1l (label carries a date) has no block card to close.
+    if "-1l" in label and not re.search(r"\d{4}-\d{2}-\d{2}|yesterday|\d{1,2}/\d{1,2}", label):
         closed = re.search(r"-1l closed", low) and not re.search(r"not closed|left open", low)
         parts.append("card closed" if closed else "card still open")
     if re.search(r"no holes|no data", low) and not rows:

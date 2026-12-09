@@ -1,6 +1,6 @@
 ---
 name: "-1l"
-description: "Use when JM runs /-1l, opens the 😈 -1l block card, or asks to sweep today's time log and close the block ('fill my holes', 'log the day so far', 'do -1l'). Not for ranges he names or another day (/auton156), not for a finished day (/0t --check, /0t fill), not for the monthly audit (/2n), not for starting or stopping a timer (/tg, /do)."
+description: "Use when JM runs /-1l, opens the 😈 -1l block card, or asks to sweep a day's time log and close the block ('fill my holes', 'log the day so far', 'do -1l'). Takes an optional day (YYYY-MM-DD, yesterday, M/D) to sweep a past day whole; janus adds it when /-1l is typed in a past-day view. Not for ranges he names (/auton156), not for a finished day (/0t --check, /0t fill), not for the monthly audit (/2n), not for starting or stopping a timer (/tg, /do)."
 user-invocable: true
 ---
 
@@ -22,13 +22,28 @@ them in, without affecting other time entries"):
   Each fill carries the `😈` tag, added by the Toggl tool itself.
 
 ```
-/-1l              # today, 00:00 to now
-/-1l dry          # report holes and proposed fills, write nothing
+/-1l                  # today, 00:00 to now
+/-1l dry              # report holes and proposed fills, write nothing
+/-1l 2026-12-08       # that whole day (janus's past-day view sends this)
+/-1l yesterday dry    # day and dry combine
 ```
+
+**Past day (`D`).** A leading `YYYY-MM-DD`, `yesterday` or `M/D` names the
+day (JM 2026-12-09). Resolve it to `D` (YYYY-MM-DD) with `date` first, then
+everything is scoped to `D`, never today:
+- holes from `evidence.py --min-gap 1 --date D` (it covers 00:00-24:00 for a
+  past day);
+- read the day with `toggl_date(D)`, not `toggl_today`;
+- **every `toggl_create_entry` passes `date="D"`** (or full `"D HH:MM"`
+  times): an `HH:MM` without it lands on today;
+- `find-activity` and `list-events` use `D`'s range. `evidence.py` has no
+  completions for a past day, so `find-activity` is the task evidence.
+- Skip steps 2-3: the `😈 -1l` card belongs to today's block. Report
+  `Past day: no card.` instead of the card lines.
 
 ## Steps
 
-1. **sweep.** Do `/auton156` bare (its steps 1-4), for today, with the holes
+1. **sweep.** Do `/auton156` bare (its steps 1-4), for today (or `D`), with the holes
    from `python3 ~/i446-monorepo/tools/auton156/evidence.py --min-gap 1`. On
    `dry`, stop before `toggl_create_entry` and report the proposed table.
 2. **check_tasks_pointed.** From the `find-activity` completions the sweep

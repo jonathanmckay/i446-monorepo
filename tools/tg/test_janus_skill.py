@@ -93,3 +93,22 @@ def test_new_results_skips_history_then_reports_new_lines(tmp_path):
     assert js.new_results(tmp_path) == ["✓ /-1l · 1 entry logged · card closed",
                                         "/-1l: already running"]
     assert js.new_results(tmp_path) == []
+
+
+# ── past-day view (JM 2026-12-09: "pass the day and we run -1l for that day") ──
+
+def test_with_day_prefixes_viewed_day_for_headless_skills():
+    import datetime as dt
+    d = dt.date(2026, 12, 8)
+    assert js.with_day("-1l", "", d) == "2026-12-08"
+    assert js.with_day("-1l", "dry", d) == "2026-12-08 dry"
+    assert js.with_day("auton156", "2100-2130", d) == "2026-12-08 2100-2130"
+
+
+def test_with_day_leaves_today_and_named_days_alone():
+    import datetime as dt
+    d = dt.date(2026, 12, 8)
+    assert js.with_day("-1l", "dry", None) == "dry"              # today's view
+    assert js.with_day("-1l", "yesterday", d) == "yesterday"
+    assert js.with_day("-1l", "12/7 dry", d) == "12/7 dry"
+    assert js.with_day("1hcb", "", d) == ""                      # not headless

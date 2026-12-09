@@ -58,6 +58,20 @@ EVENTS_DIR = Path.home() / "vault" / "z_meta" / "events"
 _seen: dict[str, int] = {}
 
 
+_DAY_TOKEN = re.compile(r"^(\d{4}-\d{2}-\d{2}|yesterday|today|\d{1,2}/\d{1,2})$", re.I)
+
+
+def with_day(name: str, args: str, day=None) -> str:
+    """Prefix a headless skill's args with the day janus is viewing (JM
+    2026-12-09: "pass the day and we run -1l for that day"). `day` is None on
+    today's view; args that already name a day are left alone."""
+    if day is None or name not in HEADLESS:
+        return args
+    if any(_DAY_TOKEN.match(t) for t in args.split()):
+        return args
+    return f"{day.isoformat()} {args}".strip()
+
+
 def _on_ix() -> bool:
     return socket.gethostname().lower().startswith("ix")
 

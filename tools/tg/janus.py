@@ -8425,6 +8425,9 @@ def _on_enter(event):
     # named "/-1l". After /ate and /s, which janus answers itself.
     skill = janus_skill.parse(text)
     if skill:
+        # Past-day view: a headless sweep runs on the day shown, not today.
+        skill = (skill[0], janus_skill.with_day(
+            skill[0], skill[1], view_now().date() if STATE.day_offset else None))
         flash(f"$ /{skill[0]} → " + ("starting on ix…" if skill[0] in janus_skill.HEADLESS
                                      else "opening a Claude session…"), 6.0)
         event.app.invalidate()
