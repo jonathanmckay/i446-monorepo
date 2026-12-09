@@ -75,3 +75,13 @@ janus also shows the Neon workbook's sheets, one per tab, with Excel's cell colo
 - Pinned header rows and frozen columns per sheet are declared in `neon_grid.SHEETS`.
 - Colours are snapped to the terminal's 256 colours unless janus is started with `JANUS_TRUECOLOR=1` on a terminal chain that passes 24-bit colour (mosh ≥ 1.4, tmux with the `RGB` feature).
 - `neon_tabs.py` holds the tab state and rendering (no prompt_toolkit); janus.py only routes keys.
+
+## Meeting auto-log (2026-12-09)
+
+`meeting_autolog.py`, launchd `com.jm.meeting-autolog` on Ix, every 60 s. Opt-out: meetings log themselves; ^X in janus on a grey `auto` row deletes the entry and reverses its points (`undo-fast` journal).
+
+- **Start:** a meeting under way gets a timer backdated to its start (`HHMM title @code #auto`), stopping whatever was running. Skipped when a same-titled timer already runs, or when anything was started or logged after the meeting began.
+- **End:** the meeting's own entry is stopped at the scheduled end and credited (`did-fast --points-only`): 1分/min, or 30/60 for a 25/50-min meeting that ran to its end. Stopped early = what ran. Already paid (⌥↵, d357) = skipped. Some other entry over it = nothing. Nothing at all over it = whole event backfilled.
+- **Never:** past days, d357, carving JM's entries, Todoist. Skipped and left for manual: declined, `Canceled:`, placeholder blocks (`SKIP_TITLE`), unmapped calendars, double-booked overlaps.
+- **Fails closed:** calendar or Toggl read failure, a 402 cooldown or an Outlook cache older than 90 min = the tick does nothing.
+- **Ledger:** `~/vault/z_meta/meeting-autolog/YYYY-MM-DD.json`, one terminal status per event, never retried. Log: `~/Library/Logs/meeting-autolog.log`.

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
-<!-- Meeting auto-log (2026-12-09): every 5 min, log today's ENDED, uncovered
-     calendar meetings to Toggl + Neon with a #auto tag; JM ^X's skipped ones in
+<!-- Meeting auto-log (2026-12-09): every minute: start a backdated timer when a
+     meeting begins, credit its points when it ends (#auto tag); JM ^X's skipped ones in
      janus (which reverses the points). tools/tg/meeting_autolog.py. Ix only.
      Install: cp to ~/Library/LaunchAgents, launchctl bootstrap gui/$(id -u) <plist> -->
 <dict>
@@ -27,7 +27,7 @@
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StartInterval</key>
-	<integer>300</integer>
+	<integer>60</integer>
 	<key>ProcessType</key>
 	<string>Background</string>
 	<key>StandardErrorPath</key>

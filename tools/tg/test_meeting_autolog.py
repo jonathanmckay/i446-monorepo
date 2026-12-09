@@ -95,16 +95,23 @@ def test_yesterday_event_never_logged():
 # ─── command ────────────────────────────────────────────────────────────────
 
 def test_command_strips_at_and_hash_and_tags_auto():
-    c = M.did_command(ev("Sync @foo #3, part 2", 9, dur=25))
+    e = ev("Sync @foo #3, part 2", 9, dur=25)
+    c = M.end_command(e, e["start_dt"], e["end_dt"], True)
     assert c.startswith("Sync foo 3 part 2 0900-0925 @i9")
     assert c.endswith("[30] #auto")
 
 
 # ─── run(): reads and writes ────────────────────────────────────────────────
 
-def _patch_run(monkeypatch, events, entries=None, toggl_err=None):
+def ent(desc, h, m, dur, running=False, id=7):
+    st = NOW.replace(hour=h, minute=m)
+    return {"start_dt": st, "end_dt": NOW if running else st + dtm.timedelta(minutes=dur),
+            "desc": desc, "id": id, "running": running}
+
+
+def _patch_run(monkeypatch, events, entries=None, toggl_err=None, now=NOW, paid=()):
     monkeypatch.setattr(M, "fetch_events", lambda ds: events)
-    calls = {"toggl": 0, "did": []}
+    calls = {"toggl": 0, "did": [], "tg": [], "stop": []}
 
     def fe(day):
         calls["toggl"] += 1
@@ -112,44 +119,111 @@ def _patch_run(monkeypatch, events, entries=None, toggl_err=None):
             raise toggl_err
         return entries or []
     monkeypatch.setattr(M, "fetch_entries", fe)
-    monkeypatch.setattr(M, "log_event", lambda e, d, n: calls["did"].append(e["title"])
-                        or {"status": "logged", "cmd": "x", "ids": ["1"]})
+    monkeypatch.setattr(M, "log_event", lambda cmd, d, n: calls["did"].append(cmd)
+                        or {"status": "logged", "cmd": cmd, "ids": ["1"]})
+    monkeypatch.setattr(J, "run_tg_fast", lambda cmd: calls["tg"].append(cmd) or "ok")
+    monkeypatch.setattr(M, "stop_at", lambda e, end: calls["stop"].append((e["id"], end)))
+    monkeypatch.setattr(M, "already_paid", lambda day, e: str(e["id"]) in paid)
 
     class FakeDT(dtm.datetime):
         @classmethod
         def now(cls, tz=None):
-            return NOW if tz else NOW.replace(tzinfo=None)
+            return now if tz else now.replace(tzinfo=None)
     monkeypatch.setattr(M.dt, "datetime", FakeDT)
     return calls
 
 
-def test_no_candidates_means_no_toggl_call(monkeypatch):
+def status(e):
+    return L.load(NOW.date())[L.event_key(e["title"], e["start_dt"], e["end_dt"])]["status"]
+
+
+def test_nothing_due_means_no_toggl_call(monkeypatch):
     calls = _patch_run(monkeypatch, [ev("Later", 14)])
     assert M.run() == 0 and calls["toggl"] == 0
 
 
-def test_failed_toggl_read_logs_nothing(monkeypatch, ledger_dir):
+def test_failed_toggl_read_does_nothing(monkeypatch, ledger_dir):
     calls = _patch_run(monkeypatch, [ev("Past", 9)], toggl_err=RuntimeError("402"))
     assert M.run() == 1
     assert calls["did"] == [] and L.load(NOW.date()) == {}
 
 
-def test_covered_recorded_uncovered_logged(monkeypatch):
-    covered, free = ev("Covered", 9), ev("Free", 10)
-    entry = {"start_dt": covered["start_dt"], "end_dt": covered["end_dt"], "desc": "x", "id": 5}
-    calls = _patch_run(monkeypatch, [covered, free], entries=[entry])
+def test_meeting_under_way_starts_backdated_timer(monkeypatch):
+    e = ev("Sync", 11, 45)
+    calls = _patch_run(monkeypatch, [e], entries=[ent("email", 11, 0, 0, running=True)])
     M.run()
-    assert calls["did"] == ["Free"]
-    led = L.load(NOW.date())
-    assert led[L.event_key("Covered", covered["start_dt"], covered["end_dt"])]["status"] == "covered"
-    assert led[L.event_key("Free", free["start_dt"], free["end_dt"])]["status"] == "logged"
+    assert calls["tg"] == ["1145 Sync @i9 #auto"] and status(e) == "started"
+
+
+def test_start_leaves_jms_own_meeting_timer(monkeypatch):
+    e = ev("Sync", 11, 45)
+    calls = _patch_run(monkeypatch, [e], entries=[ent("Sync", 11, 44, 0, running=True)])
+    M.run()
+    assert calls["tg"] == [] and status(e) == "tracked"
+
+
+def test_start_respects_a_timer_started_after_the_meeting_began(monkeypatch):
+    e = ev("Sync", 11, 45)
+    calls = _patch_run(monkeypatch, [e], entries=[ent("deep work", 11, 50, 0, running=True)])
+    M.run()
+    assert calls["tg"] == [] and status(e) == "user-timer"
+
+
+def test_future_meeting_never_started(monkeypatch):
+    calls = _patch_run(monkeypatch, [ev("Later", 14)])
+    M.run()
+    assert calls["tg"] == []
+
+
+def test_end_stops_running_timer_and_credits_speedy(monkeypatch):
+    e = ev("Sync", 11, 0, dur=25)                       # 1100-1125, now 1200
+    calls = _patch_run(monkeypatch, [e], entries=[ent("Sync", 11, 0, 0, running=True)])
+    M.run()
+    assert calls["stop"] == [(7, e["end_dt"])]
+    assert calls["did"] == ["Sync 1100-1125 @i9 [30] #auto"]
+
+
+def test_b2b_trimmed_entry_keeps_speedy_slot(monkeypatch):
+    e = ev("Sync", 11, 0, dur=25)
+    calls = _patch_run(monkeypatch, [e], entries=[ent("Sync", 11, 0, 24)])  # trimmed 1 min short
+    M.run()
+    assert calls["stop"] == []
+    assert calls["did"] == ["Sync 1100-1124 @i9 [30] #auto"]
+
+
+def test_left_early_credits_what_ran(monkeypatch):
+    e = ev("Sync", 11, 0, dur=50)
+    calls = _patch_run(monkeypatch, [e], entries=[ent("Sync", 11, 0, 20)])
+    M.run()
+    assert calls["did"] == ["Sync 1100-1120 @i9 [20] #auto"]
+
+
+def test_already_paid_entry_not_credited_again(monkeypatch):
+    e = ev("Sync", 10)
+    calls = _patch_run(monkeypatch, [e], entries=[ent("Sync", 10, 0, 30, id=9)], paid={"9"})
+    M.run()
+    assert calls["did"] == [] and status(e) == "paid"
+
+
+def test_other_entry_means_covered(monkeypatch):
+    e = ev("Sync", 10)
+    calls = _patch_run(monkeypatch, [e], entries=[ent("deep work", 10, 0, 30)])
+    M.run()
+    assert calls["did"] == [] and status(e) == "covered"
+
+
+def test_untouched_past_meeting_backfilled(monkeypatch):
+    e = ev("Free", 10)
+    calls = _patch_run(monkeypatch, [e])
+    M.run()
+    assert calls["did"] == ["Free 1000-1030 @i9 [30] #auto"] and status(e) == "logged"
 
 
 def test_second_run_is_idempotent(monkeypatch):
     calls = _patch_run(monkeypatch, [ev("Free", 10)])
     M.run()
     M.run()
-    assert calls["did"] == ["Free"]
+    assert len(calls["did"]) == 1
 
 
 # ─── janus ^X refund ────────────────────────────────────────────────────────
