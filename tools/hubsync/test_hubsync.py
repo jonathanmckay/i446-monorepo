@@ -1,7 +1,7 @@
 """hubsync reconcile tests against fake hub + Todoist clients.
 
-The fake hub enforces the real hub's rules that bite a sync: a repeated
-external_ref is a 409, and a locked record (Complete, Cancelled, Rejected,
+The fake hub enforces the real hub's rules that bite a sync: no status
+filter on list, no external_ref, and a locked record (Complete, Cancelled, Rejected,
 Pending Approval) rejects any non-status change with a 400."""
 from __future__ import annotations
 
@@ -35,15 +35,15 @@ class FakeHub:
         hid = next(_uuid)
         t = {"id": hid, "name": "", "scope": None, "planned_end": None,
              "status": "Evaluating", "assignee_id": None, "origin_id": JM,
-             "external_ref": None, "assignee_name": "Ian"}
+             "assignee_name": "Ian"}
         t.update(kw)
         self.tasks[hid] = t
         return t
 
-    def list_tasks(self, status=None, **f):
+    def list_tasks(self, **f):
+        assert "status" not in f
         (key, val), = f.items()
-        return [copy.deepcopy(t) for t in self.tasks.values()
-                if t[key] == val and (status is None or t["status"] in status)]
+        return [copy.deepcopy(t) for t in self.tasks.values() if t[key] == val]
 
     def get_task(self, hid):
         t = self.tasks.get(hid)
@@ -51,9 +51,7 @@ class FakeHub:
 
     def create_task(self, body):
         self.calls.append(("create", body))
-        for t in self.tasks.values():
-            if body.get("external_ref") and t["external_ref"] == body["external_ref"]:
-                return {"exists": t["id"]}
+        assert "external_ref" not in body
         return copy.deepcopy(self.add(**{k: v for k, v in body.items()
                                          if k not in ("task_type_id", "priority_id")}))
 
@@ -156,7 +154,7 @@ def test_todoist_task_for_ian_lands_in_hub_assigned(world):
     t = hub.tasks[hid]
     assert t["name"] == "Build SOP for r203"          # 分 never reach the hub
     assert t["assignee_id"] == IAN and t["status"] == "Assigned"
-    assert t["external_ref"] == f"todoist:{tid}" and t["planned_end"] == "2026-12-12"
+    assert t["planned_end"] == "2026-12-12"
     assert hub.calls[0][1]["priority_id"] == "p-high"
     assert "waiting" in todo.items[tid]["labels"]
 
@@ -179,15 +177,58 @@ def test_lost_state_does_not_duplicate(world):
     assert len(hub.tasks) == 1
 
 
-def test_crash_after_hub_create_adopts_on_409_without_reassigning(world):
+def _crash_after_post(hub):
+    """POST lands in the hub, then the process dies before saving the map."""
+    real = hub.create_task
+
+    def boom(body):
+        real(body)
+        raise SystemExit("crash")
+    hub.create_task = boom
+    return real
+
+
+def test_crash_after_hub_create_adopts_closed_orphan_without_reassigning(world):
     hub, todo, state, run = world
     tid = todo.add("Build SOP (30) [30]", ["hub", "ian"], due="2026-12-12")
-    hub.add(name="Build SOP", assignee_id=IAN, status="Complete",
-            external_ref=f"todoist:{tid}")
+    real = _crash_after_post(hub)
+    with pytest.raises(SystemExit):
+        run()
+    hub.create_task = real
+    (hid,) = hub.tasks
+    hub.tasks[hid]["status"] = "Complete"    # Ian finished it meanwhile
+    hub.calls.clear()
     run()
     assert len(hub.tasks) == 1
     assert not any(c[0] == "patch" and c[2] == {"status": "Assigned"} for c in hub.calls)
-    assert todo.items[tid]["checked"]   # Ian had already finished it
+    assert todo.items[tid]["checked"]
+    assert state["creating"] == {}
+
+
+def test_crash_after_hub_create_adopts_open_orphan_and_finishes(world):
+    hub, todo, state, run = world
+    tid = todo.add("Build SOP (30) [30]", ["hub", "ian"], due="2026-12-12")
+    real = _crash_after_post(hub)
+    with pytest.raises(SystemExit):
+        run()
+    hub.create_task = real
+    todo.edit(tid, content="Build SOP renamed (30) [30]")  # rename between passes
+    run()
+    (hid,) = hub.tasks
+    assert hub.tasks[hid]["status"] == "Assigned"
+    assert _hub_id(todo, tid) == hid and "waiting" in todo.items[tid]["labels"]
+    run()
+    assert hub.tasks[hid]["name"] == "Build SOP renamed"
+
+
+def test_same_name_tasks_do_not_share_an_orphan(world):
+    hub, todo, state, run = world
+    a = todo.add("Pay rent (5) [5]", ["hub", "ian"], due="2026-12-12")
+    b = todo.add("Pay rent (5) [5]", ["hub", "ian"], due="2026-12-12")
+    run()
+    assert len(hub.tasks) == 2 and _hub_id(todo, a) != _hub_id(todo, b)
+    run({})          # lost state: both adopt their own task by URL
+    assert len(hub.tasks) == 2
 
 
 def test_ian_completes_closes_todoist_without_points_path(world):
@@ -225,7 +266,6 @@ def test_hub_task_for_jm_appears_and_did_fast_close_completes_it(world):
     assert todo.items[tid]["labels"] == ["m5x2", "hub"]
     assert todo.items[tid]["due"]["date"] == "2026-12-10"
     run()
-    assert hub.tasks[hid]["external_ref"] == f"todoist:{tid}"
     todo.edit(tid, checked=True)       # dtd swipe -> did-fast close
     run()
     assert hub.tasks[hid]["status"] == "Complete"

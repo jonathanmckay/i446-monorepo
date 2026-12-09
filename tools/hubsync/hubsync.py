@@ -3,8 +3,15 @@
 
 Design: ~/vault/m5x2/hub-dtd-task-api-proposal.md. Runs every 2 minutes on Ix
 (launchd com.jm.hubsync). Exits quietly until ~/files/i447/secrets/m5x2-hub.env
-exists, so it can be deployed before the hub side (bearer tokens,
-task.external_ref) ships.
+holds HUB_SESSION or HUB_TOKEN.
+
+Auth (m5x2-platform#210, 2026-12-08): the hub has no API tokens or
+task.external_ref yet. HUB_SESSION is JM's hub.m5x2.com `session` cookie
+(a 30-day login JWT, sent as `Cookie: session=...`). It is a full login:
+keep it in the secrets env file only. HUB_TOKEN (Bearer) takes over once the
+hub ships tokens. Without external_ref, the Todoist<->hub id map lives only in
+state plus the hub URL in the Todoist description; a hub create writes an
+intent first, so a crash between POST and save is adopted, never re-POSTed.
 
 What syncs
 - Todoist -> hub: open, non-recurring tasks labelled `hub` plus exactly one
@@ -146,7 +153,6 @@ def hub_view(task: dict) -> dict:
         "due": (task.get("planned_end") or "")[:10] or None,
         "status": task.get("status") or "Evaluating",
         "assignee_id": task.get("assignee_id"),
-        "external_ref": task.get("external_ref"),
     }
 
 
@@ -182,10 +188,12 @@ def qualify(view: dict, people: dict) -> tuple[str | None, str | None]:
 # --- clients ----------------------------------------------------------------
 
 class HubClient:
-    def __init__(self, base_url: str, token: str):
+    def __init__(self, base_url: str, session: str | None = None,
+                 token: str | None = None):
         self.base = base_url.rstrip("/")
         self.api = f"{self.base}/api/work-management"
-        self.token = token
+        self.auth = ({"Authorization": f"Bearer {token}"} if token
+                     else {"Cookie": f"session={session}"})
 
     def _req(self, method: str, path: str, body: dict | None = None, params=None):
         url = f"{self.api}{path}"
@@ -193,7 +201,7 @@ class HubClient:
             url += "?" + urllib.parse.urlencode(params, doseq=True)
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(url, data=data, method=method, headers={
-            "Authorization": f"Bearer {self.token}",
+            **self.auth,
             "Content-Type": "application/json",
             "Accept": "application/json",
         })
@@ -208,7 +216,24 @@ class HubClient:
             raise HubError(e.code, text)
 
     def list_tasks(self, **params) -> list[dict]:
-        return self._req("GET", "/tasks", params=params)["items"]
+        """Every task matching the filters, all statuses (the hub has no
+        status filter). Pages until an empty page, a reached `total`, or a
+        page of ids already seen (a server that ignores `page`)."""
+        out: dict = {}
+        page = 1
+        while page <= 100:
+            r = self._req("GET", "/tasks",
+                          params={**params, "page": page, "page_size": 100})
+            items = r.get("items", []) if isinstance(r, dict) else (r or [])
+            fresh = [t for t in items if str(t["id"]) not in out]
+            if not fresh:
+                break
+            out.update((str(t["id"]), t) for t in fresh)
+            total = r.get("total") if isinstance(r, dict) else None
+            if total is not None and len(out) >= total:
+                break
+            page += 1
+        return list(out.values())
 
     def get_task(self, hub_id: str) -> dict | None:
         try:
@@ -219,16 +244,7 @@ class HubClient:
             raise
 
     def create_task(self, body: dict) -> dict:
-        """Returns the created task, or {"exists": id} on a repeated ref."""
-        try:
-            return self._req("POST", "/tasks", body)
-        except HubError as e:
-            if e.status == 409:
-                try:
-                    return {"exists": json.loads(e.body)["id"]}
-                except (ValueError, KeyError):
-                    pass
-            raise
+        return self._req("POST", "/tasks", body)
 
     def patch_task(self, hub_id: str, body: dict) -> dict:
         return self._req("PATCH", f"/tasks/{hub_id}", body)
@@ -309,6 +325,7 @@ class Syncer:
         self.maps: dict = state.setdefault("mappings", {})
         self.pending: dict = state.setdefault("pending", {})
         self.warned: dict = state.setdefault("warned", {})
+        self.creating: dict = state.setdefault("creating", {})
         self.errors = 0
 
     # identity helpers
@@ -338,7 +355,7 @@ class Syncer:
     def run(self) -> None:
         self._pull_todoist()
         hub_tasks = self._pull_hub()
-        self._create_hub_tasks()
+        self._create_hub_tasks(hub_tasks)
         self._create_todoist_tasks(hub_tasks)
         for tid in list(self.maps):
             m = self.maps[tid]
@@ -384,10 +401,10 @@ class Syncer:
     def _pull_hub(self) -> dict:
         tasks: dict = {}
         for key in ("assignee_id", "origin_id"):
-            for t in self.hub.list_tasks(**{key: self.jm, "status": OPEN_STATUSES}):
+            for t in self.hub.list_tasks(**{key: self.jm}):
                 tasks[str(t["id"])] = t
         hub_idx = self._hub_index()
-        # Mapped tasks outside both open lists (closed, or reassigned away).
+        # Mapped tasks outside both lists (reassigned away from JM's view).
         for hid, tid in hub_idx.items():
             m = self.maps[tid]
             if hid in tasks:
@@ -399,20 +416,6 @@ class Syncer:
                 self._warn_once(tid, "the hub task is no longer visible to JM")
                 continue
             tasks[hid] = t
-        # Hub-side bootstrap: tasks that point at a Todoist id we don't map.
-        for hid, t in list(tasks.items()):
-            ref = t.get("external_ref") or ""
-            if hid in hub_idx or not ref.startswith("todoist:"):
-                continue
-            tid = ref.split(":", 1)[1]
-            if tid in self.maps:
-                continue
-            item = self.todo.get(tid)
-            if item is None:
-                continue
-            self.maps[tid] = {"hub_id": hid, "origin": "unknown",
-                              "todo": todo_view(item), "snap": None}
-            self.pending.pop(tid, None)
         return tasks
 
     def _priority_id(self, todoist_priority: int) -> str:
@@ -420,10 +423,41 @@ class Syncer:
         idx = min(max(4 - int(todoist_priority or 1), 0), len(prios) - 1)
         return prios[idx]
 
-    def _create_hub_tasks(self) -> None:
+    def _find_orphan(self, intent: dict, hub_tasks: dict, claimed: set) -> str | None:
+        """A hub task POSTed by an earlier pass that crashed before saving
+        the mapping: same name and assignee as the intent, created by JM,
+        not mapped or claimed. Any status: Ian may have closed it already."""
+        for hid, t in hub_tasks.items():
+            if hid in claimed:
+                continue
+            if t.get("origin_id") not in (None, self.jm):
+                continue
+            if t.get("name") == intent["name"] and t.get("assignee_id") == intent["assignee_id"]:
+                return hid
+        return None
+
+    def _finish_create(self, tid: str, hid: str, view: dict, task: dict) -> None:
+        """Steps after the POST: Assigned, hub URL + waiting into Todoist.
+        Skipped for a closed adopted orphan; reconcile closes Todoist."""
+        if task.get("status") in ("Evaluating", "Pending Assignment"):
+            task = self.hub.patch_task(hid, {"status": "Assigned"})
+        if task.get("status") in LOCKED:
+            return
+        labels = [l for l in view["labels"] if l != WAITING_LABEL] + [WAITING_LABEL]
+        self.todo.update(tid, description=with_url_line(self._url(hid), view["notes"]),
+                         labels=labels)
+        view = dict(view, labels=labels)
+        self.maps[tid]["todo"] = view
+        self.maps[tid]["snap"] = self._snap_from(hub_view(task), view)
+
+    def _create_hub_tasks(self, hub_tasks: dict) -> None:
+        claimed = set(self._hub_index())
+        for tid in [t for t in self.creating if t not in self.pending]:
+            self.creating.pop(tid)
         for tid, view in list(self.pending.items()):
             if tid in self.maps:
                 self.pending.pop(tid)
+                self.creating.pop(tid, None)
                 continue
             person, reason = qualify(view, self.people)
             if person is None:
@@ -431,40 +465,44 @@ class Syncer:
                     self._warn_once(tid, reason)
                 if not view["open"] or SYNC_LABEL not in view["labels"]:
                     self.pending.pop(tid)
+                    self.creating.pop(tid, None)
                 continue
-            item = self.todo.get(tid) or {}
-            body = {
-                "task_type_id": self.cfg["task_type_id"],
-                "name": view["name"],
-                "assignee_id": self.people[person]["personnel_id"],
-                "priority_id": self._priority_id(item.get("priority", 1)),
-                "planned_end": view["due"],
-                "scope": view["notes"] or None,
-                "external_ref": f"todoist:{tid}",
-            }
             try:
-                created = self.hub.create_task(body)
-                if "exists" in created:
-                    # A retry after a crash: adopt it, never redo the create
-                    # steps (it may be Complete by now).
-                    hid = str(created["exists"])
-                    self.maps[tid] = {"hub_id": hid, "origin": "todoist",
-                                      "todo": view, "snap": None}
+                intent = self.creating.get(tid)
+                hid = self._find_orphan(intent, hub_tasks, claimed) if intent else None
+                if hid:
+                    claimed.add(hid)
+                    self.maps[tid] = {"hub_id": hid, "origin": "todoist", "todo": view,
+                                      "snap": None}
                     self.pending.pop(tid)
+                    self.creating.pop(tid)
                     self.save(self.state)
+                    self._finish_create(tid, hid, view, hub_tasks[hid])
+                    log(f"adopted orphan hub task {hid} for todoist {tid}")
                     continue
+                item = self.todo.get(tid) or {}
+                body = {
+                    "task_type_id": self.cfg["task_type_id"],
+                    "name": view["name"],
+                    "assignee_id": self.people[person]["personnel_id"],
+                    "priority_id": self._priority_id(item.get("priority", 1)),
+                    "planned_end": view["due"],
+                    "scope": view["notes"] or None,
+                }
+                # Intent before POST: a crash after the hub saved the task is
+                # adopted next pass instead of POSTed twice.
+                self.creating[tid] = {"name": body["name"],
+                                      "assignee_id": body["assignee_id"]}
+                self.save(self.state)
+                created = self.hub.create_task(body)
                 hid = str(created["id"])
+                claimed.add(hid)
                 self.maps[tid] = {"hub_id": hid, "origin": "todoist", "todo": view,
                                   "snap": None}
                 self.pending.pop(tid)
+                self.creating.pop(tid)
                 self.save(self.state)
-                task = self.hub.patch_task(hid, {"status": "Assigned"})
-                labels = [l for l in view["labels"] if l != WAITING_LABEL] + [WAITING_LABEL]
-                self.todo.update(tid, description=with_url_line(self._url(hid), view["notes"]),
-                                 labels=labels)
-                view = dict(view, labels=labels)
-                self.maps[tid]["todo"] = view
-                self.maps[tid]["snap"] = self._snap_from(hub_view(task), view)
+                self._finish_create(tid, hid, view, created)
                 log(f"created hub task {hid} for todoist {tid} ({person}): {view['name']}")
             except HubAuthError:
                 raise
@@ -477,7 +515,7 @@ class Syncer:
         for hid, t in hub_tasks.items():
             if hid in hub_idx or t.get("assignee_id") != self.jm:
                 continue
-            if t.get("status") in TERMINAL or t.get("external_ref"):
+            if t.get("status") not in OPEN_STATUSES:
                 continue
             h = hub_view(t)
             try:
@@ -488,10 +526,10 @@ class Syncer:
                     due_date=h["due"] or self.today.isoformat())
                 tid = str(item["id"])
                 view = todo_view(item)
-                # Save before the external_ref PATCH: a crash between the two
-                # must not create the Todoist task twice.
+                # A crash before this save is recovered by _pull_todoist:
+                # the new task arrives in the next sync delta with the hub URL.
                 self.maps[tid] = {"hub_id": hid, "origin": "hub", "todo": view,
-                                  "snap": self._snap_from(h, view), "ref_pending": True}
+                                  "snap": self._snap_from(h, view)}
                 self.save(self.state)
                 log(f"created todoist {tid} for hub task {hid}: {h['name']}")
             except Exception as e:  # noqa: BLE001
@@ -515,10 +553,6 @@ class Syncer:
             # closes Todoist and a closed Todoist task completes the hub one.
             m["snap"] = dict(self._snap_from(h, t), status=None, open=True)
         s = m["snap"]
-
-        if m.get("ref_pending") and h["status"] not in LOCKED:
-            task = self.hub.patch_task(m["hub_id"], {"external_ref": f"todoist:{tid}"})
-            m.pop("ref_pending", None)
 
         # 1. status
         if h["status"] != s["status"] and h["status"] in TERMINAL:
@@ -641,10 +675,12 @@ def raise_auth_card(state: dict, detail: str) -> None:
     import todoist  # lib/todoist.py
 
     t = todoist.create_task(
-        "😈 hubsync: hub rejected the API token, fix m5x2-hub.env (10) [20]",
+        "😈 hubsync: hub login expired, refresh HUB_SESSION (10) [20]",
         labels=["i447"], due_string="today",
         description=f"hubsync on Ix got 401 from the hub: {detail[:200]}\n"
-                    f"Token lives in ~/files/i447/secrets/m5x2-hub.env (HUB_TOKEN). "
+                    f"Sign in at https://hub.m5x2.com, copy the `session` cookie "
+                    f"(DevTools > Application > Cookies) into HUB_SESSION in "
+                    f"~/files/i447/secrets/m5x2-hub.env. Lasts 30 days. "
                     f"Log: /tmp/hubsync.log")
     state["auth_alert_id"] = str(t["id"])
 
@@ -682,7 +718,10 @@ def main(argv: list[str]) -> int:
     env = load_env()
     if env is None:
         return 0  # hub side not live yet; nothing to do
-    hub = HubClient(env.get("HUB_BASE_URL", "https://hub.m5x2.com/m5x2"), env["HUB_TOKEN"])
+    if not (env.get("HUB_SESSION") or env.get("HUB_TOKEN")):
+        return 0
+    hub = HubClient(env.get("HUB_BASE_URL", "https://hub.m5x2.com/m5x2"),
+                    session=env.get("HUB_SESSION"), token=env.get("HUB_TOKEN"))
     if argv[:1] == ["people"]:
         fill_people(hub)
         return 0
