@@ -688,11 +688,14 @@ def raise_auth_card(state: dict, detail: str) -> None:
 
 
 LOGIN_BACKOFF = 6 * 3600
+AUTOLOGIN_FLAG = Path.home() / ".config/hubsync/autologin"
 
 
 def refresh_login(state: dict) -> bool:
     """Run hublogin.py (headless Chrome) at most once per LOGIN_BACKOFF after
     a failure. True when HUB_SESSION was refreshed."""
+    if not AUTOLOGIN_FLAG.exists():
+        return False   # JM opts in: touch ~/.config/hubsync/autologin
     last = state.get("login_failed_at") or 0
     if time.time() - last < LOGIN_BACKOFF:
         return False
