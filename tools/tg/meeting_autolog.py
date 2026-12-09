@@ -287,7 +287,7 @@ def call_end_for(ev: dict, spans: list, now: dt.datetime):
 def run_did(cmd: str) -> tuple[str, dict | None]:
     import janus as J
     import janus_done
-    proc = subprocess.run(J._did_argv(cmd, ("--points-only",)), env=janus_done.did_env(None),
+    proc = subprocess.run(J._did_argv(cmd, ("--points-only", "--no-stop")), env=janus_done.did_env(None),
                           capture_output=True, text=True, timeout=DID_TIMEOUT,
                           stdin=subprocess.DEVNULL)
     data = None

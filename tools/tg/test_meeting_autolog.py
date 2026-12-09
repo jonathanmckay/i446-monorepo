@@ -362,3 +362,13 @@ def test_in_person_meeting_ends_on_calendar():
     mine = ent("Sync", 10, 0, 0, running=True)
     r = M.handle_end(e, [mine], NOW.date(), 1, True, (True, []), at(10, 28))
     assert r["cmd"] == "Sync 1000-1025 @i9 [30] #auto"
+
+
+def test_did_fast_never_stops_a_running_timer(monkeypatch):
+    """2026-12-09: crediting 'Deep Dive (1)' fuzzy-matched and stopped the
+    running 'Deep Dive (2)' meeting timer. The job stops its own entry itself."""
+    seen = []
+    monkeypatch.setattr(M.subprocess, "run", lambda args, **kw: seen.append(args)
+                        or subprocess.CompletedProcess(args, 0, "", ""))
+    M.run_did("x 1000-1030 @i9 [30] #auto")
+    assert "--no-stop" in seen[0] and "--points-only" in seen[0]

@@ -4759,6 +4759,13 @@ def main():
     past_ok = "--past-ok" in argv
     if past_ok:
         argv = [a for a in argv if a != "--past-ok"]
+    # --no-stop: never stop a running timer (step 3b's name match). The meeting
+    # auto-logger (tools/tg/meeting_autolog.py) stops its own entry itself; on
+    # 2026-12-09 crediting "Deep Dive (1)" fuzzy-matched and stopped the
+    # running "Deep Dive (2)" meeting timer.
+    no_stop = "--no-stop" in argv
+    if no_stop:
+        argv = [a for a in argv if a != "--no-stop"]
     # --rate: the [N] was computed from a typed per-minute rate (janus points
     # prompt ".5/m"), so the credit is still per-minute and may be split per
     # block (split_results_by_block) like an inferred minutes credit.
@@ -4956,7 +4963,8 @@ def main():
     all_ids = [str(r.todoist_task["id"]) for r in fast
                if getattr(r, "todoist_task", None) and r.todoist_task.get("id")]
     toggl_stop = (stop_matching_toggl(all_names, all_ids)
-                  if all_names and not points_log_run and not past_target else None)
+                  if all_names and not points_log_run and not past_target
+                  and not no_stop else None)
     apply_timer_minutes(fast, toggl_stop)
     target_date = items[0].target_date or f"{_daytime.today().month}/{_daytime.today().day}"
     if not past_target:
