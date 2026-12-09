@@ -13,9 +13,9 @@ START  a meeting under way gets a timer backdated to its start (tg-fast,
        choice stands).
 END    an ended meeting's own entry (same title) gets its points via did-fast
        --points-only: still running → stopped at the scheduled end first, then
-       credited start→end; stopped early → what actually ran. Speedy 25/50-min
-       meetings keep 30/60 when the entry reached the scheduled end (within
-       END_SLACK_MIN; a b2b's next start trims it 1 min short). Entries JM has
+       credited start→end; stopped early → what actually ran. Points are
+       always the CALENDAR length (speedy 25/50 → 30/60), never the time
+       spent, so ending early is free (JM 2026-12-09). Entries JM has
        already been paid for (⌥↵, d357 finalize: entry_points) are skipped.
        No own entry but another entry overlaps → covered (nothing credited).
        Nothing overlaps at all (job was down) → the whole event is backfilled.
@@ -187,16 +187,16 @@ def own_entry(ev: dict, entries: list[dict]) -> dict | None:
     return max(mine, key=lambda e: e["start_dt"]) if mine else None
 
 
-def end_command(ev: dict, start: dt.datetime, end: dt.datetime, reached_end: bool) -> str:
-    """Credit the meeting's own entry over [start, end]: 1分 per minute that
-    ran (janus MEETING_RATE), never less than the speedy slot of the
-    SCHEDULED length when the entry reached the scheduled end."""
+def end_command(ev: dict, start: dt.datetime, end: dt.datetime, reached_end: bool = True) -> str:
+    """Credit the meeting's own entry over [start, end] (the time actually
+    spent) with the SCHEDULED length's points: 1分/min of the calendar slot,
+    or its speedy 30/60 for a 25/50-min meeting. JM 2026-12-09: "I want to
+    incentivise meetings ending early, so the points should be the calendar
+    duration of the meeting, not the actual duration." Ending early costs
+    nothing; running over earns nothing."""
     import janus as J
-    from neon.rates import speedy_meeting_points
-    ran = J._hhmm_span_min(start, end)
-    sched = J._hhmm_span_min(ev["start_dt"], ev["end_dt"])
-    pts = max((speedy_meeting_points(sched) or 0) if reached_end else 0,
-              speedy_meeting_points(ran) or ran)
+    from neon.rates import meeting_points
+    pts = meeting_points(J._hhmm_span_min(ev["start_dt"], ev["end_dt"]))
     code = J.gcal_project_code(ev)
     return (f"{clean_title(ev['title'])} {start:%H%M}-{end:%H%M}"
             f"{f' @{code}' if code else ''} [{pts}] #{L.AUTO_TAG}")

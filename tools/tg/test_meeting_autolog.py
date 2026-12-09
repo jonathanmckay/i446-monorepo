@@ -192,11 +192,11 @@ def test_b2b_trimmed_entry_keeps_speedy_slot(monkeypatch):
     assert calls["did"] == ["Sync 1100-1124 @i9 [30] #auto"]
 
 
-def test_left_early_credits_what_ran(monkeypatch):
+def test_left_early_still_gets_calendar_points(monkeypatch):
     e = ev("Sync", 11, 0, dur=50)
     calls = _patch_run(monkeypatch, [e], entries=[ent("Sync", 11, 0, 20)])
     M.run()
-    assert calls["did"] == ["Sync 1100-1120 @i9 [20] #auto"]
+    assert calls["did"] == ["Sync 1100-1120 @i9 [60] #auto"]
 
 
 def test_already_paid_entry_not_credited_again(monkeypatch):
@@ -334,7 +334,7 @@ def test_end_waits_while_call_runs_over_then_uses_hangup(monkeypatch):
                         at(10, 40))["status"] == "wait"
     r = M.handle_end(e, [mine], NOW.date(), 1, True, (True, [(at(9, 59), at(10, 41))]),
                      at(10, 43))
-    assert r["cmd"] == "Sync 1000-1041 @i9 [41] #auto"
+    assert r["cmd"] == "Sync 1000-1041 @i9 [30] #auto"
 
 
 def test_end_overrun_capped():
@@ -352,11 +352,11 @@ def test_end_waits_out_a_reconnect():
     assert r["status"] == "wait"
 
 
-def test_left_call_early_credits_call_time():
+def test_left_call_early_logs_call_time_calendar_points():
     e = ev("Sync", 10, 0, dur=50)
     mine = ent("Sync", 10, 0, 0, running=True)
     r = M.handle_end(e, [mine], NOW.date(), 1, True, (True, [(at(10, 0), at(10, 20))]), at(10, 52))
-    assert r["cmd"] == "Sync 1000-1020 @i9 [20] #auto"
+    assert r["cmd"] == "Sync 1000-1020 @i9 [60] #auto"
 
 
 def test_in_person_meeting_ends_on_calendar():

@@ -85,7 +85,13 @@ def speedy_meeting_points(minutes) -> int | None:
 
 def meeting_points(minutes) -> int:
     """What a logged meeting of `minutes` is worth: the speedy-meeting value
-    when it applies, else the minutes themselves."""
+    when it applies, else the minutes themselves.
+
+    Pass the CALENDAR length, not the time spent (JM 2026-12-09: "I want to
+    incentivise meetings ending early, so the points should be the calendar
+    duration of the meeting, not the actual duration"). Ending early costs
+    nothing; running over earns nothing. Rule text: vault
+    g245/neon-habit-principles/fen.md (Meta)."""
     return speedy_meeting_points(minutes) or int(minutes or 0)
 
 
