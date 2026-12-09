@@ -36,7 +36,11 @@ Rules
   Rejected, Pending Approval) or while the Todoist task is closed; they wait.
 - Hub 401 raises one 😈 Todoist card; it clears on the next good pass.
 
-Usage: hubsync.py | hubsync.py people   (fill people.json ids)
+Sign-in: hublogin.py refreshes HUB_SESSION through Ix Chrome's Google login
+whenever it is missing or the hub says 401 (6h backoff after a failure).
+JM's personnel id and node path come from /api/auth/me.
+
+Usage: hubsync.py | hubsync.py people   (refill people.json ids)
 """
 from __future__ import annotations
 
@@ -675,17 +679,65 @@ def raise_auth_card(state: dict, detail: str) -> None:
     import todoist  # lib/todoist.py
 
     t = todoist.create_task(
-        "😈 hubsync: hub login expired, refresh HUB_SESSION (10) [20]",
+        "😈 hubsync: hub sign-in failed, check Ix Chrome Google login (10) [20]",
         labels=["i447"], due_string="today",
-        description=f"hubsync on Ix got 401 from the hub: {detail[:200]}\n"
-                    f"Sign in at https://hub.m5x2.com, copy the `session` cookie "
-                    f"(DevTools > Application > Cookies) into HUB_SESSION in "
-                    f"~/files/i447/secrets/m5x2-hub.env. Lasts 30 days. "
-                    f"Log: /tmp/hubsync.log")
+        description=f"hubsync on Ix could not get a hub session: {detail[:200]}\n"
+                    f"hublogin.py signs in through Ix Chrome 'Profile 1' (mckay@m5c7.com) "
+                    f"via Google. Screenshot: /tmp/hublogin-fail.png. Log: /tmp/hubsync.log")
     state["auth_alert_id"] = str(t["id"])
 
 
-def bootstrap_cfg(hub: HubClient, env: dict, state: dict) -> dict:
+LOGIN_BACKOFF = 6 * 3600
+
+
+def refresh_login(state: dict) -> bool:
+    """Run hublogin.py (headless Chrome) at most once per LOGIN_BACKOFF after
+    a failure. True when HUB_SESSION was refreshed."""
+    last = state.get("login_failed_at") or 0
+    if time.time() - last < LOGIN_BACKOFF:
+        return False
+    import subprocess
+
+    r = subprocess.run([sys.executable, str(HERE / "hublogin.py")],
+                       capture_output=True, text=True, timeout=180)
+    if r.returncode == 0:
+        state.pop("login_failed_at", None)
+        log("hub session refreshed by hublogin")
+        return True
+    state["login_failed_at"] = time.time()
+    log(f"hublogin failed: {r.stderr.strip()[-300:]}")
+    raise_auth_card(state, r.stderr.strip()[-200:])
+    return False
+
+
+def whoami(env: dict) -> dict:
+    """/api/auth/me (not node-scoped): JM's personnel id and fleet_path."""
+    hub = HubClient("https://hub.m5x2.com", session=env.get("HUB_SESSION"),
+                    token=env.get("HUB_TOKEN"))
+    hub.api = "https://hub.m5x2.com/api/auth"
+    return hub._req("GET", "/me") or {}
+
+
+def resolve_identity(env: dict, state: dict) -> dict:
+    ident = state.get("identity") or {}
+    if env.get("HUB_JM_PERSONNEL_ID"):
+        ident["jm_id"] = env["HUB_JM_PERSONNEL_ID"]
+    if env.get("HUB_BASE_URL"):
+        ident["base_url"] = env["HUB_BASE_URL"]
+    if not ident.get("jm_id") or not ident.get("base_url"):
+        me = whoami(env)
+        log(f"auth/me keys: {sorted(me)}")
+        pid = me.get("personnel_id") or me.get("personnelId") or me.get("id")
+        fleet = (me.get("fleet_path") or "m5x2").strip("/")
+        ident.setdefault("jm_id", str(pid) if pid else None)
+        ident.setdefault("base_url", f"https://hub.m5x2.com/{fleet}")
+        if not ident["jm_id"]:
+            raise RuntimeError("auth/me returned no personnel id; set HUB_JM_PERSONNEL_ID")
+    state["identity"] = ident
+    return ident
+
+
+def bootstrap_cfg(hub: HubClient, ident: dict, env: dict, state: dict) -> dict:
     cache = state.get("cfg") or {}
     if not cache.get("priorities") or not cache.get("task_type_id"):
         prios = [str(p["id"]) for p in hub.priorities()][:4]
@@ -696,8 +748,7 @@ def bootstrap_cfg(hub: HubClient, env: dict, state: dict) -> dict:
                             str(types[0]["id"]))
         cache = {"priorities": prios, "task_type_id": tt}
         state["cfg"] = cache
-    return {**cache, "jm_id": env["HUB_JM_PERSONNEL_ID"],
-            "base_url": env.get("HUB_BASE_URL", "https://hub.m5x2.com/m5x2")}
+    return {**cache, "jm_id": ident["jm_id"], "base_url": ident["base_url"]}
 
 
 def fill_people(hub: HubClient) -> None:
@@ -708,33 +759,47 @@ def fill_people(hub: HubClient) -> None:
         hits = [o for o in opts if want in json.dumps(o).lower()]
         if len(hits) == 1:
             p["personnel_id"] = str(hits[0]["id"])
-            print(f"{key}: {hits[0]}")
+            log(f"people: {key} -> {hits[0].get('name') or hits[0]['id']}")
         else:
-            print(f"{key}: {len(hits)} matches for {want!r}, left as is")
+            log(f"people: {key}: {len(hits)} matches for {want!r}, left as is")
     PEOPLE_PATH.write_text(json.dumps(people, indent=2, ensure_ascii=False) + "\n")
 
 
-def main(argv: list[str]) -> int:
-    env = load_env()
-    if env is None:
-        return 0  # hub side not live yet; nothing to do
-    if not (env.get("HUB_SESSION") or env.get("HUB_TOKEN")):
-        return 0
-    hub = HubClient(env.get("HUB_BASE_URL", "https://hub.m5x2.com/m5x2"),
-                    session=env.get("HUB_SESSION"), token=env.get("HUB_TOKEN"))
-    if argv[:1] == ["people"]:
+def run_pass(env: dict, state: dict, argv: list[str]) -> None:
+    ident = resolve_identity(env, state)
+    hub = HubClient(ident["base_url"], session=env.get("HUB_SESSION"),
+                    token=env.get("HUB_TOKEN"))
+    people = load_json(PEOPLE_PATH, {})
+    if argv[:1] == ["people"] or any(not p.get("personnel_id") for p in people.values()):
         fill_people(hub)
-        return 0
-    state = load_json(STATE_PATH, {})
+        if argv[:1] == ["people"]:
+            return
     todo = TodoistClient(TODOIST_TOKEN_FILE.read_text().strip())
+    cfg = bootstrap_cfg(hub, ident, env, state)
+    Syncer(hub, todo, state, load_json(PEOPLE_PATH, {}), cfg, save=save_state).run()
+
+
+def main(argv: list[str]) -> int:
+    state = load_json(STATE_PATH, {})
     try:
-        cfg = bootstrap_cfg(hub, env, state)
-        syncer = Syncer(hub, todo, state, load_json(PEOPLE_PATH, {}), cfg,
-                        save=save_state)
-        syncer.run()
+        env = load_env() or {}
+        if not (env.get("HUB_SESSION") or env.get("HUB_TOKEN")):
+            if not refresh_login(state):
+                return 0
+            env = load_env() or {}
+        try:
+            run_pass(env, state, argv)
+        except HubAuthError as e:
+            log(f"hub 401: {e}")
+            if env.get("HUB_TOKEN"):
+                raise_auth_card(state, str(e))   # tokens can't self-renew
+                return 0
+            if not refresh_login(state):          # carded inside on failure
+                return 0
+            run_pass(load_env() or {}, state, argv)
         state.pop("auth_alert_id", None)
     except HubAuthError as e:
-        log(f"hub 401: {e}")
+        log(f"hub 401 after fresh login: {e}")
         raise_auth_card(state, str(e))
     finally:
         save_state(state)
