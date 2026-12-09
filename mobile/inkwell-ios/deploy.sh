@@ -84,6 +84,20 @@ if [ "$VERB" = watchbuild ] || [ "$VERB" = watch ]; then
   } > "$LOG" 2>&1
   exit 0
 fi
+# App Store Connect API key (2026-12-09): lets -allowProvisioningUpdates mint
+# profiles with no Xcode account signed in (HealthKit needed a new explicit
+# janus profile; the launchd context reported "No Accounts"). Optional:
+# ~/files/i447/secrets/asc/asc.env with ASC_KEY_ID + ASC_ISSUER_ID, beside
+# AuthKey_<ASC_KEY_ID>.p8 (developer portal: Users and Access → Integrations
+# → App Store Connect API, role Developer).
+ASC_DIR="$HOME/files/i447/secrets/asc"
+AUTH=()
+if [ -f "$ASC_DIR/asc.env" ]; then
+  # shellcheck disable=SC1091
+  . "$ASC_DIR/asc.env"
+  [ -f "$ASC_DIR/AuthKey_${ASC_KEY_ID}.p8" ] && AUTH=(-authenticationKeyPath "$ASC_DIR/AuthKey_${ASC_KEY_ID}.p8" \
+    -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+fi
 SCHEMES=$(head -1 "$TRIGGER" 2>/dev/null)
 [ -z "$SCHEMES" ] && SCHEMES="janus dtd"
 {
@@ -92,7 +106,7 @@ SCHEMES=$(head -1 "$TRIGGER" 2>/dev/null)
   for s in $SCHEMES; do
     echo "--- build $s ---"
     if xcodebuild -project Inkwell.xcodeproj -scheme "$s" -destination "generic/platform=iOS" \
-         -allowProvisioningUpdates -derivedDataPath build/DerivedData build 2>&1 \
+         -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} -derivedDataPath build/DerivedData build 2>&1 \
          | grep -iE "errSec|CodeSign failed|BUILD SUCCEEDED|BUILD FAILED|error:"; then :; fi
     echo "--- install $s ---"
     # The first install of a run often hits CoreDeviceError 4000 while the
