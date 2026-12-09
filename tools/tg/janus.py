@@ -73,7 +73,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path("~/i446-monorepo/lib").expanduser()))
 import gcal_client  # noqa: E402
 from neon import excel as neon_excel  # noqa: E402
-from neon.rates import speedy_meeting_points  # noqa: E402  25m→30 / 50m→60 meetings
+from neon.rates import meeting_points, speedy_meeting_points  # noqa: E402  meetings: calendar length, 25m→30 / 50m→60
 import entry_points  # noqa: E402  分 per entry, shared across clients and hosts
 import janus_done  # noqa: E402  /done points paths, shared with mobile.py
 import meeting_autolog_ledger  # noqa: E402  auto-logged meetings (^X refunds)
@@ -7238,19 +7238,42 @@ def _hhmm_span_min(start: dt.datetime, end: dt.datetime) -> int:
 
 def _speedy_meeting_tag(desc: str, start: dt.datetime, end: dt.datetime,
                         is_meeting: bool | None = None) -> str:
-    """Suffix ' [30]' / ' [60]' when a MEETING's HHMM span is a speedy-meeting
-    length (25 / 50 — Outlook ends them 5 min early), else "". 2026-10-22,
-    JM: "logging a 25m meeting should be marked as worth 30". A meeting is a
-    calendar event (callers pass is_meeting=True) or an entry whose title
-    matches an overlapping calendar event (same test _calendar_fallback_code
-    uses). Never overrides a value that already resolves ([N] inline or a
-    dtd task's own [N]), so habits/tasks keep their crediting."""
-    pts = speedy_meeting_points(_hhmm_span_min(start, end))
-    if pts is None or _resolvable_points(desc) is not None:
+    """Suffix ' [N]' crediting a MEETING its CALENDAR length, else "".
+
+    JM 2026-12-09: "the points should be the calendar duration of the
+    meeting, not the actual duration" (incentivise ending early; rule in
+    g245/neon-habit-principles/fen.md). When the entry matches a calendar
+    event (title + overlap, _matching_calendar_event), N = meeting_points of
+    that event's scheduled span (25/50 → 30/60 speedy, else its minutes),
+    however long the entry ran. With no matching event but is_meeting=True
+    (a d357 recording, a converted event), the logged span's speedy slot
+    still applies (2026-10-22). Never overrides a value that already
+    resolves ([N] inline or a dtd task's own [N])."""
+    if _resolvable_points(desc) is not None:
         return ""
-    if is_meeting is None:
-        is_meeting = _matches_calendar_event(desc, start, end)
-    return f" [{pts}]" if is_meeting else ""
+    ev = _matching_calendar_event(desc, start, end)
+    if ev is not None:
+        return f" [{meeting_points(_hhmm_span_min(ev['start_dt'], ev['end_dt']))}]"
+    pts = speedy_meeting_points(_hhmm_span_min(start, end))
+    return f" [{pts}]" if pts is not None and is_meeting else ""
+
+
+def _matching_calendar_event(desc: str, start: dt.datetime, end: dt.datetime) -> dict | None:
+    """The calendar event this entry is (same title, overlapping); the one
+    with the most overlap when several match."""
+    desc_l = _norm_meeting_title(desc or "")
+    if not desc_l:
+        return None
+    best, best_ov = None, 0.0
+    for ev in STATE.events:
+        if ev.get("start_dt") is None or ev.get("end_dt") is None:
+            continue
+        if _norm_meeting_title(ev.get("title") or "") != desc_l:
+            continue
+        ov = (min(ev["end_dt"], end) - max(ev["start_dt"], start)).total_seconds()
+        if ov > best_ov:
+            best, best_ov = ev, ov
+    return best
 
 
 def _matches_calendar_event(desc: str, start: dt.datetime, end: dt.datetime) -> bool:

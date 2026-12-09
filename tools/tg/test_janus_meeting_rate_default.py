@@ -29,7 +29,9 @@ def _load(tmp_path, monkeypatch):
     return mod, calls
 
 
-def test_running_meeting_done_credits_one_per_minute(tmp_path, monkeypatch):
+def test_running_meeting_done_credits_calendar_length(tmp_path, monkeypatch):
+    """JM 2026-12-09: points are the CALENDAR length, not the time spent, so
+    a 30-min meeting run for 35 min (or ended at 20) is worth 30."""
     mod, calls = _load(tmp_path, monkeypatch)
     start = dt.datetime.now(TZ) - dt.timedelta(minutes=35, seconds=10)
     mod.STATE.events = [{"title": "IM|JM 1|1", "start_dt": start, "end_dt": start + dt.timedelta(minutes=30)}]
@@ -37,9 +39,19 @@ def test_running_meeting_done_credits_one_per_minute(tmp_path, monkeypatch):
     mod.STATE.recording = None
     mod._run_current_timer_done(app=None)
     assert mod.STATE.done_target is None, "a meeting must not open the points prompt"
-    (cmd, flags), = calls
-    assert cmd.endswith("@m5x2 [35]"), cmd
-    assert "--rate" in flags
+    (cmd, _flags), = calls
+    assert cmd.endswith("@m5x2 [30]"), cmd
+
+
+def test_running_meeting_ended_early_still_calendar_length(tmp_path, monkeypatch):
+    mod, calls = _load(tmp_path, monkeypatch)
+    start = dt.datetime.now(TZ) - dt.timedelta(minutes=20, seconds=10)
+    mod.STATE.events = [{"title": "Staff", "start_dt": start, "end_dt": start + dt.timedelta(minutes=50)}]
+    mod.STATE.current = {"description": "Staff", "start": start.isoformat(), "project_id": 1}
+    mod.STATE.recording = None
+    mod._run_current_timer_done(app=None)
+    (cmd, _flags), = calls
+    assert cmd.endswith("@m5x2 [60]"), cmd          # 50-min speedy slot
 
 
 def test_running_non_meeting_still_asks(tmp_path, monkeypatch):
