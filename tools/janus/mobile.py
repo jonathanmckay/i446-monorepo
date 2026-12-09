@@ -2607,6 +2607,18 @@ def _peer_ip() -> str:
     return ip
 
 
+@app.route("/api/sleep", methods=["POST"])
+def api_sleep():
+    """Apple Watch sleep from the janus iOS app (HealthKit sleepAnalysis, last
+    72 h, re-sent whole every time) → fill-only 睡觉 / "fall asleep" entries.
+    All rules in lib/sleep_sync.py (2026-12-09)."""
+    import sleep_sync
+    try:
+        return jsonify({"ok": True, **sleep_sync.sync(request.get_json(force=True) or {}, toggl_api)})
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 @app.route("/api/projects")
 def api_projects():
     return jsonify({"ok": True, "codes": sorted(PROJECT_MAP.keys())})

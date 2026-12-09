@@ -55,6 +55,7 @@ HCMC_PROJECT_ID = 109932707
 # is left for `save workbook` only.
 sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib"))
 from neon import excel as neon_excel  # noqa: E402
+import sleep_sync  # noqa: E402  Apple Watch sleep → 睡觉 (lib/sleep_sync.py)
 
 # Passive media audit (ActivityWatch + Screen Time vs Toggl hcmc/hcmc2)
 _MA_PATH = Path(__file__).parent / "media_audit.py"
@@ -739,6 +740,27 @@ def run_check_only(day: date, past: bool, ok_long: bool = False) -> None:
         sys.exit(code)
 
 
+def run_sleep_dock(argv: list[str]) -> None:
+    """`--sleep-dock YYYY-MM-DD` (the wake date): rewrite that night's sleep
+    minutes (0n!D, a set) and write its dock, once the watch's sleep has
+    synced. Called by lib/sleep_sync.py when /0t had deferred the dock."""
+    wake = date.fromisoformat(argv[argv.index("--sleep-dock") + 1])
+    yesterday = wake - timedelta(days=1)
+    out = {"sleep_date": wake.isoformat()}
+    mins = compute_sleep(yesterday, wake)
+    out["sleep_write"] = write_sleep(mins, wake)
+    info = compute_sleep_dock(yesterday, wake)
+    if info is None:
+        out["sleep_dock"] = "no sleep entries found; nothing docked"
+    elif info["dock"] <= 0:
+        out["sleep_dock"] = {**info, "write": "none (in bed by 22:00)"}
+    else:
+        out["sleep_dock"] = {**info, **write_sleep_dock(info["dock"], yesterday)}
+    print(json.dumps(out, ensure_ascii=False, default=str))
+    if isinstance(out["sleep_dock"], dict) and "error" in out["sleep_dock"]:
+        sys.exit(1)
+
+
 def main():
     today = date.today()
 
@@ -747,6 +769,9 @@ def main():
         return
     if "--weekly-time" in sys.argv[1:]:
         run_weekly_time(sys.argv[1:], daytime.today())
+        return
+    if "--sleep-dock" in sys.argv[1:]:
+        run_sleep_dock(sys.argv[1:])
         return
 
     # Optional date arg; --check = checksum only; --session = the /0t skill
@@ -795,9 +820,22 @@ def main():
 
     # 4b. Sleep dock: -0.25分/min past 22:00 (cap 30) → yesterday's hcb (0分 W).
     # Must run before step 6 so the refreshed points cache reflects the dock.
+    # The dock is written once and never revised, so while the watch's night
+    # has not synced yet it waits: sleep_sync runs `--sleep-dock` (sleep
+    # minutes + dock) when the night lands (2026-12-09).
+    if sleep_sync.expected_but_missing(sleep_date):
+        sleep_sync.dock_marker(sleep_date).parent.mkdir(parents=True, exist_ok=True)
+        sleep_sync.dock_marker(sleep_date).write_text(datetime.now().isoformat())
+        output["sleep_dock"] = "deferred: waiting for the watch's sleep (sleep sync runs it)"
+        dock_info = False
+    else:
+        dock_info = None
     try:
-        dock_info = compute_sleep_dock(yesterday, sleep_date)
-        if dock_info is None:
+        if dock_info is not False:
+            dock_info = compute_sleep_dock(yesterday, sleep_date)
+        if dock_info is False:
+            pass
+        elif dock_info is None:
             output["sleep_dock"] = "no sleep entries found; nothing docked"
         elif dock_info["dock"] <= 0:
             output["sleep_dock"] = {**dock_info, "write": "none (in bed by 22:00)"}
