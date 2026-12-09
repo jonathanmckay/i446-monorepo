@@ -108,6 +108,13 @@ def is_real(ev: dict) -> bool:
 
 TERMINAL = {"logged", "covered", "overlap", "deleted", "refund-failed", "error",
             "timeout", "paid"}
+CALLS_DIR = Path.home() / "files" / "i447" / "calls"   # tools/meet/callwatch (Straylight)
+CALLS_ALIVE_SEC = 120        # Straylight heartbeat is every 30 s
+EARLY_MIN = 10               # a call connecting this early is the meeting starting
+IN_PERSON_GRACE_MIN = 10     # no call by start+this → in person: calendar start
+OVERRUN_CAP_MIN = 20         # a mic-holding call app past end+this is not the meeting
+HANGUP_SETTLE_SEC = 60       # an off shorter than this may be a reconnect
+B2B_EARLY_MIN = 2            # B's call may connect this long before A ends
 END_SLACK_MIN = 2            # a b2b's backdated start trims the previous entry 1 min short
 TRACKED_EARLY_MIN = 15       # a same-titled timer started this early is the meeting's
 
@@ -131,7 +138,8 @@ def plan(events: list[dict], now: dt.datetime, ledger: dict) -> tuple[list, list
             continue
         if ev["end_dt"] <= cutoff:
             ends.append(ev)
-        elif ev["start_dt"] <= now < ev["end_dt"] and status is None:
+        elif ev["start_dt"] - dt.timedelta(minutes=EARLY_MIN) <= now < ev["end_dt"] \
+                and status is None:
             starts.append(ev)
     return starts, ends, overlap
 
@@ -180,24 +188,100 @@ def own_entry(ev: dict, entries: list[dict]) -> dict | None:
 
 
 def end_command(ev: dict, start: dt.datetime, end: dt.datetime, reached_end: bool) -> str:
-    """Credit the meeting's own entry over [start, end]. Points: the speedy
-    slot of the SCHEDULED length when the entry reached the scheduled end,
-    else 1分/min of what ran (janus MEETING_RATE)."""
+    """Credit the meeting's own entry over [start, end]: 1分 per minute that
+    ran (janus MEETING_RATE), never less than the speedy slot of the
+    SCHEDULED length when the entry reached the scheduled end."""
     import janus as J
     from neon.rates import speedy_meeting_points
     ran = J._hhmm_span_min(start, end)
     sched = J._hhmm_span_min(ev["start_dt"], ev["end_dt"])
-    pts = (speedy_meeting_points(sched) if reached_end else None) or \
-        speedy_meeting_points(ran) or ran
+    pts = max((speedy_meeting_points(sched) or 0) if reached_end else 0,
+              speedy_meeting_points(ran) or ran)
     code = J.gcal_project_code(ev)
     return (f"{clean_title(ev['title'])} {start:%H%M}-{end:%H%M}"
             f"{f' @{code}' if code else ''} [{pts}] #{L.AUTO_TAG}")
 
 
-def start_command(ev: dict) -> str:
+def start_command(ev: dict, at: dt.datetime | None = None) -> str:
     import janus as J
     code = J.gcal_project_code(ev)
-    return f"{ev['start_dt']:%H%M} {clean_title(ev['title'])}{f' @{code}' if code else ''} #{L.AUTO_TAG}"
+    at = at or ev["start_dt"]
+    return f"{at:%H%M} {clean_title(ev['title'])}{f' @{code}' if code else ''} #{L.AUTO_TAG}"
+
+
+# ─── the call signal (tools/meet/callwatch on Straylight) ────────────────────
+
+def load_calls(now: dt.datetime, root: Path | None = None) -> tuple[bool, list]:
+    """(alive, [(on, off|None), ...]) from Straylight's callwatch files.
+    alive = its heartbeat is fresh; otherwise every caller falls back to the
+    calendar. Only straylight* files count: another host's fresh heartbeat
+    must not vouch for a sleeping Straylight."""
+    import janus as J
+    root = root or CALLS_DIR
+    alive, spans = False, []
+    for beat in root.glob("straylight*.now"):
+        try:
+            if now.timestamp() - json.loads(beat.read_text())["epoch"] <= CALLS_ALIVE_SEC:
+                alive = True
+        except Exception:  # noqa: BLE001
+            pass
+    for f in root.glob("straylight*.jsonl"):
+        on = None
+        try:
+            lines = f.read_text().splitlines()[-500:]
+        except OSError:
+            continue
+        for ln in lines:
+            try:
+                d = json.loads(ln)
+                t = dt.datetime.fromtimestamp(int(d["epoch"]), J._tz())
+            except Exception:  # noqa: BLE001
+                continue
+            if d.get("on") and on is None:
+                on = t
+            elif not d.get("on") and on is not None:
+                spans.append((on, t))
+                on = None
+        if on is not None:
+            spans.append((on, None))
+    spans.sort(key=lambda c: c[0])
+    return alive, spans
+
+
+def prev_meeting_end(ev: dict, events: list[dict]) -> dt.datetime | None:
+    ends = [e["end_dt"] for e in events if is_real(e) and e is not ev
+            and e["start_dt"] < ev["start_dt"] and e["end_dt"] <= ev["end_dt"]]
+    return max(ends) if ends else None
+
+
+def call_start_for(ev: dict, events: list[dict], spans: list) -> dt.datetime | None:
+    """When THIS meeting's call connected: the first call-on inside its own
+    window. A call that connected earlier (or during the previous meeting,
+    up to B2B_EARLY_MIN before it ended) belongs to that meeting and never
+    starts this one."""
+    lower = ev["start_dt"] - dt.timedelta(minutes=EARLY_MIN)
+    pe = prev_meeting_end(ev, events)
+    if pe:
+        lower = max(lower, pe - dt.timedelta(minutes=B2B_EARLY_MIN))
+    ons = [on for on, _off in spans if lower <= on < ev["end_dt"]]
+    return min(ons) if ons else None
+
+
+def call_end_for(ev: dict, spans: list, now: dt.datetime):
+    """(end, wait): when this meeting's call hung up. wait=True: still on
+    (or just went off) and inside the overrun cap — decide next tick. end
+    None: no call for this meeting (in person) — use the calendar."""
+    lo = ev["start_dt"] - dt.timedelta(minutes=EARLY_MIN)
+    cap = ev["end_dt"] + dt.timedelta(minutes=OVERRUN_CAP_MIN)
+    mine = [(on, off) for on, off in spans if on < ev["end_dt"] and (off is None or off > lo)]
+    if not mine:
+        return None, False
+    _on, off = mine[-1]
+    if off is None:
+        return (None, now < cap)
+    if (now - off).total_seconds() < HANGUP_SETTLE_SEC:
+        return None, True
+    return (off if off <= cap else None), False
 
 
 def run_did(cmd: str) -> tuple[str, dict | None]:
@@ -251,16 +335,24 @@ def stop_at(entry: dict, end: dt.datetime) -> None:
                              .strftime("%Y-%m-%dT%H:%M:%SZ"))
 
 
-def handle_end(ev, entries, day, n, dry) -> dict:
+def handle_end(ev, entries, day, n, dry, calls=(False, []), now=None) -> dict:
     import janus as J
     mine = own_entry(ev, entries)
     if mine:
         if already_paid(day, mine):
             return {"status": "paid", "ids": [str(mine["id"])]}
         if mine["running"]:
+            end = ev["end_dt"]
+            alive, spans = calls
+            if alive:
+                hung_up, wait = call_end_for(ev, spans, now or dt.datetime.now(J._tz()))
+                if wait:
+                    return {"status": "wait"}
+                if hung_up and hung_up > mine["start_dt"] + dt.timedelta(minutes=1):
+                    end = hung_up
             if not dry:
-                stop_at(mine, ev["end_dt"])   # no junk tail, no orphan restart
-            end, reached = ev["end_dt"], True
+                stop_at(mine, end)   # no junk tail, no orphan restart
+            reached = end >= ev["end_dt"] - dt.timedelta(minutes=END_SLACK_MIN)
         else:
             end = mine["end_dt"]
             reached = end >= ev["end_dt"] - dt.timedelta(minutes=END_SLACK_MIN)
@@ -275,17 +367,36 @@ def handle_end(ev, entries, day, n, dry) -> dict:
     return log_event(cmd, day, n)
 
 
-def handle_start(ev, entries, dry) -> dict:
+def handle_start(ev, entries, dry, events=(), calls=(False, []), now=None) -> dict:
+    """Start the meeting's timer at the moment its call connected, or at the
+    calendar start for an in-person meeting (no call by IN_PERSON_GRACE_MIN)
+    or when the call signal is dead. Whatever runs is stopped AT that moment
+    first: tg-fast's own backdate would delete+recreate it, dropping its
+    #auto tag and id (a b2b's previous meeting)."""
     import janus as J
+    now = now or dt.datetime.now(J._tz())
+    alive, spans = calls
+    at, src = ev["start_dt"], "calendar"
+    if alive:
+        c = call_start_for(ev, list(events), spans)
+        if c and c <= now:
+            at, src = c, "call"
+        elif now < ev["start_dt"] + dt.timedelta(minutes=IN_PERSON_GRACE_MIN):
+            return {"status": "wait"}
+    elif now < ev["start_dt"]:
+        return {"status": "wait"}
     if any(e["running"] and same_title(e, ev) for e in entries):
         return {"status": "tracked"}
-    after = ev["start_dt"] + dt.timedelta(minutes=1)
+    after = at + dt.timedelta(minutes=1)
     if any(e["start_dt"] > after for e in entries):
         return {"status": "user-timer"}
-    cmd = start_command(ev)
+    cmd = start_command(ev, at)
     if dry:
-        return {"status": "dry", "cmd": cmd}
-    return {"status": "started", "cmd": cmd, "summary": J.run_tg_fast(cmd)}
+        return {"status": "dry", "cmd": cmd, "src": src}
+    for e in entries:
+        if e["running"] and e["start_dt"] < at:
+            stop_at(e, at)
+    return {"status": "started", "cmd": cmd, "src": src, "summary": J.run_tg_fast(cmd)}
 
 
 def run(dry: bool = False) -> int:
@@ -312,6 +423,7 @@ def run(dry: bool = False) -> int:
     except Exception as e:  # noqa: BLE001
         log(f"skip: toggl read failed: {e}")
         return 1
+    calls = load_calls(now)
     jdir = L.ROOT / day.isoformat()
     n = len(list(jdir.glob("*.jsonl"))) if jdir.exists() else 0
     # Ends first: a b2b's ending meeting is credited before the next starts.
@@ -320,9 +432,11 @@ def run(dry: bool = False) -> int:
             k = L.event_key(ev["title"], ev["start_dt"], ev["end_dt"])
             if kind == "end":
                 n += 1
-                rec = handle_end(ev, entries, day, n, dry)
+                rec = handle_end(ev, entries, day, n, dry, calls, now)
             else:
-                rec = handle_start(ev, entries, dry)
+                rec = handle_start(ev, entries, dry, events, calls, now)
+            if rec["status"] == "wait":
+                continue      # undecided: no ledger write, next tick looks again
             log(f"{kind} {rec['status']}: {k} {rec.get('cmd', '')} {rec.get('summary', '')}".rstrip())
             if not dry:
                 L.mark(day, k, at=dt.datetime.now().isoformat(timespec="seconds"), **rec)

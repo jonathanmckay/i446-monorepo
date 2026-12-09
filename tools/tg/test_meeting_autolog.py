@@ -111,6 +111,7 @@ def ent(desc, h, m, dur, running=False, id=7):
 
 def _patch_run(monkeypatch, events, entries=None, toggl_err=None, now=NOW, paid=()):
     monkeypatch.setattr(M, "fetch_events", lambda ds: events)
+    monkeypatch.setattr(M, "load_calls", lambda now: (False, []))
     calls = {"toggl": 0, "did": [], "tg": [], "stop": []}
 
     def fe(day):
@@ -257,3 +258,107 @@ def test_ctrl_x_on_manual_entry_does_nothing(monkeypatch):
 
 def test_auto_tag_shows_as_chip():
     assert J._visible_tags(["auto"]) == ["auto"]
+
+
+# ─── call signal (callwatch on Straylight) ──────────────────────────────────
+
+def at(h, m, s=0):
+    return NOW.replace(hour=h, minute=m, second=s)
+
+
+def test_load_calls_pairs_transitions_and_checks_heartbeat(tmp_path):
+    import json
+    lines = [{"epoch": int(at(9, 58).timestamp()), "on": True},
+             {"epoch": int(at(10, 31).timestamp()), "on": False},
+             {"epoch": int(at(10, 31, 20).timestamp()), "on": True}]
+    (tmp_path / "straylight-refit.jsonl").write_text("\n".join(json.dumps(x) for x in lines))
+    (tmp_path / "straylight-refit.now").write_text(json.dumps({"epoch": int(at(10, 40).timestamp())}))
+    (tmp_path / "otherhost.now").write_text(json.dumps({"epoch": int(at(11, 59).timestamp())}))
+    alive, spans = M.load_calls(at(10, 41), tmp_path)
+    assert alive and spans == [(at(9, 58), at(10, 31)), (at(10, 31, 20), None)]
+    assert spans[0][0].tzinfo is not None
+    alive, _ = M.load_calls(at(11, 0), tmp_path)        # 20 min stale; other host ignored
+    assert not alive
+
+
+def test_start_at_call_connect(monkeypatch):
+    e = ev("Sync", 11, 30)
+    r = M.handle_start(e, [], True, [e], (True, [(at(11, 33), None)]), now=at(11, 34))
+    assert r["cmd"].startswith("1133 Sync") and r["src"] == "call"
+
+
+def test_early_join_starts_before_calendar(monkeypatch):
+    e = ev("Sync", 11, 30)
+    r = M.handle_start(e, [], True, [e], (True, [(at(11, 26), None)]), now=at(11, 27))
+    assert r["cmd"].startswith("1126 Sync")
+
+
+def test_no_call_yet_waits_then_in_person_fallback():
+    e = ev("Sync", 11, 30)
+    assert M.handle_start(e, [], True, [e], (True, []), now=at(11, 35))["status"] == "wait"
+    r = M.handle_start(e, [], True, [e], (True, []), now=at(11, 41))
+    assert r["cmd"].startswith("1130 Sync") and r["src"] == "calendar"
+
+
+def test_dead_signal_uses_calendar_and_never_starts_early():
+    e = ev("Sync", 11, 30)
+    assert M.handle_start(e, [], True, [e], (False, []), now=at(11, 25))["status"] == "wait"
+    assert M.handle_start(e, [], True, [e], (False, []), now=at(11, 30))["cmd"].startswith("1130")
+
+
+def test_b2b_next_meeting_never_starts_on_previous_call():
+    a, b = ev("A", 10, 0), ev("B", 10, 30)
+    spans = [(at(9, 59), None)]                      # A's call still running at 10:30
+    assert M.handle_start(b, [], True, [a, b], (True, spans), now=at(10, 32))["status"] == "wait"
+    spans = [(at(9, 59), at(10, 31)), (at(10, 31, 20), None)]
+    r = M.handle_start(b, [], True, [a, b], (True, spans), now=at(10, 32))
+    assert r["cmd"].startswith("1031 B")
+
+
+def test_start_stops_running_entry_at_connect_time(monkeypatch):
+    stops, tg = [], []
+    monkeypatch.setattr(M, "stop_at", lambda e, t: stops.append((e["id"], t)))
+    monkeypatch.setattr(J, "run_tg_fast", lambda c: tg.append(c) or "ok")
+    e = ev("B", 10, 30)
+    running = ent("A", 10, 0, 0, running=True, id=3)
+    M.handle_start(e, [running], False, [e], (True, [(at(10, 31), None)]), now=at(10, 32))
+    assert stops == [(3, at(10, 31))] and tg == ["1031 B @i9 #auto"]
+
+
+def test_end_waits_while_call_runs_over_then_uses_hangup(monkeypatch):
+    e = ev("Sync", 10, 0)                            # 1000-1030
+    mine = ent("Sync", 10, 0, 0, running=True)
+    assert M.handle_end(e, [mine], NOW.date(), 1, True, (True, [(at(9, 59), None)]),
+                        at(10, 40))["status"] == "wait"
+    r = M.handle_end(e, [mine], NOW.date(), 1, True, (True, [(at(9, 59), at(10, 41))]),
+                     at(10, 43))
+    assert r["cmd"] == "Sync 1000-1041 @i9 [41] #auto"
+
+
+def test_end_overrun_capped():
+    e = ev("Sync", 10, 0)
+    mine = ent("Sync", 10, 0, 0, running=True)
+    r = M.handle_end(e, [mine], NOW.date(), 1, True, (True, [(at(9, 59), None)]), at(10, 51))
+    assert r["cmd"] == "Sync 1000-1030 @i9 [30] #auto"
+
+
+def test_end_waits_out_a_reconnect():
+    e = ev("Sync", 10, 0)
+    mine = ent("Sync", 10, 0, 0, running=True)
+    r = M.handle_end(e, [mine], NOW.date(), 1, True, (True, [(at(9, 59), at(10, 32, 30))]),
+                     at(10, 33))
+    assert r["status"] == "wait"
+
+
+def test_left_call_early_credits_call_time():
+    e = ev("Sync", 10, 0, dur=50)
+    mine = ent("Sync", 10, 0, 0, running=True)
+    r = M.handle_end(e, [mine], NOW.date(), 1, True, (True, [(at(10, 0), at(10, 20))]), at(10, 52))
+    assert r["cmd"] == "Sync 1000-1020 @i9 [20] #auto"
+
+
+def test_in_person_meeting_ends_on_calendar():
+    e = ev("Sync", 10, 0, dur=25)
+    mine = ent("Sync", 10, 0, 0, running=True)
+    r = M.handle_end(e, [mine], NOW.date(), 1, True, (True, []), at(10, 28))
+    assert r["cmd"] == "Sync 1000-1025 @i9 [30] #auto"

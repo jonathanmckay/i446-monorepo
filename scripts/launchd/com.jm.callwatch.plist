@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- callwatch (2026-12-09): Straylight only. Which call app holds the mic →
+     ~/files/i447/calls/<host>.jsonl + .now heartbeat, for Ix's meeting
+     auto-logger. Installed by bin/callwatch-install (__HOME__ is substituted). -->
+<dict>
+	<key>Label</key>
+	<string>com.jm.callwatch</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>__HOME__/i446-monorepo/tools/meet/callwatch/callwatch</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/Library/Logs/callwatch.log</string>
+	<key>StandardOutPath</key>
+	<string>__HOME__/Library/Logs/callwatch.log</string>
+</dict>
+</plist>

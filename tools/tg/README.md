@@ -80,6 +80,7 @@ janus also shows the Neon workbook's sheets, one per tab, with Excel's cell colo
 
 `meeting_autolog.py`, launchd `com.jm.meeting-autolog` on Ix, every 60 s. Opt-out: meetings log themselves; ^X in janus on a grey `auto` row deletes the entry and reverses its points (`undo-fast` journal).
 
+- **Call timing (callwatch):** when Straylight's `tools/meet/callwatch` heartbeat (`~/files/i447/calls/`) is fresh, a meeting starts when its call connects (up to 10 min early) and ends when it hangs up (blips under 60 s ignored, overruns capped at end+20 min). No call by start+10 min = in person: calendar times. A call that began in the previous meeting never starts the next one. Stale heartbeat = calendar times. Install on Straylight: `~/i446-monorepo/bin/callwatch-install`.
 - **Start:** a meeting under way gets a timer backdated to its start (`HHMM title @code #auto`), stopping whatever was running. Skipped when a same-titled timer already runs, or when anything was started or logged after the meeting began.
 - **End:** the meeting's own entry is stopped at the scheduled end and credited (`did-fast --points-only`): 1分/min, or 30/60 for a 25/50-min meeting that ran to its end. Stopped early = what ran. Already paid (⌥↵, d357) = skipped. Some other entry over it = nothing. Nothing at all over it = whole event backfilled.
 - **Never:** past days, d357, carving JM's entries, Todoist. Skipped and left for manual: declined, `Canceled:`, placeholder blocks (`SKIP_TITLE`), unmapped calendars, double-booked overlaps.

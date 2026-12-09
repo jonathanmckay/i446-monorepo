@@ -1,0 +1,26 @@
+#!/bin/bash
+# callwatch-install — run ONCE on Straylight (2026-12-09). Builds callwatch
+# (tools/meet/callwatch), loads launchd com.jm.callwatch, links a one-word
+# `callwatch-install` into ~/.local/bin, and self-checks. Ix's meeting
+# auto-logger reads ~/files/i447/calls/ to time meetings by when the call
+# actually connected / hung up.
+set -euo pipefail
+D="$HOME/i446-monorepo/tools/meet/callwatch"
+PL="$HOME/Library/LaunchAgents/com.jm.callwatch.plist"
+cd "$D"
+if command -v swiftc >/dev/null; then swiftc -O -o callwatch callwatch.swift 2>/dev/null; fi
+mkdir -p "$HOME/files/i447/calls" "$HOME/.local/bin"
+ln -sf "$HOME/i446-monorepo/bin/callwatch-install" "$HOME/.local/bin/callwatch-install"
+sed "s|__HOME__|$HOME|g" "$HOME/i446-monorepo/scripts/launchd/com.jm.callwatch.plist" > "$PL"
+launchctl bootout "gui/$(id -u)/com.jm.callwatch" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$PL"
+sleep 4
+echo "call apps on the mic right now: $("$D/callwatch" --once)"
+echo "everything on the mic right now: $("$D/callwatch" --once --all)"
+H=$(hostname -s | tr '[:upper:]' '[:lower:]')
+[ -f "$HOME/files/i447/calls/$H.now" ] && echo "heartbeat ok: $(cat "$HOME/files/i447/calls/$H.now")" \
+  || echo "!! no heartbeat yet at ~/files/i447/calls/$H.now"
+if launchctl list 2>/dev/null | grep -q "meeting-daemon"; then
+  echo "!! com.mckay.meeting-daemon is loaded: it starts its own Toggl timers and will fight the Ix auto-logger."
+  echo "   disable with: launchctl bootout gui/$(id -u)/com.mckay.meeting-daemon"
+fi

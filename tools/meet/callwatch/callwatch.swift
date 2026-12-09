@@ -26,7 +26,12 @@ let CALL_APPS = ["com.microsoft.teams", "us.zoom.", "com.google.Chrome", "com.ap
                  "company.thebrowser.", "com.microsoft.edgemac", "com.apple.FaceTime",
                  "com.tinyspeck.slackmacgap", "com.cisco.webex", "com.webex."]
 
-let host = (ProcessInfo.processInfo.hostName.split(separator: ".").first.map(String.init) ?? "mac").lowercased()
+func shortHost() -> String {
+    var buf = [CChar](repeating: 0, count: 256)
+    gethostname(&buf, buf.count)
+    return (String(cString: buf).split(separator: ".").first.map(String.init) ?? "mac").lowercased()
+}
+let host = shortHost()
 let dir = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("files/i447/calls")
 let logURL = dir.appendingPathComponent("\(host).jsonl")
 let nowURL = dir.appendingPathComponent("\(host).now")
@@ -94,11 +99,12 @@ var lastBeat = Date.distantPast
 while true {
     let apps = callAppsOnMic()
     let on = !apps.isEmpty
-    if on != lastOn {
+    let changed = on != lastOn
+    if changed {
         append(line(on, apps))
         lastOn = on
     }
-    if Date().timeIntervalSince(lastBeat) >= HEARTBEAT || on != lastOn {
+    if changed || Date().timeIntervalSince(lastBeat) >= HEARTBEAT {
         try? line(on, apps).write(to: nowURL, options: .atomic)
         lastBeat = Date()
     }
