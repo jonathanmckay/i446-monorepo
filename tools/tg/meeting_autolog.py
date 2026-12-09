@@ -109,7 +109,7 @@ def is_real(ev: dict) -> bool:
 TERMINAL = {"logged", "covered", "overlap", "deleted", "refund-failed", "error",
             "timeout", "paid"}
 CALLS_DIR = Path.home() / "files" / "i447" / "calls"   # tools/meet/callwatch (Straylight)
-CALLS_ALIVE_SEC = 120        # Straylight heartbeat is every 30 s
+CALLS_ALIVE_SEC = 300        # heartbeat every 30 s, but Syncthing lands it ~every 60-90 s on Ix
 EARLY_MIN = 10               # a call connecting this early is the meeting starting
 IN_PERSON_GRACE_MIN = 10     # no call by start+this → in person: calendar start
 OVERRUN_CAP_MIN = 20         # a mic-holding call app past end+this is not the meeting
@@ -437,7 +437,8 @@ def run(dry: bool = False) -> int:
                 rec = handle_start(ev, entries, dry, events, calls, now)
             if rec["status"] == "wait":
                 continue      # undecided: no ledger write, next tick looks again
-            log(f"{kind} {rec['status']}: {k} {rec.get('cmd', '')} {rec.get('summary', '')}".rstrip())
+            sig = f"calls={'alive' if calls[0] else 'dead'}" + (f" src={rec['src']}" if rec.get("src") else "")
+            log(f"{kind} {rec['status']} [{sig}]: {k} {rec.get('cmd', '')} {rec.get('summary', '')}".rstrip())
             if not dry:
                 L.mark(day, k, at=dt.datetime.now().isoformat(timespec="seconds"), **rec)
     return 0
