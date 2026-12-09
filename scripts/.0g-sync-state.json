@@ -1,5 +1,18 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-09T14:00:08.709680-08:00"
+  "tasks": {
+    "take a crack at invites and social": {
+      "todoist_id": "6j8Jcxcpmr7rVV3M",
+      "minutes": 20
+    },
+    "tasks down to 70": {
+      "todoist_id": "6j8JcxgQgqgfv5VR",
+      "minutes": 50
+    },
+    "get to 1600分 「40」": {
+      "todoist_id": "6j8Jcxm34VP9fF6c",
+      "minutes": 15
+    }
+  },
+  "last_sync": "2026-12-09T15:26:26.899139-08:00"
 }
