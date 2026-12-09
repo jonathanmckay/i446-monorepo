@@ -40,8 +40,17 @@ def _wait(page, ms=1500):
 
 def _login_if_needed(page) -> bool:
     """Detect AppFolio login page and fill credentials. Returns True if login was performed."""
-    # Check for common login indicators
-    if "login" not in page.url.lower() and "sign_in" not in page.url.lower():
+    # 2026-12-08: a lease link redirects sg.appfolio.com -> mckay -> account.appfolio.com
+    # (Keycloak openid-connect/auth, no "login" in the URL) once the SSO session lapses.
+    # is_visible() never waits, so the check ran before the form rendered, login was
+    # skipped, and the lease was misfiled as "could not find accept/sign button".
+    # On the login host, wait for the form to actually appear.
+    if _on_login_host(page):
+        try:
+            page.locator('input[type="email"], input[name="username"]').first.wait_for(state="visible", timeout=10_000)
+        except Exception:
+            pass
+    elif "login" not in page.url.lower() and "sign_in" not in page.url.lower():
         # Also check page content for login form
         try:
             email_field = page.locator('input[type="email"], input[name="email"], input[name="user[email]"], #user_email').first
@@ -212,6 +221,12 @@ _SIGNED_ON_RE = re.compile(r"signed on\s+\d{1,2}/\d{1,2}/\d{4}", re.I)
 _LOGIN_HOSTS = ("account.appfolio.com",)
 
 
+def _on_login_host(page) -> bool:
+    """The page sits on AppFolio's Keycloak login host (any step of the login flow)."""
+    from urllib.parse import urlparse
+    return (urlparse(page.url or "").hostname or "") in _LOGIN_HOSTS
+
+
 def _success_from_text(text: str, url: str) -> bool:
     """A countersign is done only when the lease page itself says so.
 
@@ -308,7 +323,7 @@ def check_session(headless: bool = True) -> dict:
                 email_visible = False
             if email_visible:
                 return {"ok": False, "url": page.url, "error": "still on the login form after submitting credentials"}
-            if "login-actions" in page.url.lower():
+            if "login-actions" in page.url.lower() or _on_login_host(page):
                 # Parked on a Keycloak step it could not get past (2026-11-24: the probe called
                 # the unskipped passkey page OK, so the breakage surfaced only at the next lease).
                 return {"ok": False, "url": page.url, "error": "parked on a login step: " + page.url.split("?")[0]}
@@ -395,7 +410,14 @@ def sign_lease(appfolio_url: str, headless: bool = True) -> dict:
                 page.screenshot(path="/tmp/autosign_debug.png")
             except Exception:
                 pass
-            result = {"status": "failed", "error": "could not find accept/sign button", "url": page.url}
+            if _on_login_host(page):
+                # Still parked on the login flow: an auth problem, not a lease problem.
+                # The "2FA" wording routes it to lease_signerd's auth_failed path
+                # (auto-relogin, leases held unread) instead of the manual-sign email.
+                result = {"status": "failed", "url": page.url,
+                          "error": "2FA session expired — stuck on AppFolio login (" + page.url.split("?")[0] + ")"}
+            else:
+                result = {"status": "failed", "error": "could not find accept/sign button", "url": page.url}
 
         ctx.close()
 
