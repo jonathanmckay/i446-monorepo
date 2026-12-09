@@ -509,6 +509,29 @@ def api_cardio():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+@app.route("/api/sleep", methods=["POST"])
+def api_sleep():
+    """Apple Watch sleep from the janus iOS app (HealthKit sleepAnalysis, last
+    72 h, re-sent whole every time) → fill-only 睡觉 / "fall asleep" Toggl
+    entries. Rules in lib/sleep_sync.py (2026-12-09). Here, not janus-mobile,
+    because this service is already on the Funnel: it works with the phone's
+    VPN slot taken."""
+    import sleep_sync
+    if not os.environ.get("TOGGL_API_KEY"):   # read once, at toggl_api's import
+        try:
+            os.environ["TOGGL_API_KEY"] = (json.loads((Path.home() / ".claude.json").read_text())
+                                           ["mcpServers"]["toggl_server"]["env"]["TOGGL_API_KEY"])
+        except Exception:  # noqa: BLE001
+            return jsonify({"ok": False, "error": "no Toggl key"}), 500
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from mcp.toggl_server import toggl_api
+    try:
+        return jsonify({"ok": True, **sleep_sync.sync(request.get_json(force=True) or {}, toggl_api)})
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 # The watch's own route when no phone is connected (2026-11-30, wear
 # DirectApi.kt): Tailscale Funnel → this loopback listener behind a bearer
 # gate. The Funnel must never point at PORT, which is unauthenticated.
@@ -519,7 +542,8 @@ FUNNEL_PORT = 15562
 FUNNEL_TOKENS = Path.home() / ".config" / "neg1n" / "tokens.json"
 # neg1n-applewatch: the Apple Watch app (2026-12-07), its own token so either
 # watch can be revoked alone.
-FUNNEL_DEVICES = {"neg1n-watch", "neg1n-applewatch"}
+# janus-ios: the iPhone janus app posting Apple Watch sleep (2026-12-09).
+FUNNEL_DEVICES = {"neg1n-watch", "neg1n-applewatch", "janus-ios"}
 
 if __name__ == "__main__":
     import funnel_gate  # lib/, already on sys.path for neon

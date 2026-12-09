@@ -75,6 +75,13 @@ targets:
       properties:
         <<: *info
         CFBundleDisplayName: janus
+        NSHealthShareUsageDescription: "janus reads your Apple Watch sleep to log 睡觉 in Toggl automatically."
+    entitlements:
+      path: App/janus.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        com.apple.developer.healthkit.background-delivery: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mckay.janus

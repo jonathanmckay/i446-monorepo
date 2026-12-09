@@ -4,8 +4,25 @@ import InkwellCore
 import VaultCore
 #endif
 
+#if APP_JANUS
+import UIKit
+
+/// Launch-time hook for the janus app: HealthKit background delivery only
+/// reaches an observer registered here (SleepSync, 2026-12-09).
+final class JanusAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        SleepSync.shared.start()
+        return true
+    }
+}
+#endif
+
 @main
 struct InkwellApp: App {
+    #if APP_JANUS
+    @UIApplicationDelegateAdaptor(JanusAppDelegate.self) var appDelegate
+    #endif
     init() {
         // The dtd Funnel route wants this device's token (same one as the vault).
         InkwellConfig.bearer = VaultSecrets.token
