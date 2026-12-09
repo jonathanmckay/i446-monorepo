@@ -256,8 +256,10 @@ def test_ctrl_x_on_manual_entry_does_nothing(monkeypatch):
     assert jobs == []
 
 
-def test_auto_tag_shows_as_chip():
+def test_auto_tag_shows_as_demon():
     assert J._visible_tags(["auto"]) == ["auto"]
+    assert J._tag_chip_frags(["auto"])[0][1] == " 😈"
+    assert J._tag_chips_width(["auto"]) == 3
 
 
 # ─── call signal (callwatch on Straylight) ──────────────────────────────────

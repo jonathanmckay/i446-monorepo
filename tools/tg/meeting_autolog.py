@@ -444,6 +444,9 @@ def run(dry: bool = False) -> int:
 
 
 def main() -> int:
+    # Every Toggl/Neon write below is attributed to this job in the source log
+    # (lib/jmsource.py, ~/vault/i447/i446/source-log/): "was this auto-logged?"
+    os.environ["JMSOURCE_VIA"] = "meeting-autolog"
     dry = "--dry-run" in sys.argv
     lock = Path.home() / ".local/state/jm/meeting-autolog.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)

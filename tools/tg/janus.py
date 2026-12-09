@@ -1545,8 +1545,10 @@ _HABIT_CHIP_TAGS = None
 # 放松 already shows via _habit_chip_tags (it pays relax). 自然 pays 1 kids
 # nature only under @xk87 / a kid code (did-fast NATURE_TAG), so it stays here.
 # 其他人 added the same day.
-DISPLAY_TAG_COLORS = {"自然": "#2e7d32", "其他人": "#673ab7",  # its habit-strip color
-                      "auto": "#607d8b"}  # meeting_autolog.py rows: ^X if skipped
+DISPLAY_TAG_COLORS = {"自然": "#2e7d32", "其他人": "#673ab7"}  # its habit-strip color
+# Tags drawn as a glyph instead of their name (JM 2026-12-09: "use the demon
+# icon, not an #auto tag"): meeting_autolog.py rows, ^X if skipped.
+TAG_GLYPHS = {"auto": "😈"}
 
 
 def _habit_chip_tags() -> frozenset:
@@ -1572,7 +1574,7 @@ def _visible_tags(tags) -> list[str]:
     return [t for t in (tags or [])
             if t in VALUE_TAG_COLORS or t in PROJECT_COLORS
             or str(t).lower() in kids or t in habits
-            or t in DISPLAY_TAG_COLORS]
+            or t in DISPLAY_TAG_COLORS or t in TAG_GLYPHS]
 
 
 def _tag_chip_style(tag: str) -> str:
@@ -1590,11 +1592,11 @@ def _tag_chip_style(tag: str) -> str:
 def _tag_chips_width(tags: list[str]) -> int:
     """Display width of `tags` rendered via _tag_chip_frags (each tag
     carries its own leading space, no more '#' prefix)."""
-    return sum(dwidth(t) + 1 for t in tags)
+    return sum(dwidth(TAG_GLYPHS.get(t, t)) + 1 for t in tags)
 
 
 def _tag_chip_frags(tags: list[str], handler=None) -> list[tuple]:
-    return [_frag(_tag_chip_style(t), f" {t}", handler) for t in tags]
+    return [_frag(_tag_chip_style(t), f" {TAG_GLYPHS.get(t, t)}", handler) for t in tags]
 
 
 def _cursor_marker(is_sel: bool) -> list[tuple]:
