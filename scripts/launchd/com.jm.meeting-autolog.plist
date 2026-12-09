@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Meeting auto-log (2026-12-09): every 5 min, log today's ENDED, uncovered
+     calendar meetings to Toggl + Neon with a #auto tag; JM ^X's skipped ones in
+     janus (which reverses the points). tools/tg/meeting_autolog.py. Ix only.
+     Install: cp to ~/Library/LaunchAgents, launchctl bootstrap gui/$(id -u) <plist> -->
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/mckay</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+		<key>LANG</key>
+		<string>en_US.UTF-8</string>
+		<key>JANUS_OUTLOOK_CACHE_ONLY</key>
+		<string>1</string>
+	</dict>
+	<key>Label</key>
+	<string>com.jm.meeting-autolog</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>/Users/mckay/i446-monorepo/tools/tg/meeting_autolog.py</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StartInterval</key>
+	<integer>300</integer>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/mckay/Library/Logs/meeting-autolog.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/mckay/Library/Logs/meeting-autolog.log</string>
+</dict>
+</plist>

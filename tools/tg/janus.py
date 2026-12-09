@@ -76,6 +76,7 @@ from neon import excel as neon_excel  # noqa: E402
 from neon.rates import speedy_meeting_points  # noqa: E402  25m→30 / 50m→60 meetings
 import entry_points  # noqa: E402  分 per entry, shared across clients and hosts
 import janus_done  # noqa: E402  /done points paths, shared with mobile.py
+import meeting_autolog_ledger  # noqa: E402  auto-logged meetings (^X refunds)
 import fen_split  # noqa: E402  "[N] @code [N] @code" totals, shared with mobile.py
 import neon_hand_edit  # noqa: E402  "set SHEET!COL VALUE [M/D]", shared with mobile.py
 import outlook_client  # noqa: E402
@@ -112,6 +113,7 @@ def __getattr__(name):
 
 TG_FAST = str(Path("~/i446-monorepo/tools/tg/tg-fast.py").expanduser())
 DID_FAST = str(Path("~/i446-monorepo/tools/did/did-fast.py").expanduser())
+UNDO_FAST = str(Path("~/i446-monorepo/tools/did/undo-fast.py").expanduser())
 SALAT_FAST = str(Path("~/i446-monorepo/tools/did/salat-fast.py").expanduser())
 # Layout widths track the actual pane. janus is the narrow companion to dtd:
 # on a tty we measure the real column count so a wider 1/8-XDR pane shows fuller
@@ -1543,7 +1545,8 @@ _HABIT_CHIP_TAGS = None
 # 放松 already shows via _habit_chip_tags (it pays relax). 自然 pays 1 kids
 # nature only under @xk87 / a kid code (did-fast NATURE_TAG), so it stays here.
 # 其他人 added the same day.
-DISPLAY_TAG_COLORS = {"自然": "#2e7d32", "其他人": "#673ab7"}  # its habit-strip color
+DISPLAY_TAG_COLORS = {"自然": "#2e7d32", "其他人": "#673ab7",  # its habit-strip color
+                      "auto": "#607d8b"}  # meeting_autolog.py rows: ^X if skipped
 
 
 def _habit_chip_tags() -> frozenset:
@@ -9023,6 +9026,32 @@ def _(event):
           "cut point, ⏎ to split", 8.0)
 
 
+def _refund_auto_meeting(app, item: dict, ids) -> None:
+    """^X on an entry tools/tg/meeting_autolog.py created (JM 2026-12-09:
+    auto-log is opt-out, ^X is the opt-out): also reverse its points, by
+    replaying the did-fast output journaled for it through undo-fast. Without
+    this a skipped meeting would keep its 分 after the entry is gone."""
+    st = item.get("start_dt")
+    day = st.date() if st else view_now().date()
+    rec = meeting_autolog_ledger.record_for_ids(day, ids)
+    if not rec or not rec.get("journal") or rec.get("status") != "logged":
+        return
+    journal = rec["journal"]
+
+    async def _refund():
+        r = await asyncio.to_thread(
+            subprocess.run, ["python3", UNDO_FAST, "--undo", journal],
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        ok = r.returncode == 0
+        meeting_autolog_ledger.mark(day, rec["key"], status="deleted" if ok else "refund-failed")
+        flash(f"↩ points reversed: {rec.get('pts', '?')}分" if ok
+              else f"⚠ refund failed, fix by hand: {(r.stdout or r.stderr).strip()[-120:]}", 8.0)
+        _request_refresh(app, "points")
+        app.invalidate()
+
+    _enqueue_work(app, f"refund {rec['key']}", _refund, key=f"refund {journal}")
+
+
 @kb.add("c-x")
 def _(event):
     """^X on a selected calendar event: delete it — ctrl+x to match dtd's
@@ -9056,6 +9085,7 @@ def _(event):
         STATE.entries = [e for e in STATE.entries if e.get("id") not in ids]
         STATE.event_sel = None
         flash(f"deleting {desc}…", 3.0)
+        _refund_auto_meeting(event.app, item, ids)
 
         async def _delete_toggl_and_refresh():
             try:

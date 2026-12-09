@@ -148,6 +148,12 @@ def list_events(start: dt.datetime, end: dt.datetime, *, force: bool = False) ->
                 "calendar_id": cid,
                 "all_day": "date" in ev["start"],
                 "transparency": ev.get("transparency", "opaque"),
+                # JM's own RSVP ("declined"/"tentative"/...), None when he is
+                # not on the attendee list (his own blocks). The meeting
+                # auto-logger never logs a declined invite (2026-12-09).
+                "self_response": next((a.get("responseStatus")
+                                       for a in ev.get("attendees") or []
+                                       if a.get("self")), None),
             })
     cache.write_text(json.dumps(out))
     return _hydrate(out, start, end)
