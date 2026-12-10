@@ -48,6 +48,21 @@ write_watch_secrets() {
     > Watch/Shared/WatchSecrets.swift
 }
 write_watch_secrets
+# App Store Connect API key (2026-12-09; above the watch verbs since 2026-12-10,
+# which hit the same "No Accounts" without it): lets -allowProvisioningUpdates mint
+# profiles with no Xcode account signed in (HealthKit needed a new explicit
+# janus profile; the launchd context reported "No Accounts"). Optional:
+# ~/files/i447/secrets/asc/asc.env with ASC_KEY_ID + ASC_ISSUER_ID, beside
+# AuthKey_<ASC_KEY_ID>.p8 (developer portal: Users and Access → Integrations
+# → App Store Connect API, role Developer).
+ASC_DIR="$HOME/files/i447/secrets/asc"
+AUTH=()
+if [ -f "$ASC_DIR/asc.env" ]; then
+  # shellcheck disable=SC1091
+  . "$ASC_DIR/asc.env"
+  [ -f "$ASC_DIR/AuthKey_${ASC_KEY_ID}.p8" ] && AUTH=(-authenticationKeyPath "$ASC_DIR/AuthKey_${ASC_KEY_ID}.p8" \
+    -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+fi
 # Reserved verb (2026-12-07): `watchbuild` builds the Neon Watch app + its
 # complication extension for the watchOS Simulator (no device, no install) and
 # runs NeonWatchCore's tests. Full xcodebuild output: build/neonwatch-build.log.
@@ -68,8 +83,13 @@ if [ "$VERB" = watchbuild ] || [ "$VERB" = watch ]; then
       (cd NeonWatchCore && swift test --scratch-path "$HOME/.cache/jm/neonwatchcore-build" 2>&1 | grep -E "error:|✘|failed|passed|Test run|Executed" | head -60)
     else
       WATCH="${REST:-$WATCH_DEVICE}"
-      xcodebuild -project Inkwell.xcodeproj -scheme neonwatch -destination "generic/platform=watchOS" \
-        -allowProvisioningUpdates -derivedDataPath build/DerivedData build > build/neonwatch-build.log 2>&1
+      # A named watch builds for that device with device registration on, so a new
+      # watch joins the team's profile (2026-12-10: the replacement Apple Watch).
+      DEST="generic/platform=watchOS"; REG=()
+      [ -n "$WATCH" ] && DEST="id=$WATCH" && REG=(-allowProvisioningDeviceRegistration)
+      xcodebuild -project Inkwell.xcodeproj -scheme neonwatch -destination "$DEST" \
+        -allowProvisioningUpdates ${REG[@]+"${REG[@]}"} ${AUTH[@]+"${AUTH[@]}"} \
+        -derivedDataPath build/DerivedData build > build/neonwatch-build.log 2>&1
       grep -E "errSec|CodeSign failed|error:|BUILD SUCCEEDED|BUILD FAILED" build/neonwatch-build.log | sort -u | head -60
       if [ -z "$WATCH" ]; then
         echo "no watch udid: put it after the verb (watch <udid>); devices:"
@@ -83,20 +103,6 @@ if [ "$VERB" = watchbuild ] || [ "$VERB" = watch ]; then
     echo "=== $VERB done ==="
   } > "$LOG" 2>&1
   exit 0
-fi
-# App Store Connect API key (2026-12-09): lets -allowProvisioningUpdates mint
-# profiles with no Xcode account signed in (HealthKit needed a new explicit
-# janus profile; the launchd context reported "No Accounts"). Optional:
-# ~/files/i447/secrets/asc/asc.env with ASC_KEY_ID + ASC_ISSUER_ID, beside
-# AuthKey_<ASC_KEY_ID>.p8 (developer portal: Users and Access → Integrations
-# → App Store Connect API, role Developer).
-ASC_DIR="$HOME/files/i447/secrets/asc"
-AUTH=()
-if [ -f "$ASC_DIR/asc.env" ]; then
-  # shellcheck disable=SC1091
-  . "$ASC_DIR/asc.env"
-  [ -f "$ASC_DIR/AuthKey_${ASC_KEY_ID}.p8" ] && AUTH=(-authenticationKeyPath "$ASC_DIR/AuthKey_${ASC_KEY_ID}.p8" \
-    -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
 fi
 SCHEMES=$(head -1 "$TRIGGER" 2>/dev/null)
 [ -z "$SCHEMES" ] && SCHEMES="janus dtd"
