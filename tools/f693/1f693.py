@@ -160,12 +160,17 @@ def insert_entry(doc: str, entry: str) -> str:
 
 
 # ── side effects ────────────────────────────────────────────────────────────
+TOKEN_FILE = Path.home() / ".config/todoist/token"
+
+
 def _todoist_token() -> str:
-    """Reuse did-fast's token (single source; never duplicate the secret)."""
-    m = re.search(r'TODOIST_TOKEN\s*=\s*"([^"]+)"', DID_FAST.read_text())
-    if not m:
-        raise RuntimeError("TODOIST_TOKEN not found in did-fast.py")
-    return m.group(1)
+    """Same source as did-fast: ~/.config/todoist/token, else $TODOIST_TOKEN.
+    (Until 2026-12-10 this scraped a literal out of did-fast.py, which broke
+    every save once did-fast stopped hard-coding the secret on 2026-11-08.)"""
+    tok = TOKEN_FILE.read_text().strip() if TOKEN_FILE.exists() else os.environ.get("TODOIST_TOKEN", "")
+    if not tok:
+        raise RuntimeError(f"no Todoist token: {TOKEN_FILE} missing and $TODOIST_TOKEN unset")
+    return tok
 
 
 def create_task(content: str, token: str) -> str:

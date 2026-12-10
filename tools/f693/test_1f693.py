@@ -80,3 +80,15 @@ def test_roster_live_doc_has_one_row_per_person():
         return
     names = [w for w, _ in m.roster(doc.read_text())]
     assert len(names) == len(set(names)), names
+
+
+def test_token_from_config_file_not_did_fast_source(tmp_path, monkeypatch):
+    # 2026-12-10: did-fast stopped hard-coding the token on 11-08; scraping its
+    # source broke every save for a month. The token comes from the file.
+    f = tmp_path / "token"
+    f.write_text("abc123\n")
+    monkeypatch.setattr(m, "TOKEN_FILE", f)
+    assert m._todoist_token() == "abc123"
+    monkeypatch.setattr(m, "TOKEN_FILE", tmp_path / "missing")
+    monkeypatch.setenv("TODOIST_TOKEN", "envtok")
+    assert m._todoist_token() == "envtok"
