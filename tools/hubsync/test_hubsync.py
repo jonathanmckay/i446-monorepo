@@ -335,14 +335,16 @@ def test_failed_hub_write_is_retried_next_pass(world):
     assert hub.tasks[hid]["planned_end"] == "2026-12-19"
 
 
-def test_recurring_and_unlabelled_tasks_are_skipped_with_one_comment(world):
+def test_recurring_skipped_silently_two_people_commented_once(world):
+    # 2026-12-09 mirror-all: every recurring @m5x2 card would otherwise get a
+    # 😈 comment; only a fixable problem (two person labels) is worth one.
     hub, todo, state, run = world
-    rec = todo.add("Weekly turns check (10) [10]", ["hub", "ian"], due="2026-12-12",
-                   recurring=True)
+    todo.add("Weekly turns check (10) [10]", ["hub", "ian"], due="2026-12-12",
+             recurring=True)
     two = todo.add("Joint task (10) [10]", ["hub", "ian", "lx"], due="2026-12-12")
     run(); run()
     assert hub.tasks == {}
-    assert sorted(t for t, _ in todo.comments) == sorted([rec, two])
+    assert [t for t, _ in todo.comments] == [two]
 
 
 def test_reassign_in_hub_swaps_person_label(world):
@@ -358,3 +360,89 @@ def test_reassign_in_hub_swaps_person_label(world):
 def test_split_name_keeps_links():
     assert hs.split_name("review deck [(link)](https://x) (20) [15]") == (
         "review deck [(link)](https://x)", "(20) [15]")
+
+
+# --- 2026-12-09 mirror-all: every one-off @m5x2 task, no tagging ------------
+
+def test_plain_m5x2_task_mirrors_to_jm_clean_name_no_waiting(world):
+    hub, todo, state, run = world
+    tid = todo.add("😈 1g: Chief of staff calls [(link)](https://x.y/z) (60) {60} [60]",
+                   ["m5x2"], due="2026-12-11")
+    run(); run()
+    (hid, t), = hub.tasks.items()
+    assert t["name"] == "Chief of staff calls"
+    assert t["assignee_id"] == JM
+    assert "waiting" not in todo.items[tid]["labels"]
+    assert len(todo.items) == 1               # not re-imported as a second task
+    assert todo.items[tid]["content"].startswith("😈 1g: Chief of staff calls")
+
+
+def test_clutter_is_skipped_silently(world):
+    hub, todo, state, run = world
+    todo.add("Review draft: Mom capital account (5) [10]", ["m5x2"], due="2026-12-09")
+    todo.add("😈 hubsync: hub sign-in failed (10) [20]", ["m5x2"], due="2026-12-09")
+    todo.add("Org validates business P&Ls (60) [150]", ["m5x2"], due="2027-01-08",
+             recurring=True)
+    run(); run()
+    assert hub.tasks == {} and todo.comments == []
+
+
+def test_hub_rename_keeps_todoist_decoration(world):
+    hub, todo, state, run = world
+    tid = todo.add("😈 1g: Calls [(link)](https://x.y/z) (60) [60]", ["m5x2"], due="2026-12-11")
+    run()
+    hid = _hub_id(todo, tid)
+    hub.tasks[hid]["name"] = "Calls with three candidates"
+    run()
+    assert todo.items[tid]["content"] == \
+        "😈 1g: Calls with three candidates [(link)](https://x.y/z) (60) [60]"
+    run()
+    assert [c for c in hub.calls if c[0] == "patch" and "name" in c[2]] == []   # no echo
+
+
+def test_nohub_never_shares(world):
+    hub, todo, state, run = world
+    todo.add("Private thing (10) [10]", ["m5x2", "nohub"], due="2026-12-11")
+    run()
+    assert hub.tasks == {}
+
+
+def test_nohub_pulls_back_a_shared_task(world):
+    hub, todo, state, run = world
+    tid = todo.add("Sensitive thing (10) [10]", ["m5x2"], due="2026-12-11")
+    run()
+    hid = _hub_id(todo, tid)
+    todo.edit(tid, labels=["m5x2", "nohub"])
+    run(); run(); run()
+    assert hub.tasks[hid]["status"] == "Cancelled"
+    assert _hub_id(todo, tid) is None
+    assert not todo.items[tid]["checked"]          # JM's task stays open
+    assert tid not in state["mappings"] and len(hub.tasks) == 1 and len(todo.items) == 1
+
+
+def test_nohub_does_not_cancel_a_task_assigned_to_jm_by_someone_else(world):
+    hub, todo, state, run = world
+    hid = hub.add(name="Approve turn budget", assignee_id=JM, origin_id=IAN,
+                  status="Assigned")["id"]
+    run()
+    (tid,) = list(todo.items)
+    todo.edit(tid, labels=todo.items[tid]["labels"] + ["nohub"])
+    run()
+    assert hub.tasks[hid]["status"] == "Assigned"
+
+
+def test_backlog_is_created_in_batches(world):
+    hub, todo, state, run = world
+    for i in range(20):
+        todo.add(f"Task {i} (5) [5]", ["m5x2"], due="2026-12-11")
+    run()
+    assert len(hub.tasks) == hs.MAX_CREATES_PER_PASS
+    run()
+    assert len(hub.tasks) == 20
+
+
+@pytest.fixture(autouse=True)
+def _private_log(tmp_path, monkeypatch):
+    """Keep fake ids out of the live /tmp/hubsync.log (they read as real
+    creates when debugging production)."""
+    monkeypatch.setattr(hs, "LOG_PATH", tmp_path / "hubsync.log")

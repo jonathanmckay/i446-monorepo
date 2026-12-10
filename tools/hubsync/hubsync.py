@@ -68,6 +68,15 @@ TODOIST_TOKEN_FILE = Path.home() / ".config/todoist/token"
 M5X2_PROJECT_ID = "6Crfmq5Pjp462w3C"
 SYNC_LABEL = "hub"
 WAITING_LABEL = "waiting"
+# 2026-12-09 mirror-all: every open one-off @m5x2 task goes to the hub with no
+# tagging (assigned to JM unless a person label says otherwise). @nohub opts a
+# task out, and pulls an already-shared one back (hub copy Cancelled).
+MIRROR_LABEL = "m5x2"
+OPTOUT_LABEL = "nohub"
+JM_KEY = "__jm__"
+MAX_CREATES_PER_PASS = 15
+DECOR_PREFIX_RE = re.compile(r"^((?:😈\s*)?(?:1g:\s*)?)")
+LINK_RE = re.compile(r"\s*\[\(link\)\]\([^)\s]*\)")
 
 TERMINAL = {"Complete", "Rejected", "Cancelled"}
 LOCKED = TERMINAL | {"Pending Approval"}
@@ -137,11 +146,31 @@ def with_url_line(url: str, notes: str) -> str:
     return f"{link}\n\n{notes}".rstrip() if notes else link
 
 
+def clean_name(base: str) -> tuple[str, str, str]:
+    """Hub-facing name without dtd decoration: '😈 1g: Do X [(link)](u)' ->
+    ('Do X', '😈 1g: ', '[(link)](u)'). Prefix and links stay in Todoist and
+    are re-attached by todo_content() on any write back."""
+    prefix = DECOR_PREFIX_RE.match(base).group(1)
+    rest = base[len(prefix):]
+    links = " ".join(m.group(0).strip() for m in LINK_RE.finditer(rest))
+    name = " ".join(LINK_RE.sub(" ", rest).split())
+    return name, prefix, links
+
+
+def todo_content(t: dict, name: str) -> str:
+    """Todoist content for hub name `name`, keeping t's decoration and 分 tokens."""
+    return " ".join(p for p in (t.get("prefix", "") + name, t.get("links", ""),
+                                t.get("suffix", "")) if p).strip()
+
+
 def todo_view(item: dict) -> dict:
     due = item.get("due") or {}
     base, suffix = split_name(item.get("content", ""))
+    name, prefix, links = clean_name(base)
     return {
-        "name": base,
+        "name": name,
+        "prefix": prefix,
+        "links": links,
         "suffix": suffix,
         "notes": strip_url_line(item.get("description", "")),
         "due": (due.get("date") or "")[:10] or None,
@@ -171,20 +200,36 @@ def person_labels(people: dict) -> dict:
     return out
 
 
+def is_candidate(view: dict) -> bool:
+    """Labelled for the hub (m5x2 mirror or explicit hub) and not opted out."""
+    labels = {l.lower() for l in view["labels"]}
+    return OPTOUT_LABEL not in labels and bool(labels & {MIRROR_LABEL, SYNC_LABEL})
+
+
+def is_noise(view: dict) -> bool:
+    """dtd/agent clutter: 'Review draft:' cards and 😈 alert cards. 😈 1g goals
+    are real work and do go to the hub."""
+    if view["name"].lower().startswith("review draft:"):
+        return True
+    prefix = view.get("prefix", "")
+    return "😈" in prefix and "1g:" not in prefix
+
+
 def qualify(view: dict, people: dict) -> tuple[str | None, str | None]:
     """(person key, None) when the Todoist task should go to the hub, else
     (None, reason). reason None = not a hub task at all."""
-    if SYNC_LABEL not in view["labels"]:
+    if not is_candidate(view) or not view["open"]:
         return None, None
-    if not view["open"]:
+    # Clutter is skipped silently (no 😈 comment on every recurring card).
+    if view["recurring"] or is_noise(view):
         return None, None
-    if view["recurring"]:
-        return None, "recurring tasks can't sync to the hub (closing one only moves its date)"
     by_label = person_labels(people)
     hits = {by_label[l.lower()] for l in view["labels"] if l.lower() in by_label}
-    if len(hits) != 1:
+    if not hits:
+        return JM_KEY, None
+    if len(hits) > 1:
         names = ", ".join(sorted(people)) or "none configured"
-        return None, f"needs exactly one person label ({names})"
+        return None, f"has more than one person label ({names})"
     key = hits.pop()
     if not people[key].get("personnel_id"):
         return None, f"no hub personnel id for {key} yet (run hubsync.py people)"
@@ -335,6 +380,8 @@ class Syncer:
         self.pending: dict = state.setdefault("pending", {})
         self.warned: dict = state.setdefault("warned", {})
         self.creating: dict = state.setdefault("creating", {})
+        # Hub ids pulled back with @nohub: never re-adopted or re-imported.
+        self.opted_out: dict = state.setdefault("opted_out", {})
         self.errors = 0
 
     # identity helpers
@@ -364,6 +411,7 @@ class Syncer:
     def run(self) -> None:
         self._pull_todoist()
         hub_tasks = self._pull_hub()
+        self._opt_out(hub_tasks)
         self._create_hub_tasks(hub_tasks)
         self._create_todoist_tasks(hub_tasks)
         for tid in list(self.maps):
@@ -393,6 +441,8 @@ class Syncer:
                 self.maps[tid]["todo"] = view
                 continue
             hid = parse_hub_id(item.get("description", ""))
+            if hid and hid in self.opted_out:
+                continue   # pulled back with @nohub; never re-adopt
             if hid and hid not in hub_idx:
                 # State was lost: adopt from the URL in the description.
                 self.maps[tid] = {"hub_id": hid, "origin": "unknown", "todo": view,
@@ -401,7 +451,7 @@ class Syncer:
                 continue
             if hid:
                 continue
-            if SYNC_LABEL in view["labels"]:
+            if is_candidate(view):
                 self.pending[tid] = view
             else:
                 self.pending.pop(tid, None)
@@ -452,17 +502,51 @@ class Syncer:
             task = self.hub.patch_task(hid, {"status": "Assigned"})
         if task.get("status") in LOCKED:
             return
-        labels = [l for l in view["labels"] if l != WAITING_LABEL] + [WAITING_LABEL]
+        labels = [l for l in view["labels"] if l != WAITING_LABEL]
+        if task.get("assignee_id") != self.jm:
+            labels.append(WAITING_LABEL)   # delegated only; JM's own stay visible in dtd
         self.todo.update(tid, description=with_url_line(self._url(hid), view["notes"]),
                          labels=labels)
         view = dict(view, labels=labels)
         self.maps[tid]["todo"] = view
         self.maps[tid]["snap"] = self._snap_from(hub_view(task), view)
 
+    def _opt_out(self, hub_tasks: dict) -> None:
+        """@nohub on a task JM shared: unlink it and cancel the hub copy.
+        Order matters: strip the URL from Todoist first (else the next delta
+        re-adopts it and a Cancelled status closes the Todoist task), then
+        cancel, then unmap. Tasks someone else assigned to JM (origin hub)
+        are left alone: @nohub must not cancel Ian's request."""
+        for tid in list(self.maps):
+            m = self.maps[tid]
+            t = m.get("todo") or {}
+            if OPTOUT_LABEL not in [l.lower() for l in t.get("labels", [])]:
+                continue
+            if m.get("origin") == "hub" or not t.get("open", True):
+                continue
+            hid = m["hub_id"]
+            try:
+                self.todo.update(tid, description=t.get("notes", ""))
+                task = hub_tasks.get(hid) or self.hub.get_task(hid)
+                if (task or {}).get("status") not in TERMINAL:
+                    self.hub.patch_task(hid, {"status": "Cancelled"})
+            except HubAuthError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                self.errors += 1
+                log(f"opt-out {tid} <-> {hid} failed (retried next pass): {e}")
+                continue
+            self.opted_out[hid] = time.time()
+            del self.maps[tid]
+            self.pending.pop(tid, None)
+            self.save(self.state)
+            log(f"opted out todoist {tid}: hub task {hid} cancelled and unlinked")
+
     def _create_hub_tasks(self, hub_tasks: dict) -> None:
         claimed = set(self._hub_index())
         for tid in [t for t in self.creating if t not in self.pending]:
             self.creating.pop(tid)
+        posted = 0
         for tid, view in list(self.pending.items()):
             if tid in self.maps:
                 self.pending.pop(tid)
@@ -471,11 +555,13 @@ class Syncer:
             person, reason = qualify(view, self.people)
             if person is None:
                 if reason:
-                    self._warn_once(tid, reason)
-                if not view["open"] or SYNC_LABEL not in view["labels"]:
-                    self.pending.pop(tid)
+                    self._warn_once(tid, reason)   # fixable: stays pending
+                else:
+                    self.pending.pop(tid)          # not a hub task, or clutter
                     self.creating.pop(tid, None)
                 continue
+            if posted >= MAX_CREATES_PER_PASS:
+                continue   # the rest wait for the next pass (backlog, 2 min apart)
             try:
                 intent = self.creating.get(tid)
                 hid = self._find_orphan(intent, hub_tasks, claimed) if intent else None
@@ -493,7 +579,8 @@ class Syncer:
                 body = {
                     "task_type_id": self.cfg["task_type_id"],
                     "name": view["name"],
-                    "assignee_id": self.people[person]["personnel_id"],
+                    "assignee_id": (self.jm if person == JM_KEY
+                                    else self.people[person]["personnel_id"]),
                     "priority_id": self._priority_id(item.get("priority", 1)),
                     "planned_end": view["due"],
                     "scope": view["notes"] or None,
@@ -503,6 +590,7 @@ class Syncer:
                 self.creating[tid] = {"name": body["name"],
                                       "assignee_id": body["assignee_id"]}
                 self.save(self.state)
+                posted += 1
                 created = self.hub.create_task(body)
                 hid = str(created["id"])
                 claimed.add(hid)
@@ -522,7 +610,7 @@ class Syncer:
     def _create_todoist_tasks(self, hub_tasks: dict) -> None:
         hub_idx = self._hub_index()
         for hid, t in hub_tasks.items():
-            if hid in hub_idx or t.get("assignee_id") != self.jm:
+            if hid in hub_idx or t.get("assignee_id") != self.jm or hid in self.opted_out:
                 continue
             if t.get("status") not in OPEN_STATUSES:
                 continue
@@ -613,7 +701,7 @@ class Syncer:
             if todo_patch:
                 upd = {}
                 if "name" in todo_patch:
-                    upd["content"] = join_name(todo_patch["name"], t["suffix"])
+                    upd["content"] = todo_content(t, todo_patch["name"])
                 if "notes" in todo_patch:
                     upd["description"] = with_url_line(self._url(m["hub_id"]),
                                                        todo_patch["notes"])
