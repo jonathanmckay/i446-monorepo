@@ -43,7 +43,7 @@ Save under `~/vault/h335/i9/xbox/hpm/`:
   Use relative Markdown image links.
 
 For an explicitly supplied range not aligned to a week, use
-`START-to-END-sources.md` and `START-to-END-hpm.md` instead.
+`START-to-END-sources.md` and `START-to-END-hpm vN.md` instead.
 
 ### Start from the edited base
 
