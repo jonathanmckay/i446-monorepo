@@ -75,6 +75,26 @@ unclear. Never change the original posts.
    a complete capture. Screenshots may aid navigation but cannot substitute
    for message text and hyperlinks.
 
+### Capture lessons and stopping rules
+
+- Slack's **Copy message** can strip embedded hyperlink targets even when pasted
+  into a rich-text editor. Capture message permalinks separately with **Copy
+  link** and verify artifact URLs in the saved Markdown, not just linked labels.
+- Follow the active UI tool's clipboard and observation APIs. If it has no
+  clipboard reader, a copied short URL can be pasted into a local scratch
+  document and observed there. Do not use a message composer as scratch space,
+  and do not send or execute the scratch content.
+- Prefer an exposed URL or link-copy action over opening each artifact.
+  When normal navigation exposes a destination URL, label it as a captured
+  destination rather than claiming it is the original pre-redirect URL.
+  Do not pursue inaccessible documents or request access.
+- On a user-input interruption, do file work until input settles; re-observe
+  before retrying. Do not fight the user's keyboard.
+- After two unsuccessful attempts at the same capture operation, record the
+  missing link or unreviewed thread and finish a clearly partial draft.
+  Deliver useful captured evidence rather than spending the run debugging UI
+  mechanics. A partial draft is not a complete channel capture.
+
 Use source identifiers such as `S01` and record collection coverage explicitly:
 
 ```markdown
