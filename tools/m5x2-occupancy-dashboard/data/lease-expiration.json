@@ -792,6 +792,18 @@
     "rent": "1425.00"
   },
   {
+    "unit_id": 743,
+    "property_name": "c313",
+    "unit": "35",
+    "tenant_name": "Stewart, William S.",
+    "status": "Pending",
+    "lease_sign_date": "2026-02-05",
+    "move_in": "2026-02-22",
+    "renewal_start_date": null,
+    "last_lease_renewal": null,
+    "rent": "1220.00"
+  },
+  {
     "unit_id": 744,
     "property_name": "c313",
     "unit": "36",
@@ -4353,7 +4365,7 @@
     "move_in": "2022-10-01",
     "renewal_start_date": null,
     "last_lease_renewal": "2026-06-01",
-    "rent": "0.00"
+    "rent": "900.00"
   },
   {
     "unit_id": 449,
