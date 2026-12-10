@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "blocksite (jm)",
-  "version": "1.0.0",
-  "description": "Daytime redirect of techmeme, economist and theverge to jm-reads.",
-  "permissions": ["declarativeNetRequest", "alarms"],
+  "version": "1.1.0",
+  "description": "All-day redirect of techmeme, economist and theverge to jm-reads.",
+  "permissions": ["declarativeNetRequest"],
   "host_permissions": ["*://*.techmeme.com/*", "*://*.economist.com/*", "*://*.theverge.com/*"],
   "background": { "service_worker": "background.js" }
 }
