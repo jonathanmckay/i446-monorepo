@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 中文词汇 card for jm reads (2026-12-10). 05:40 daily on Ix: after the x953
+     daily brief (com.jm.x953-daily-brief, 05:25, lands ~05:26) whose 财新 /
+     Economist Chinese text it mines.
+     Install: cp to ~/Library/LaunchAgents && launchctl bootstrap gui/$(id -u) <path>.
+     HOME + PATH set, no SessionCreate: claude -p reads the mirrored
+     ~/.claude/.credentials.json like the other headless jobs. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.jm.jmreads-vocab</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>/Users/mckay/i446-monorepo/tools/jmreads-brief/vocab_card.py</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HOME</key><string>/Users/mckay</string>
+    </dict>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key><integer>5</integer>
+        <key>Minute</key><integer>40</integer>
+    </dict>
+    <key>StandardOutPath</key><string>/Users/mckay/.local/state/jmreads/vocab.log</string>
+    <key>StandardErrorPath</key><string>/Users/mckay/.local/state/jmreads/vocab.log</string>
+</dict>
+</plist>

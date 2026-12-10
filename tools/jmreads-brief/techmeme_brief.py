@@ -25,9 +25,15 @@ Pipeline (launchd com.jm.techmeme-brief, 05:00 daily on Ix):
 If Claude fails, the brief still lands with Techmeme's own headlines and
 excerpts, so the morning never opens on nothing. Stdlib only.
 
-Votes (2026-12-07): JM's thumbs up / down (votes.py) steer selection. With
-any recent votes, one Haiku call picks TOP_N of Techmeme's top POOL_N against
-what he liked and skipped; with none, it is simply Techmeme's top TOP_N.
+Votes (2026-12-07): JM's thumbs up / down (votes.py) steer selection. One
+Haiku call picks up to TOP_N of Techmeme's top POOL_N against what he liked
+and skipped.
+
+Filter (2026-12-10, JM approved from a week of votes): funding rounds and
+valuation stories under $1B are dropped by regex before selection
+(prefilter); the selector is also told to drop those and opinion/commentary
+pieces unless they carry a product, an acquisition or a result. The brief
+may run short of TOP_N rather than pad with them.
 
 Usage: techmeme_brief.py [--dry-run] [--top N] [--out DIR]
 """
@@ -156,11 +162,21 @@ He is an executive in gaming and AI (Microsoft/Xbox) who also invests in real \
 estate. Below are his recent votes on past briefs, then today's {pool} candidates \
 in Techmeme's ranking (higher = more important to the industry).
 
+Always leave out (his standing rule, 2026-12-10):
+- funding rounds, valuations, "in talks to raise" and merger/deal TALKS, unless the \
+amount is exceptional (about $1B or more);
+- opinion, commentary, essays, op-eds, interviews and predictions (e.g. a CEO's \
+argument for pausing AI), unless the piece announces a product, an acquisition or a \
+concrete result.
+He wants things that happened: products shipped, acquisitions closed or agreed, \
+results achieved (e.g. AI solving open math problems), rulings, filings, numbers.
+
 Use the votes to learn his taste: prefer candidates like his thumbs-up stories, \
 avoid ones like his thumbs-down stories, and otherwise respect Techmeme's ranking. \
 Do not pick two candidates about the same event.
 
-Output ONLY a JSON array of {n} candidate numbers, e.g. [1, 3, 4, ...].
+Output ONLY a JSON array of up to {n} candidate numbers, e.g. [1, 3, 4, ...]. Return \
+fewer than {n} rather than include stories the rule leaves out.
 
 Thumbs up:
 {up}
@@ -184,10 +200,51 @@ def _claude(prompt: str, model: str, timeout: int) -> str:
         return ""
 
 
+# Funding-round / valuation stories JM skips (2026-12-10, from his 👎 week:
+# Atom Computing's $355M raise, Tesla/SpaceX merger talk). Kept when the money
+# is exceptional (>= FUNDING_FLOOR) or the story is really a product, a deal or
+# a result. Opinion and commentary are left to the Haiku selector: a regex
+# can't tell an essay from a news story.
+FUNDING_FLOOR = 1e9
+_FUNDING_STRONG = re.compile(r"\b(series [a-h]\b|seed round|funding round|raises? funding|valuation|valued at|"
+                             r"pre-money|post-money|unicorn)", re.I)
+_FUNDING_WEAK = re.compile(r"\b(raises?|raised|raising)\b", re.I)
+_AMOUNT = re.compile(r"[$€£]\s?(\d+(?:\.\d+)?)\s*(trillion|billion|million|thousand|[TBMK])\b", re.I)
+_SCALE = {"t": 1e12, "trillion": 1e12, "b": 1e9, "billion": 1e9, "m": 1e6, "million": 1e6,
+          "k": 1e3, "thousand": 1e3}
+_SUBSTANCE = re.compile(r"\b(acquir\w*|buys?|bought|to buy|merg\w*|launch\w*|releas\w*|ships?|shipped|"
+                        r"unveil\w*|debut\w*|open-sourc\w*|solv\w*|results?|earnings|revenue)\b", re.I)
+
+
+def _max_amount(text: str) -> float:
+    return max((float(n) * _SCALE[u.lower()] for n, u in _AMOUNT.findall(text)), default=0.0)
+
+
+def is_small_funding(c: dict) -> bool:
+    """A funding/valuation story under FUNDING_FLOOR with no product, deal or
+    result in its headline. Judged on the headline (Techmeme's excerpt quotes
+    the article and mentions rounds in passing); the amount may come from
+    either."""
+    head = c["headline"]
+    amount = _max_amount(head + " " + c.get("excerpt", ""))
+    funding = _FUNDING_STRONG.search(head) or (_FUNDING_WEAK.search(head) and _AMOUNT.search(head))
+    return bool(funding) and amount < FUNDING_FLOOR and not _SUBSTANCE.search(head)
+
+
+def prefilter(clusters: list[dict]) -> list[dict]:
+    kept = [c for c in clusters if not is_small_funding(c)]
+    for c in clusters:
+        if c not in kept:
+            print(f"skip (funding): {c['headline'][:90]}", file=sys.stderr)
+    return kept
+
+
 def select(clusters: list[dict], votes: list[dict], n: int = TOP_N) -> list[dict]:
-    """n clusters, in Techmeme order. Without votes (or if Haiku fails), the top n."""
-    if not votes or len(clusters) <= n:
-        return clusters[:n]
+    """Up to n clusters, in Techmeme order. Haiku drops opinion/commentary and
+    small funding stories and weighs the votes; it may return fewer than n
+    rather than pad with what JM skips. If it fails or answers thin, the top n."""
+    if not clusters:
+        return []
     def fmt(v): return f"- {v['title']}: {v['gist'][:160]}"
     up = "\n".join(fmt(v) for v in votes if v["vote"] > 0)[:6000] or "(none)"
     down = "\n".join(fmt(v) for v in votes if v["vote"] < 0)[:6000] or "(none)"
@@ -198,13 +255,8 @@ def select(clusters: list[dict], votes: list[dict], n: int = TOP_N) -> list[dict
     except ValueError:
         return clusters[:n]
     chosen = sorted({int(i) for i in picks if isinstance(i, (int, float)) and 1 <= int(i) <= len(clusters)})
-    if len(chosen) < n // 2:                     # a garbled answer: don't ship a thin brief
+    if len(chosen) < min(n, len(clusters)) // 2:  # a garbled answer: don't ship a thin brief
         return clusters[:n]
-    for i in range(1, len(clusters) + 1):        # top up from Techmeme's order if short
-        if len(chosen) >= n:
-            break
-        if i not in chosen:
-            chosen = sorted(chosen + [i])
     return [clusters[i - 1] for i in chosen[:n]]
 
 
@@ -269,7 +321,7 @@ def main(argv=None) -> int:
     except Exception as e:                       # votes are a nicety; never block the brief
         print(f"votes unreadable: {e}", file=sys.stderr)
         votes = []
-    clusters = select(pool, votes, a.top)
+    clusters = select(prefilter(pool), votes, a.top)
     print(f"{len(votes)} votes; picked {len(clusters)} of {len(pool)}", file=sys.stderr)
     with ThreadPoolExecutor(8) as ex:
         bodies = list(ex.map(gather, clusters))
