@@ -348,6 +348,10 @@ ONENEON_ALIASES: dict[str, str] = {
     # this the completion closed the card and silently skipped the column
     # write (found by neon-task-checksum's first run, 2026-07-26).
     "1 groceries": "groceries",
+    # Weekly card renamed "schedule 社+hcbp" (JM 2026-12-10); the 1n+ header
+    # and SOCIAL_HCBP_HABIT stay "s+hcbp".
+    "schedule 社+hcbp": "s+hcbp",
+    "社+hcbp": "s+hcbp",
 }
 
 ANNOT_RE = re.compile(r"[\[\(\{][^\]\)\}]*[\]\)\}]")
