@@ -1,6 +1,6 @@
 ---
 name: "1f693"
-description: "Weekly f693 people stoplight (the '1 f693' card). Opens the drawio org diagram in the m5x2 Chrome context, then a 6-slot survey of 'initials + what I need to do so they succeed'; each slot becomes a Todoist task (f693 INIT: ... (N) [N], labels i9+f693) and a line in h335/f693/f693.md, which also gets the pasted org screenshot. '/1f693 stoplight' reads the pasted screenshot and writes the stoplight table. Usage: /1f693 | /1f693 stoplight"
+description: "Weekly f693 people stoplight (the '1 f693' card). Opens the drawio org diagram in the m5x2 Chrome context, then a survey prefilled with one row per person on the latest stoplight table (+2 blank) of 'who + what I need to do so they succeed'; each slot becomes a Todoist task (f693 INIT: ... (N) [N], labels i9+f693) and a line in h335/f693/f693.md, which also gets the pasted org screenshot. '/1f693 stoplight' reads the pasted screenshot and writes the stoplight table. Usage: /1f693 | /1f693 stoplight"
 user-invocable: true
 ---
 
@@ -11,7 +11,9 @@ The ritual (defined in `g245/5e1/1-neon-meta.md` › Specific Rituals › f693):
 to do to make each of them more successful.** Two halves:
 
 1. **Survey** (`/1f693`, or Enter on the `1 f693` card in dtd — same form):
-   opens the diagram, collects up to 6 todos, files them, marks the habit done.
+   opens the diagram, shows one row per person from the newest stoplight table
+   in f693.md (⚪/TBH skipped, last status beside each, 2 blank rows extra; blank
+   todo = skipped; Enter jumps to the next person), files the todos, marks the habit done.
 2. **Stoplight** (`/1f693 stoplight`): after the screenshot is pasted into the
    doc, Claude reads it and writes the stoplight table.
 

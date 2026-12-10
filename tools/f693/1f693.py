@@ -96,6 +96,40 @@ def clean_slots(slots: list[dict]) -> list[dict]:
     return out
 
 
+def roster(doc: str) -> list[tuple[str, str]]:
+    """[(who, status emoji)] from the newest stoplight table in the doc (the
+    first `| Group | Person | Status |` table under ## Current Org), in diagram
+    order. ⚪ rows (TBH / to start) are not people yet and are skipped. `who`
+    is the first name, or the whole name when it is one word (LX, Gi).
+    2026-12-10: "prefill with one of each of the people in my reports list"."""
+    start = doc.find(ANCHOR)
+    lines = doc[start if start >= 0 else 0:].splitlines()
+    out, in_table = [], False
+    for ln in lines:
+        cells = [c.strip() for c in ln.strip().strip("|").split("|")] if ln.lstrip().startswith("|") else None
+        if not in_table:
+            if cells and len(cells) >= 3 and cells[1].lower() == "person" and cells[2].lower() == "status":
+                in_table = True
+            continue
+        if cells is None:
+            break
+        if len(cells) < 3 or set(cells[1]) <= set("-: "):
+            continue
+        name, status = cells[1], cells[2]
+        if not name or "⚪" in status:
+            continue
+        out.append((name.split()[0], status))
+    return out
+
+
+def prefill_slots(doc: str) -> list[tuple[str, str]]:
+    """Form rows: one per roster person, then two blank rows for anything
+    else; never fewer than SLOTS rows."""
+    rows = roster(doc)
+    rows += [("", "")] * max(2, SLOTS - len(rows))
+    return rows
+
+
 def entry_date(d: _dt.date | None = None) -> str:
     d = d or _dt.date.today()
     return f"{d.month}.{d.day:02d}"
@@ -381,24 +415,31 @@ def run_form() -> list[dict] | None:
     from prompt_toolkit.styles import Style
     from prompt_toolkit.widgets import Frame, TextArea
 
+    try:
+        slots_in = prefill_slots(F693_DOC.read_text())
+    except OSError:
+        slots_in = [("", "")] * SLOTS
+    who_w = max([6] + [len(w) + 1 for w, _ in slots_in])
     areas: list[tuple[TextArea, TextArea]] = []
-    rows = [VSplit([Window(FormattedTextControl("  #"), width=4, style="class:label"),
-                    Window(FormattedTextControl("who "), width=7, style="class:label"),
-                    Window(FormattedTextControl("what I need to do so they succeed   (N) [N] optional"),
+    rows = [VSplit([Window(FormattedTextControl("  # "), width=5, style="class:label"),
+                    Window(FormattedTextControl("who "), width=who_w + 1, style="class:label"),
+                    Window(FormattedTextControl("what I need to do so they succeed   (N) [N] optional · blank = skip"),
                            style="class:label")])]
-    for i in range(SLOTS):
-        who = TextArea(multiline=False, height=1, style="class:input")
+    for i, (name, status) in enumerate(slots_in):
+        who = TextArea(text=name, multiline=False, height=1, style="class:input")
         what = TextArea(multiline=False, height=1, wrap_lines=True, style="class:input")
         areas.append((who, what))
-        rows.append(VSplit([Window(FormattedTextControl(f"  {i + 1}"), width=4, style="class:label"),
+        # last week's stoplight beside the number (emoji is 2 cells wide)
+        rows.append(VSplit([Window(FormattedTextControl(f"{i + 1:>2} {status or ' '}"), width=5,
+                                   style="class:label"),
                             who, Window(width=1, char=" "), what]))
         for a in (who, what):
             a.window.width = None
-        who.window.width = 6
+        who.window.width = who_w
 
     msg = {"text": ""}
     status = Window(FormattedTextControl(
-        lambda: msg["text"] or "Tab next · S-Tab back · Enter next · Esc/^S save → Todoist + f693 doc · ^Q cancel"),
+        lambda: msg["text"] or "Enter next person · Tab next field · S-Tab back · Esc/^S save → Todoist + f693 doc · ^Q cancel"),
         height=1, style="class:status")
     root = HSplit([Frame(HSplit(rows, padding=0), title=f"1 f693 · stoplight todos · {entry_date()}"), status])
 
@@ -414,13 +455,22 @@ def run_form() -> list[dict] | None:
     kb = KeyBindings()
 
     @kb.add("tab", eager=True)
-    @kb.add("enter", eager=True)
     def _(e):
         i = _idx(e.app)
         if i is None or i == len(order) - 1:
             e.app.exit(result="submit")
         else:
             e.app.layout.focus_next()
+
+    @kb.add("enter", eager=True)
+    def _(e):
+        # the who column is prefilled: Enter jumps to the next row's todo
+        i = _idx(e.app)
+        row = len(areas) - 1 if i is None else i // 2
+        if row >= len(areas) - 1:
+            e.app.exit(result="submit")
+        else:
+            e.app.layout.focus(areas[row + 1][1])
 
     @kb.add("s-tab", eager=True)
     def _(e):
@@ -438,7 +488,7 @@ def run_form() -> list[dict] | None:
 
     style = Style([("label", "fg:#7c7c7c"), ("input", "bg:#1b1b1b fg:#cfcfcf"),
                    ("status", "bg:#111111 fg:#00e676"), ("frame.border", "fg:#333333")])
-    app = Application(layout=Layout(root, focused_element=order[0]), key_bindings=kb,
+    app = Application(layout=Layout(root, focused_element=areas[0][1]), key_bindings=kb,
                       full_screen=True, style=style, mouse_support=True)
     app.timeoutlen = 0.05   # lone Esc fires after 50ms instead of the 1s chord wait
     if app.run() != "submit":

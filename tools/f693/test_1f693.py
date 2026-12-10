@@ -62,3 +62,21 @@ def test_dry_run_from_json_writes_nothing(tmp_path):
     assert "--- f693.md entry ---" in r.stdout
     after = m.F693_DOC.read_text() if m.F693_DOC.exists() else None
     assert before == after
+
+
+def test_roster_reads_newest_stoplight_skips_tbh():
+    doc = ("intro\n\n## Current Org\n\n12.01\n\n**Stoplight:**\n\n"
+           "| Group | Person | Status | Note |\n|---|---|---|---|\n"
+           "| LX | Gi | 🟢 | |\n| XBOX | Agentic CoS | ⚪ | TBH |\n| XBOX | Eldon Lei | 🟠 | |\n\n"
+           "**Next steps:**\n\n11.24\n| Group | Person | Status | Note |\n|---|---|---|---|\n| X | Old Person | 🟢 | |\n")
+    assert m.roster(doc) == [("Gi", "🟢"), ("Eldon", "🟠")]
+    rows = m.prefill_slots(doc)
+    assert rows[:2] == [("Gi", "🟢"), ("Eldon", "🟠")] and len(rows) == m.SLOTS
+
+
+def test_roster_live_doc_has_one_row_per_person():
+    doc = (Path.home() / "vault/h335/f693/f693.md")
+    if not doc.exists():
+        return
+    names = [w for w, _ in m.roster(doc.read_text())]
+    assert len(names) == len(set(names)), names
