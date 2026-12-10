@@ -219,7 +219,7 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     assert nt.hcbi_panel(bare, 60) == []                    # not the hcbi we know: no panel
 
 
-def test_hcbi_thursday_sums_thursday_through_thursday_and_shows_hcbp():
+def test_hcbi_thursday_shows_thursday_through_thursday_sums_last_k_to_w_and_shows_hcbp():
     """JM 2026-11-26 (a Thursday): "the sum row is off ... not just copy the
     Thursday ... Since this is Thursday, the numbers should be equal to target
     if they are going to show color. Also, can you show the hcbp column?", then
@@ -244,25 +244,27 @@ def test_hcbi_thursday_sums_thursday_through_thursday_and_shows_hcbp():
             put(r, F="1", P="100")                          # berries 6 of 7 and protein 600 of 700: short
     put(8, G="3")                                           # today's fruit alone: one day's worth, not a week's
     sh["today_row"] = 8
-    assert nt._hcbi_window(sh) == (list(range(1, 9)), list(range(1, 9)))
+    assert nt._hcbi_window(sh) == (list(range(1, 9)), list(range(1, 8)))   # today shown, last K-W summed
     frags = [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
     lines = "".join(f[1] for f in frags).split("\n")
     assert lines[0] == " hcb:io -1334 · hcbp Q4 +928"
     assert lines[2] == "11/19 K     3   1" + " " * 38 + "100  1800    45"       # last Thursday: summed too
     assert lines[9] == "11/26 K             3" + " " * 39 + "1800      "
-    assert lines[10] == "∑          21   6   3" + "   0" * 8 + "  600 14.4k 0 315"
-    # Δ against the pace: 7 days' for a goal, all eight days' for the kcal ceiling
-    assert lines[11] == "Δ           0  -1 -18  -7 -14 -14  -7      -7  -7 -14 -380     0     0"
+    assert lines[10] == "∑          21   6   0" + "   0" * 8 + "  600 12.6k 0 315"
+    # Δ for the closed K-W week only (JM 2026-12-10): today's fruit and kcal are not in it
+    assert lines[11] == "Δ           0  -1 -21  -7 -14 -14  -7      -7  -7 -14 -380     0     0"
     assert (nt.DATE_STYLE, "11/19 K  ") in frags and (nt.TODAY_STYLE, "11/26 K  ") in frags
     assert ("bg:#660200 #ffffff bold", "  21") in frags and ("bg:#660200 #ffffff", "   0") in frags      # beans: met
     assert ("bg:#ffc7ce #000000 bold", " 315") in frags and ("bg:#ffc7ce #000000", "   0") in frags      # hcbp: met
-    assert ("bg:#f13df5 #000000 bold", " 14.4k") in frags and ("bg:#f13df5 #000000", "     0") in frags
+    assert ("bg:#f13df5 #000000 bold", " 12.6k") in frags and ("bg:#f13df5 #000000", "     0") in frags
     # berries 6 of 7, protein 600 of 700 and a single day's fruit: on a Thursday short of the week is uncoloured
-    assert ("bold", "   6") in frags and ("bold", "   3") in frags and ("bold", "  600") in frags
+    assert ("bold", "   6") in frags and ("bold", "   0") in frags and ("bold", "  600") in frags
     assert ("bold", "  -1") in frags
     assert not [f for f in frags if f[0].endswith("bold") and "bg:" in f[0] and f[1].strip() in ("6", "600")]
-    put(8, U=("1,801", 3))                                  # one kcal over eight days' ceiling: plain
-    assert ("bold", " 14.4k") in [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
+    put(8, U=("9,999", 3))                                  # today is not in the closed week's sum
+    assert ("bg:#f13df5 #000000 bold", " 12.6k") in [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
+    put(7, U=("1,801", 3))                                  # one kcal over seven days' ceiling: plain
+    assert ("bold", " 12.6k") in [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
     assert (nt._big(13260), nt._big(9999), nt._big(1.5)) == ("13.3k", "9999", "1.5")
     narrow = "".join(f[1] for ln in nt.hcbi_panel(sh, 58) for f in ln).split("\n")
     assert narrow[10].endswith("  600")                     # too narrow: the last columns (kcal, caf, hcbp) drop

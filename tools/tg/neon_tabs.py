@@ -992,8 +992,8 @@ def _tidy_hcbi(snap: dict) -> None:
 def _hcbi_window(sh: dict) -> tuple:
     """(rows shown, rows summed), oldest first. Summed: the hcb week so far,
     from the last Thursday BEFORE today (HCBI_WEEK_STARTS; column A's Sunday
-    weeks are not it), so a Thursday sums Thursday through Thursday rather
-    than itself alone. Shown: that week, then its days still to come through
+    weeks are not it). A Thursday shows Thursday through Thursday but sums
+    only the K-W week it closes; its own week starts counting on Friday. Shown: that week, then its days still to come through
     Wednesday, blank (JM 2026-11-30: "show the hcbp week, not last 7 days, so
     it should start at Thursday, and then show blanks for Tuesday and
     Wednesday upcoming"; was the last HCBI_WINDOW days)."""
@@ -1006,6 +1006,12 @@ def _hcbi_window(sh: dict) -> tuple:
             break
     summed = list(range(start, today + 1))
     shown = list(summed)
+    if _hcbi_dow(sh, start) == HCBI_WEEK_STARTS and _hcbi_dow(sh, today) == HCBI_WEEK_STARTS:
+        # A Thursday opens a new week but shows the one that just closed: its
+        # ∑ and Δ are last week's K-W only, today on screen but not counted
+        # (JM 2026-12-10: "the deltas should be for the K - W period only ...
+        # Tomorrow it will show 'this week' which is today and the next 6 days").
+        return shown, summed[:-1]
     if _hcbi_dow(sh, start) == HCBI_WEEK_STARTS:
         for r in range(today + 1, min(len(sh["rows"]), start + HCBI_WEEK)):
             if "/" not in sh["rows"][r][b][0]:
