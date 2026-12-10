@@ -28,7 +28,7 @@
 		<true/>
 	</dict>
 	<key>NSHealthShareUsageDescription</key>
-	<string>janus reads your Apple Watch sleep to log 睡觉 in Toggl automatically.</string>
+	<string>janus reads your Apple Watch sleep to log 睡觉 in Toggl, and cardio fitness (VO2 max) and resting heart rate for the quarterly hcbp check.</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
