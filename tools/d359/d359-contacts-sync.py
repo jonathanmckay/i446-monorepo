@@ -31,6 +31,13 @@ CONFLICTS_FILE = STATE_DIR / "conflicts.md"
 REVIEW_FILE = STATE_DIR / "needs-review.md"
 
 FIELDS = ["phone", "email", "work_email"]  # the only fields round-tripped
+# Creating Apple contacts (2026-12-10, JM: d359 people should be in iPhone
+# Contacts automatically). Only profiles with a phone are created; at most
+# MAX_CREATES a run; and only when the Apple-side count has not moved since
+# the previous run, so a device still uploading its own cards to iCloud can't
+# race us into duplicates.
+MAX_CREATES = 150
+MAX_REGISTRY_ROWS = 25
 
 # --- frontmatter helpers (text-level, matches the pattern used elsewhere in this vault's tooling) ---
 
@@ -53,7 +60,13 @@ def parse_channels_block(fm_lines: list[str]) -> dict:
         if in_block:
             m = re.match(r"^\s+([a-z_]+)\s*:\s*(.*)$", ln)
             if m:
-                val = m.group(2).strip().strip('"').strip("'")
+                raw = m.group(2).strip()
+                q = re.match(r'^(["\'])(.*?)\1', raw)
+                # A quoted value ends at its closing quote; an unquoted one at
+                # " #": the template's inline-comment style
+                # (`phone: "+1650..."   # LinkedIn, 2026-12-01`) must not
+                # leak into the value (2026-12-10).
+                val = q.group(2).strip() if q else re.sub(r"\s+#.*$", "", raw).strip()
                 # Guard against literal placeholder text ("None"/"null"/"n/a")
                 # ending up in a frontmatter value (e.g. from a bad manual
                 # edit or an earlier bug) and being treated as real contact
@@ -103,6 +116,29 @@ def normalize_phone(s: str | None) -> str | None:
     return digits or None
 
 
+def contact_name(title: str) -> tuple[str, str]:
+    """(givenName, familyName) for a new Apple contact from a d359 title."""
+    t = re.sub(r"\s+d359$", "", (title or "").strip(), flags=re.I).strip()
+    if "(" in t or any(ord(c) > 0x24F for c in t) or " " not in t:
+        return t, ""
+    given, family = t.split(" ", 1)
+    return given, family
+
+
+def set_apple_id(fm: list, aid: str) -> bool:
+    """Set apple_contact_id in frontmatter lines, replacing a stale one.
+    True when the lines changed."""
+    line = f'apple_contact_id: "{aid}"'
+    idx = next((i for i, ln in enumerate(fm) if re.match(r"^apple_contact_id\s*:", ln)), None)
+    if idx is None:
+        fm.append(line)
+        return True
+    if fm[idx] == line:
+        return False
+    fm[idx] = line
+    return True
+
+
 # --- load d359 profiles ---
 
 def load_d359_profiles():
@@ -130,7 +166,7 @@ def load_d359_profiles():
 # --- Apple side via contacts-bridge ---
 
 def bridge_dump():
-    r = subprocess.run([str(BRIDGE), "dump"], capture_output=True, text=True)
+    r = subprocess.run([str(BRIDGE), "dump"], capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         print(f"✗ contacts-bridge dump failed: {r.stderr.strip()}", file=sys.stderr)
         sys.exit(1)
@@ -167,6 +203,29 @@ def save_state(state, apply_changes):
 
 # --- main sync ---
 
+def match_apple(p, by_phone, by_email, by_name, by_id, claimed):
+    """(contact, "") on a unique unclaimed match by phone, then email, then
+    name; (None, "ambiguous") when a key hits several; (None, "") for none."""
+    ch = p["channels"]
+    keys = [(by_phone, normalize_phone(ch.get("phone"))),
+            (by_email, (ch.get("email") or "").strip().lower() or None),
+            (by_email, (ch.get("work_email") or "").strip().lower() or None)]
+    for index, k in keys:
+        if not k:
+            continue
+        ids = [i for i in index.get(k, []) if i not in claimed]
+        if len(ids) == 1:
+            return by_id[ids[0]], ""
+        if len(ids) > 1:
+            return None, "ambiguous"
+    names = [c for c in by_name.get(p["norm_name"], []) if c["id"] not in claimed]
+    if len(names) == 1:
+        return names[0], ""
+    if len(names) > 1:
+        return None, "ambiguous"
+    return None, ""
+
+
 def main():
     apply_changes = "--apply" in sys.argv
 
@@ -182,36 +241,69 @@ def main():
         n = normalize_name(f"{c['givenName']} {c['familyName']}")
         apple_by_name.setdefault(n, []).append(c)
 
+    apple_by_phone, apple_by_email = {}, {}
+    for c in apple_contacts:
+        for v in c["phones"].values():
+            k = normalize_phone(v)
+            if k and c["id"] not in apple_by_phone.setdefault(k, []):
+                apple_by_phone[k].append(c["id"])
+        for v in c["emails"].values():
+            k = (v or "").strip().lower()
+            if k and c["id"] not in apple_by_email.setdefault(k, []):
+                apple_by_email[k].append(c["id"])
+
     state = load_state()
+    prev_count = state.get("apple_count")
+    creates_allowed = prev_count is not None and prev_count == len(apple_contacts)
+    claimed: set[str] = set()       # one Apple contact per profile
+    creates: list = []              # (profile, update dict)
+    create_phones: set[str] = set()
+    relinked = 0
     conflicts, review, fills_to_d359, fills_to_apple = [], [], [], []
     linked, newly_linked, ambiguous, no_match = 0, 0, 0, 0
 
     for p in profiles:
         aid = p["apple_contact_id"]
         contact = apple_by_id.get(aid) if aid else None
-
+        if contact is not None and contact["id"] in claimed:
+            contact = None
         if contact is None and aid:
-            # orphaned id — the linked Apple contact no longer exists.
-            # Per design review: this is NOT a "deletion to ignore", it's a
-            # dangling reference that will fail silently forever if left as-is.
-            review.append(f"- **{p['title']}** (`{p['slug']}`): apple_contact_id `{aid}` no longer resolves (contact deleted on Apple side?) — needs manual re-link or clear")
-            continue
+            # Stale id: CNContact identifiers are per-device, so an id written
+            # on another Mac never resolves here. Relink by phone/email/name.
+            p["apple_contact_id"] = None
+            p["stale_id"] = aid
 
         if contact is None:
-            # bootstrap: try to link by name
-            matches = apple_by_name.get(p["norm_name"], [])
-            if len(matches) == 1:
-                contact = matches[0]
-                newly_linked += 1
-                p["apple_contact_id"] = contact["id"]
-            elif len(matches) > 1:
+            contact, why = match_apple(p, apple_by_phone, apple_by_email, apple_by_name, apple_by_id, claimed)
+            if why == "ambiguous":
                 ambiguous += 1
-                review.append(f"- **{p['title']}** (`{p['slug']}`): AMBIGUOUS — {len(matches)} Apple contacts share this name ({', '.join(m['id'][:8] for m in matches)})")
+                review.append(f"- **{p['title']}** (`{p['slug']}`): AMBIGUOUS — several Apple contacts match by phone/email/name")
                 continue
-            else:
+            if contact is None:
                 no_match += 1
-                continue  # no Apple contact at all; not creating one this run (see report)
+                ph = p["channels"].get("phone")
+                k = normalize_phone(ph)
+                if ph and re.match(r"^\+0", ph.strip()):
+                    review.append(f"- **{p['title']}** (`{p['slug']}`): phone `{ph}` has a + then 0 (national prefix kept); fix it to create the contact")
+                    continue
+                if k and len(k) >= 7 and k not in create_phones:
+                    create_phones.add(k)
+                    given, family = contact_name(p["title"])
+                    u = {"id": None, "givenName": given, "familyName": family,
+                         "setPhones": {"mobile": ph}, "setEmails": {}}
+                    if p["channels"].get("email"):
+                        u["setEmails"]["home"] = p["channels"]["email"]
+                    if p["channels"].get("work_email"):
+                        u["setEmails"]["work"] = p["channels"]["work_email"]
+                    creates.append((p, u))
+                continue
+            if p.get("stale_id"):
+                relinked += 1
+            else:
+                newly_linked += 1
+            p["apple_contact_id"] = contact["id"]
 
+        claimed.add(contact["id"])
         linked += 1
         aid = contact["id"]
         apple_vals = apple_field_values(contact)
@@ -299,7 +391,9 @@ def main():
 
     # --- report ---
     print(f"d359 profiles: {len(profiles)} | Apple contacts: {len(apple_contacts)}")
-    print(f"linked: {linked} (newly linked this run: {newly_linked})")
+    print(f"linked: {linked} (newly linked this run: {newly_linked}, relinked stale ids: {relinked})")
+    gate = "open" if creates_allowed else f"closed (Apple count {prev_count} -> {len(apple_contacts)}; creates wait for a stable count)"
+    print(f"creates -> Apple: {len(creates)} queued, cap {MAX_CREATES}, gate {gate}")
     print(f"unlinked d359 profiles: no-Apple-match={no_match}, ambiguous={ambiguous}")
     print(f"unlinked Apple contacts (candidates for registry): {len(unlinked_apple)}")
     print(f"fills -> d359: {len(fills_to_d359)}")
@@ -322,6 +416,11 @@ def main():
         print("\n--- fills -> d359 (sample) ---")
         for p, field, val in fills_to_d359[:20]:
             print(f"  {p['slug']}: {field} = {val!r}")
+
+    if creates:
+        print("\n--- creates -> Apple (sample) ---")
+        for p, u in creates[:20]:
+            print(f"  {p['slug']} -> {u['givenName']} {u['familyName']}: {u['setPhones']['mobile']}")
 
     if fills_to_apple:
         print("\n--- fills -> Apple (sample) ---")
@@ -372,8 +471,7 @@ def main():
         if p["apple_contact_id"] and p["path"] not in touched_paths:
             text = p["path"].read_text(encoding="utf-8")
             fm, body, had_fm = split_frontmatter(text)
-            if not any(re.match(r"^apple_contact_id\s*:", ln) for ln in fm):
-                fm.append(f'apple_contact_id: "{p["apple_contact_id"]}"')
+            if set_apple_id(fm, p["apple_contact_id"]):
                 p["path"].write_text("---\n" + "\n".join(fm) + "\n---\n" + body, encoding="utf-8")
 
     # --- apply: write Apple-side updates via contacts-bridge ---
@@ -396,8 +494,42 @@ def main():
         tmp = STATE_DIR / "pending-apple-updates.json"
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         tmp.write_text(json.dumps(updates_json))
-        r = subprocess.run([str(BRIDGE), "apply", str(tmp)], capture_output=True, text=True)
+        r = subprocess.run([str(BRIDGE), "apply", str(tmp)], capture_output=True, text=True, timeout=300)
         print("\ncontacts-bridge apply:", r.stdout.strip() or r.stderr.strip())
+
+    # --- apply: create Apple contacts, then write their ids back ---
+    if creates and creates_allowed:
+        batch = creates[:MAX_CREATES]
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = STATE_DIR / "pending-apple-creates.json"
+        tmp.write_text(json.dumps([u for _, u in batch], ensure_ascii=False))
+        r = subprocess.run([str(BRIDGE), "apply", str(tmp)], capture_output=True, text=True, timeout=300)
+        try:
+            results = json.loads(r.stdout) if r.stdout.strip() else None
+        except json.JSONDecodeError:
+            results = None
+        if not isinstance(results, list) or len(results) != len(batch):
+            print(f"\n✗ contacts-bridge create failed: {(r.stderr or r.stdout).strip()[:300]}", file=sys.stderr)
+            save_state(state, apply_changes)
+            sys.exit(1)
+        made = 0
+        for (p, u), res in zip(batch, results):
+            if not res.get("ok") or not res.get("id"):
+                review.append(f"- **{p['title']}** (`{p['slug']}`): create failed: {res.get('error')}")
+                continue
+            made += 1
+            text = p["path"].read_text(encoding="utf-8")
+            fm, body, _ = split_frontmatter(text)
+            if set_apple_id(fm, res["id"]):
+                p["path"].write_text("---\n" + "\n".join(fm) + "\n---\n" + body, encoding="utf-8")
+            state["contacts"][res["id"]] = {"d359_path": str(p["path"]), "last_synced": {
+                "phone": u["setPhones"].get("mobile"), "email": u["setEmails"].get("home"),
+                "work_email": u["setEmails"].get("work")}}
+        print(f"\ncreated {made}/{len(batch)} Apple contacts")
+        # New cards change the count; record it so tomorrow's gate stays open.
+        state["apple_count"] = len(apple_contacts) + made
+    else:
+        state["apple_count"] = len(apple_contacts)
 
     # --- registry rows for unlinked Apple contacts ---
     if unlinked_apple and REGISTRY.is_file():
@@ -410,6 +542,9 @@ def main():
             slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
             vals = apple_field_values(c)
             new_rows.append(f"| {slug} | {name} |  | {vals.get('email') or ''} | {vals.get('work_email') or ''} | {vals.get('phone') or ''} |  | apple-contacts-sync |  |")
+        if len(new_rows) > MAX_REGISTRY_ROWS:
+            print(f"\nregistry: {len(new_rows)} candidates, adding the first {MAX_REGISTRY_ROWS} this run")
+            new_rows = new_rows[:MAX_REGISTRY_ROWS]
         if new_rows:
             reg_text = reg_text.rstrip() + "\n" + "\n".join(new_rows) + "\n"
             REGISTRY.write_text(reg_text, encoding="utf-8")

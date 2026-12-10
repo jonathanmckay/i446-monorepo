@@ -1,15 +1,16 @@
 #!/bin/bash
-# Weekly d359 <-> Apple Contacts sync, driven by a daily launchd tick.
-# The 6-day gate below is what makes a daily tick behave as "weekly with
-# retries": if this week's attempt fails, tomorrow's tick just tries again
-# (last-success timestamp is only updated on a clean run).
+# Daily d359 <-> Apple Contacts sync on Ix (launchd com.jm.d359-contacts-sync,
+# config/launchd/). Daily since 2026-12-10: it now creates iCloud contacts for
+# d359 people with a phone, so they reach the iPhone within a day.
+# MIN_INTERVAL_DAYS=0 runs every tick; the last-success stamp is kept for
+# /1-i446-style staleness checks.
 
 set -u
 TOOLDIR="$HOME/i446-monorepo/tools/d359"
 STATE_DIR="$HOME/.local/state/jm/d359-apple-sync"
 LAST_SUCCESS="$STATE_DIR/last-success"
 LOG="$STATE_DIR/weekly.log"
-MIN_INTERVAL_DAYS=6
+MIN_INTERVAL_DAYS=0
 MAX_ATTEMPTS=3
 RETRY_SLEEP_SECS=60
 
@@ -23,6 +24,14 @@ if [ -f "$LAST_SUCCESS" ]; then
     if [ "$age_days" -lt "$MIN_INTERVAL_DAYS" ]; then
         exit 0
     fi
+fi
+
+# Under launchd the Contacts grant belongs to whichever binary asks; fail
+# loudly instead of hanging on a permission prompt nobody sees.
+auth=$("$TOOLDIR/contacts-bridge" check-auth 2>&1)
+if [ "$auth" != "3" ]; then
+    log "contacts-bridge check-auth=$auth (3 = authorized); not running"
+    exit 1
 fi
 
 attempt=1

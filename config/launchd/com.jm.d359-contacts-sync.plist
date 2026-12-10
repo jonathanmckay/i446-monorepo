@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.jm.d359-contacts-sync</string>
+
+    <!-- d359 <-> iCloud Contacts on Ix, daily (2026-12-10): links d359 people
+         to Apple contacts and creates the missing ones that have a phone, so
+         they show up on JM's iPhone. Log: ~/.local/state/jm/d359-apple-sync/weekly.log.
+         Install: cp to ~/Library/LaunchAgents && launchctl bootstrap gui/$(id -u) <path> -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/mckay/i446-monorepo/tools/d359/d359-sync-weekly.sh</string>
+    </array>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HOME</key><string>/Users/mckay</string>
+    </dict>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>50</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/tmp/d359-contacts-sync.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/d359-contacts-sync.log</string>
+</dict>
+</plist>
