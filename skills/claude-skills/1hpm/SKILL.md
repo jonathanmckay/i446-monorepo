@@ -32,6 +32,8 @@ Save under `~/vault/h335/i9/xbox/hpm/`:
 
 - `YYYY-MM-DD-sources.md`, anchored to the reporting week's Sunday.
 - `YYYY-MM-DD-hpm.md`, using the same anchor.
+- `YYYY-MM-DD-<tracker>.svg` or a supported source-image format when including
+  visuals. Keep assets alongside the draft and use relative Markdown links.
 
 For an explicitly supplied range not aligned to a week, use
 `START-to-END-sources.md` and `START-to-END-hpm.md` instead.
@@ -176,10 +178,37 @@ Read the source digest, then write a separate draft:
 - Write the substantive update from supplied evidence only. Keep uncertainty
   and collection gaps visible. Do not claim a full week when capture is partial.
 
-## 3. Check and deliver
+## 3. Include tracker visuals and squad priorities
+
+When a relevant tracker is available, include one readable visual and its source
+link rather than a decorative image. If JM asks for delivered versus available,
+capture the actual tracker and its status definitions before treating those
+states as equivalent or counting workstreams.
+
+- Record the source URL, snapshot date, filters, unit, denominator and meaning of
+  each status in the digest. Preserve overlapping statuses if the tracker allows
+  them; do not turn them into a stacked total.
+- Prefer a source screenshot when the approved UI tool supports saving it.
+  Otherwise create a clearly labeled reconstruction from captured rows or
+  counts, using an editable Markdown table or SVG. Never invent a historical
+  curve from one snapshot or substitute scenario counts for workstream counts.
+- Label reconstructions as such and retain exact numeric values in accessible
+  text. Distinguish reported delivery, deployed availability and validated
+  consumer readiness. Unknown is not zero, unavailable or undelivered.
+- If the requested tracker cannot be captured, say exactly what the replacement
+  visual measures and leave the requested tracker gap explicit. Do not label a
+  substitute as the requested tracker.
+- For a squad-priorities bullet, use one sub-bullet per squad with its reported
+  target, date and source. Distinguish the core squad roster from a broader
+  directory. An org roadmap's missions do not establish squad ownership.
+  Label any working scope mapping and draft targets; leave unsupported targets
+  unverified rather than filling them from squad names.
+
+## 4. Check and deliver
 
 Check that every substantive claim maps to a captured source, URLs match exactly,
-corrections were carried forward, and plans remain plans. Record missing links
+corrections were carried forward, and plans remain plans. Verify local visual
+paths, chart counts and status definitions. Record missing links
 and unreviewed dates/threads explicitly. Open the draft with `/open` and report
 the artifact names plus any concrete collection blocker.
 
