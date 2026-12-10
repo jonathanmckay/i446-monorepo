@@ -161,6 +161,30 @@ targets:
   # for a watch that is not yet registered. Talks to Ix itself over the Funnel
   # (:8443/neg1n, token from deploy.sh's write_watch_secrets). Build check:
   # trigger `watchbuild`; install: trigger `watch <udid>`.
+  # App Store / TestFlight wrapper (2026-12-10): Xcode offers App Store export only
+  # for an iOS app carrying the watch app in Watch/ (its own watch-only template
+  # makes this stub). No code. Bundle id = the App Store Connect record "Neon 分
+  # Watch". `watchtf` archives this; `watch`/`watchbuild` still build neonwatch.
+  neonwatchContainer:
+    type: application.watchapp2-container
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: []
+    dependencies:
+      - target: neonwatch
+    info:
+      path: Watch/Container/Info.plist
+      properties:
+        CFBundleDisplayName: Neon
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.neonwatch
+        PRODUCT_NAME: Neon
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+
   neonwatch:
     type: application
     platform: watchOS
@@ -192,13 +216,11 @@ targets:
         com.apple.developer.usernotifications.time-sensitive: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.neonwatch
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.neonwatch.watchkitapp
         PRODUCT_NAME: neonwatch
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        # XcodeGen's watchOS app preset sets YES (embedded-watch-app era): the
-        # archive would hold no app and the TestFlight export fails (2026-12-10).
-        SKIP_INSTALL: NO
+
   neonwatchWidgets:
     type: app-extension
     platform: watchOS
@@ -223,7 +245,7 @@ targets:
         com.apple.security.application-groups: [group.com.mckay.neonwatch]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.neonwatch.widgets
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.neonwatch.watchkitapp.widgets
         PRODUCT_NAME: neonwatchWidgets
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: ""

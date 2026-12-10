@@ -80,12 +80,13 @@ if [ "$VERB" = watchtf ]; then
     grep -q 'token = ""' Watch/Shared/WatchSecrets.swift && echo "WARN: watch token empty, direct route disabled"
     BN=$(date +%Y%m%d.%H%M)
     rm -rf build/neonwatch.xcarchive build/neonwatch-export
-    xcodebuild archive -project Inkwell.xcodeproj -scheme neonwatch -configuration Release \
-      -destination "generic/platform=watchOS" -archivePath build/neonwatch.xcarchive \
+    grep -q 'CONTENTS_FOLDER_PATH)/Watch' Inkwell.xcodeproj/project.pbxproj || echo "WARN: no Embed Watch Content phase"
+    xcodebuild archive -project Inkwell.xcodeproj -scheme neonwatchContainer -configuration Release \
+      -destination "generic/platform=iOS" -archivePath build/neonwatch.xcarchive \
       -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} CURRENT_PROJECT_VERSION="$BN" \
       > build/neonwatch-archive.log 2>&1
     grep -E "error:|ARCHIVE SUCCEEDED|ARCHIVE FAILED" build/neonwatch-archive.log | sort -u | head -40
-    ls build/neonwatch.xcarchive/Products/Applications 2>/dev/null || echo "archive holds no app"
+    ls build/neonwatch.xcarchive/Products/Applications build/neonwatch.xcarchive/Products/Applications/*/Watch 2>/dev/null || echo "archive holds no app"
     OPTS=Watch/ExportOptions.plist
     if [ "$REST" = export ]; then
       OPTS=build/ExportOptions-local.plist
