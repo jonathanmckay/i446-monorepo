@@ -249,3 +249,13 @@ targets:
         PRODUCT_NAME: neonwatchWidgets
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
+
+# Explicit scheme for the TestFlight wrapper (2026-12-10): a new target did not
+# get an auto-created scheme, so `xcodebuild archive -scheme` could not find it.
+schemes:
+  neonwatchContainer:
+    build:
+      targets:
+        neonwatchContainer: all
+    archive:
+      config: Release
