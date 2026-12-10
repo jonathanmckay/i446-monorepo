@@ -90,6 +90,25 @@ def review_missing_link(task):
     return not LINK_RE.search(text)
 
 
+GMAIL_LINK_RE = re.compile(r'https://mail\.google\.com/\S+')
+DRAFT_TASK_RE = re.compile(r'^\W*review\s+draft\b', re.I)
+
+
+def draft_link_misses_drafts(task):
+    """A "Review draft" task whose Gmail link can't open the draft.
+
+    2026-12-09: the Kelly Hull capital-account task linked
+    .../#all/<id>. Gmail's All Mail view never lists drafts, so a
+    standalone draft opened to nothing. Draft links must go through
+    #drafts (…/#drafts?compose=<message id>).
+    """
+    if not DRAFT_TASK_RE.search(task.get("content", "")):
+        return False
+    text = task.get("content", "") + "\n" + (task.get("description") or "")
+    links = GMAIL_LINK_RE.findall(text)
+    return bool(links) and not any("#drafts" in u for u in links)
+
+
 def check_tasks():
     """Check all tasks for missing hygiene fields."""
     tasks = get_all_tasks()
@@ -100,6 +119,7 @@ def check_tasks():
         "missing_fen": [],
         "missing_due": [],
         "review_no_link": [],
+        "draft_link_not_drafts": [],
     }
 
     for task in tasks:
@@ -121,6 +141,9 @@ def check_tasks():
         if review_missing_link(task):
             violations["review_no_link"].append(task_info)
 
+        if draft_link_misses_drafts(task):
+            violations["draft_link_not_drafts"].append(task_info)
+
     # Print report
     total_tasks = len(tasks)
     has_violations = False
@@ -133,6 +156,7 @@ def check_tasks():
         ("missing_fen", "Missing 分 estimate (N)"),
         ("missing_due", "Missing due date"),
         ("review_no_link", "Review task with no link to the thing under review"),
+        ("draft_link_not_drafts", "Review-draft task whose Gmail link isn't a #drafts link"),
     ]:
         count = len(violations[label])
         if count > 0:

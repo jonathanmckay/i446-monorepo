@@ -44,3 +44,25 @@ def test_obsidian_link_counts():
 def test_non_review_task_ignored():
     task = {"content": "Text Mom: need 2025 tax info (2) [5]", "description": ""}
     assert not m.review_missing_link(task)
+
+
+def test_draft_task_with_all_mail_link_is_flagged():
+    # 2026-12-09: Gmail's All Mail (#all) never lists drafts, so this link
+    # opened to nothing.
+    task = {"content": "Review draft: Mom (Kelly Hull) capital account (5) [10]",
+            "description": "[Gmail draft](https://mail.google.com/mail/u/mckay@m5c7.com/"
+                           "#all/1a25674f947e002a)\n\nctx"}
+    assert m.draft_link_misses_drafts(task)
+
+
+def test_draft_task_with_drafts_link_passes():
+    task = {"content": "Review draft: Mom (Kelly Hull) capital account (5) [10]",
+            "description": "[Gmail draft](https://mail.google.com/mail/u/mckay@m5c7.com/"
+                           "#drafts?compose=1a25674f947e002a)"}
+    assert not m.draft_link_misses_drafts(task)
+
+
+def test_non_draft_review_with_thread_link_not_flagged():
+    task = {"content": "Review Q3 deck from Louisa (20) [15]",
+            "description": "[Thread](https://mail.google.com/mail/u/0/#all/1a2)"}
+    assert not m.draft_link_misses_drafts(task)
