@@ -68,6 +68,38 @@ fi
 # runs NeonWatchCore's tests. Full xcodebuild output: build/neonwatch-build.log.
 # `watch` builds for a real Apple Watch and installs it (WATCH_DEVICE below, or
 # line 1's second word: `watch <udid>`).
+# Reserved verb (2026-12-10): `watchtf` archives the Neon Watch app and uploads it to
+# TestFlight (internal testing only: the build carries the neg1n token). The way
+# onto a watch Xcode can't see (imago is MDM-managed, devicectl lists no watch).
+# Build number = YYYYMMDD.HHMM, same in app and extension. `watchtf export` stops
+# at a local export (signing check, no upload).
+if [ "$VERB" = watchtf ]; then
+  {
+    echo "=== watchtf start $(date '+%F %T') ==="
+    /opt/homebrew/bin/xcodegen generate || echo "xcodegen WARN"
+    grep -q 'token = ""' Watch/Shared/WatchSecrets.swift && echo "WARN: watch token empty, direct route disabled"
+    BN=$(date +%Y%m%d.%H%M)
+    rm -rf build/neonwatch.xcarchive build/neonwatch-export
+    xcodebuild archive -project Inkwell.xcodeproj -scheme neonwatch -configuration Release \
+      -destination "generic/platform=watchOS" -archivePath build/neonwatch.xcarchive \
+      -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} CURRENT_PROJECT_VERSION="$BN" \
+      > build/neonwatch-archive.log 2>&1
+    grep -E "error:|ARCHIVE SUCCEEDED|ARCHIVE FAILED" build/neonwatch-archive.log | sort -u | head -40
+    ls build/neonwatch.xcarchive/Products/Applications 2>/dev/null || echo "archive holds no app"
+    OPTS=Watch/ExportOptions.plist
+    if [ "$REST" = export ]; then
+      OPTS=build/ExportOptions-local.plist
+      sed 's#<string>upload</string>#<string>export</string>#' Watch/ExportOptions.plist > "$OPTS"
+    fi
+    xcodebuild -exportArchive -archivePath build/neonwatch.xcarchive -exportOptionsPlist "$OPTS" \
+      -exportPath build/neonwatch-export -allowProvisioningUpdates ${AUTH[@]+"${AUTH[@]}"} \
+      > build/neonwatch-export.log 2>&1
+    grep -iE "error|EXPORT SUCCEEDED|EXPORT FAILED|Upload succeeded|uploaded" build/neonwatch-export.log | sort -u | head -40
+    echo "build $BN"
+    echo "=== watchtf done ==="
+  } > "$LOG" 2>&1
+  exit 0
+fi
 if [ "$VERB" = watchbuild ] || [ "$VERB" = watch ]; then
   {
     echo "=== $VERB start $(date '+%F %T') ==="

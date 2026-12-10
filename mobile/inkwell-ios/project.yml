@@ -168,6 +168,7 @@ targets:
     sources:
       - path: Watch/App
       - path: Watch/Shared
+      - path: Icons/neonwatch.xcassets
     dependencies:
       - package: NeonWatchCore
         product: NeonWatchCore
@@ -180,6 +181,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         WKApplication: true
         WKWatchOnly: true
+        ITSAppUsesNonExemptEncryption: false   # TestFlight: no export-compliance hold (HTTPS only)
         CFBundleURLTypes:
           - CFBundleURLName: com.mckay.neonwatch
             CFBundleURLSchemes: [neonwatch]
@@ -193,7 +195,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.mckay.neonwatch
         PRODUCT_NAME: neonwatch
         TARGETED_DEVICE_FAMILY: "4"
-        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # XcodeGen's watchOS app preset sets YES (embedded-watch-app era): the
+        # archive would hold no app and the TestFlight export fails (2026-12-10).
+        SKIP_INSTALL: NO
   neonwatchWidgets:
     type: app-extension
     platform: watchOS
