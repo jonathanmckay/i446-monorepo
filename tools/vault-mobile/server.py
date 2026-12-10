@@ -649,7 +649,11 @@ def _brief_items(rec: dict):
             key = hashlib.sha1(f"{title}\n{text}".encode()).hexdigest()[:12]
             n = seen.get(key, 0)
             seen[key] = n + 1
-            yield si, str(sec.get("name") or ""), {"title": title, "text": text, "key": key if n == 0 else f"{key}-{n}"}
+            item = {"title": title, "text": text, "key": key if n == 0 else f"{key}-{n}"}
+            url = i.get("url")
+            if isinstance(url, str) and url.startswith("https://"):
+                item["url"] = url   # a link out (licensed poem pages); never part of the key
+            yield si, str(sec.get("name") or ""), item
 
 
 def _votes() -> Dict[tuple, int]:
@@ -701,9 +705,10 @@ def brief():
                     "kind": str(rec.get("kind") or ""), "title": str(rec.get("title") or rec.get("kind") or ""),
                     "minutes": rec.get("minutes") if isinstance(rec.get("minutes"), int) else None,
                     "sections": [x for x in sections if x["items"]]})
-    # Newest day first; within a day the poem (read first, on paper) leads,
-    # then the Techmeme brief (the morning read), then the rest.
-    lead = {"Mary Oliver": 2, "Techmeme": 1}
+    # Newest day first; within a day the Today card (weather, calendar,
+    # goals) leads, then the 中文词汇 vocab card, then the Techmeme brief
+    # (the morning read), then the rest (2026-12-10).
+    lead = {"Today": 3, "中文词汇": 2, "Techmeme": 1}
     out.sort(key=lambda st: (st["date"], lead.get(st["source"], 0), st["id"]), reverse=True)
     resp = jsonify({"stories": out})
     resp.headers["Cache-Control"] = "no-cache"

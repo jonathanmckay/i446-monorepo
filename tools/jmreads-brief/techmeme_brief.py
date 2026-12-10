@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Techmeme morning brief: ~15 minutes of tech news, in English, with no links.
+"""Techmeme morning brief: ~15 minutes of tech facts, in English, with no links.
 
 2026-12-07, JM: "build a version, in English, without the links, that goes to
 JM reads ... it takes me about 15 minutes to wake up and that's the amount of
@@ -12,8 +12,12 @@ Pipeline (launchd com.jm.techmeme-brief, 05:00 daily on Ix):
   2. For each of the top TOP_N clusters, the text of up to two readable
      articles (the headline's source, else the "More:" alternates; paywalled
      hosts are skipped).
-  3. One `claude -p` call on the Max subscription writes 200-280 plain-English
-     words per story: what happened, the context, why it matters.
+  3. One `claude -p` call on the Max subscription writes 100-140 plain-English
+     words per story, facts only: who, what, numbers, dates, what shipped.
+     (Was 200-280 with context and "why it matters" for 14 stories until
+     2026-12-10, when JM asked for half the length and concrete items; items
+     averaged ~267 words. TOP_N went 14 -> 25 so the brief still fills the
+     morning: "enough that I don't go scroll elsewhere".)
   4. One story JSON per day in the jmreads feed directory (the schema
      tools/personal-dashboard/jmreads_stories.py reads), shown on /jmreads and
      served to the jmreads iPhone app by tools/vault-mobile (GET /brief).
@@ -44,10 +48,10 @@ from urllib.parse import urlparse
 
 TECHMEME = "https://www.techmeme.com/"
 STORIES_DIR = Path.home() / ".local" / "state" / "jmreads" / "stories"
-TOP_N = 14
-POOL_N = 30                   # candidates the votes choose from (2026-12-07)
+TOP_N = 25                    # was 14 at 200-280 words; 2026-12-10 halved length, kept the reading time
+POOL_N = 40                   # candidates the votes choose from; the front page holds ~27
 ARTICLE_CHARS = 4000          # per article handed to Claude
-WORDS_TARGET = "200-280"
+WORDS_TARGET = "100-140"   # halved 2026-12-10 (JM: "too long ... focus on facts")
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 CLAUDE = "/opt/homebrew/bin/claude"
 MODEL = "sonnet"
@@ -123,7 +127,7 @@ def gather(cluster: dict, want: int = 2, tries: int = 5) -> str:
 
 # ── write ───────────────────────────────────────────────────────────────────
 
-PROMPT = """You write JM's morning tech brief: about 15 minutes of reading for an \
+PROMPT = """You write JM's morning tech brief: a fast, factual catch-up for an \
 executive in gaming and AI (Microsoft/Xbox) who also invests in real estate. He reads \
 it in bed instead of opening Techmeme.
 
@@ -132,9 +136,12 @@ headline, Techmeme's excerpt and, where available, article text.
 
 For EACH story, in the same order, write:
 - "title": a plain headline of at most 12 words, no source names.
-- "text": {words} words of plain English prose in 2-3 paragraphs separated by a blank \
-line: what happened, the context a smart non-specialist needs, and why it matters. Be \
-concrete (numbers, names, dates). Dry, economical, no hype, no filler, no "In a move...".
+- "text": {words} words of plain English in 1-2 short paragraphs separated by a blank \
+line. Facts only: who did what, and the concrete specifics: numbers, amounts, prices, \
+names, dates, versions, what was announced, filed, shipped, raised, cut or ruled. Lead \
+with the single most important fact. Add one line of background only if the story is \
+unreadable without it. No "why it matters", no framing, no analysis, no speculation or \
+predictions, no quotes that carry no fact, no hype, no "In a move...".
 
 Rules: never include URLs, links, markdown, or "read more". Do not invent facts beyond \
 the material; if the material is thin, write less rather than pad. Output ONLY a JSON \
@@ -211,7 +218,7 @@ def write_with_claude(clusters: list[dict], bodies: list[str]) -> list[dict] | N
         blocks.append(f"### Story {i}\nHeadline: {c['headline']}\nSource: {c['source']}\n"
                       f"Excerpt: {c['excerpt']}\nArticle text:\n{b or '(none available)'}")
     prompt = PROMPT.format(n=len(clusters), words=WORDS_TARGET, stories="\n\n".join(blocks))
-    raw = _claude(prompt, MODEL, 900)
+    raw = _claude(prompt, MODEL, 1200)
     if not raw:
         return None
     try:

@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""Newsletters + a daily Mary Oliver poem for jm reads (2026-12-07).
+"""Newsletters for jm reads (2026-12-07).
 
 JM: "let's add all 6 in, and see how it goes tomorrow morning" (the
-newsletters in vault hcmc/hcmc-strategy.md) and "also add 1 Mary Oliver poem a
-day". Writes two jmreads story files per day into STORIES_DIR, served by
-vault-mobile GET /brief and voted on like everything else:
+newsletters in vault hcmc/hcmc-strategy.md). Writes one jmreads story file per
+day into STORIES_DIR, served by vault-mobile GET /brief and voted on like
+everything else:
 
   letters-YYYY-MM-DD.json  every issue new since the last run, full text, one
                            section per newsletter. Not summarised: these are
                            read for the argument, which a summary loses.
-  poem-YYYY-MM-DD.json     today's Mary Oliver title, to read on paper in
-                           *Devotions*. Her poems are in copyright, so the
-                           feed carries the pointer, not the text.
+
+The daily Mary Oliver poem (poem-YYYY-MM-DD.json) was cut on 2026-12-10, JM's
+call: her poems are in copyright, and a title pointing at a book on paper was
+not worth a card.
 
 Also Nintendo's investor Q&A (the briefing Q&A summary PDF, about four a
 year): primary source for the industry, checked against the newsletters.
@@ -21,6 +22,12 @@ Sources: RSS where the feed has the full text; Gmail (IMAP, the x953 app
 password) for the ones that only arrive by email (Money Stuff, Benedict
 Evans's weekly, Stratechery once the subscription is renewed). Items under
 MIN_WORDS are dropped: paywall teasers and slide-deck posts.
+
+Stratechery: the public feed carries the free weekly article in full but the
+paid Daily Updates and interviews only as ~30-word teasers (dropped). Once
+Stratechery Plus is renewed, put the personal feed URL from the Passport
+account page in ENV_FILE as STRATECHERY_RSS=https://... and it replaces the
+public feed; nothing else to change.
 
 Usage: letters.py [--dry-run] [--hours N]
 """
@@ -63,21 +70,6 @@ MAIL = [
     ("Stratechery", '(FROM "stratechery.com")'),
 ]
 SKIP_SUBJECT = re.compile(r"payment|subscription|access code|receipt|confirm|welcome|verify", re.I)
-
-# Rotated by day; read in Devotions (index by title). Hand-picked, not checked
-# against the Devotions table of contents: a title that isn't there gets 👎.
-OLIVER = [
-    "Wild Geese", "The Summer Day", "When Death Comes", "In Blackwater Woods", "The Journey",
-    "Sleeping in the Forest", "Morning Poem", "The Kingfisher", "Five A.M. in the Pinewoods",
-    "The Swan", "Mindful", "Messenger", "When I Am Among the Trees", "Thirst", "Lead",
-    "Hummingbirds", "Wild, Wild", "Poppies", "Am I Not Among the Early Risers",
-    "Morning at Great Pond", "Spring", "Peonies", "The Black Snake", "Singapore", "Logos",
-    "Mysteries, Yes", "Don't Hesitate", "I Happened to Be Standing", "Starlings in Winter",
-    "The Ponds", "Rice", "White Owl Flies Into and Out of the Field",
-    "Some Questions You Might Ask", "The Sun", "Daisies", "The Moths", "Praying",
-    "The Old Poets of China", "Of Power and Time", "Sometimes",
-]
-
 
 class _Text(HTMLParser):
     """HTML → paragraphs. Block tags break lines; script/style/figure dropped."""
@@ -202,6 +194,16 @@ def _env() -> dict:
     return env
 
 
+def rss_feeds(env: dict | None = None) -> list[tuple[str, str]]:
+    """RSS, with Stratechery's public feed swapped for the personal Plus feed
+    when ENV_FILE sets STRATECHERY_RSS (an https URL). The URL carries a
+    personal token: it lives in ENV_FILE, never in this repo."""
+    url = (env if env is not None else _env()).get("STRATECHERY_RSS", "")
+    if not url.startswith("https://"):
+        return list(RSS)
+    return [(name, url if name == "Stratechery" else u) for name, u in RSS]
+
+
 def fetch_mail(since: datetime) -> list[dict]:
     env = _env()
     if not env.get("GMAIL_USER") or not env.get("GMAIL_APP_PASSWORD"):
@@ -253,14 +255,6 @@ def letters_story(items: list[dict], day: date) -> dict | None:
             "sections": sections, "links": []}
 
 
-def poem_story(day: date) -> dict:
-    title = OLIVER[day.toordinal() % len(OLIVER)]
-    return {"source": "Mary Oliver", "kind": "Poem", "title": f"Poem · {day:%b} {day.day}",
-            "date": day.isoformat(), "words": 0, "minutes": 2, "links": [],
-            "sections": [{"name": "Mary Oliver", "sub": "", "items": [
-                {"title": title, "text": "Read it in Devotions (index by title), on paper. Then read it once more, slower."}]}]}
-
-
 def write_story(story: dict, stem: str) -> Path:
     STORIES_DIR.mkdir(parents=True, exist_ok=True)
     path = STORIES_DIR / f"{stem}.json"
@@ -278,14 +272,12 @@ def main() -> None:
     day = date.today()
     since = datetime.now(timezone.utc) - timedelta(hours=a.hours)
     seen = set(json.loads(SEEN_FILE.read_text())) if SEEN_FILE.exists() else set()
-    items = [i for name, url in RSS for i in fetch_rss(name, url, since)] + fetch_mail(since) + fetch_nintendo()
+    items = [i for name, url in rss_feeds() for i in fetch_rss(name, url, since)] + fetch_mail(since) + fetch_nintendo()
     fresh = [i for i in items if i["id"] not in seen and len(i["text"].split()) >= MIN_WORDS]
     letters = letters_story(fresh, day)
-    poem = poem_story(day)
     if a.dry_run:
         for i in fresh:
             print(f"{i['source']:<22} {len(i['text'].split()):>5}w  {i['title'][:70]}")
-        print(f"poem: {poem['sections'][0]['items'][0]['title']}")
         return
     if letters:
         print("wrote", write_story(letters, f"letters-{day}"), f"({letters['minutes']} min)")
@@ -293,7 +285,6 @@ def main() -> None:
         SEEN_FILE.write_text(json.dumps(sorted(seen)[-2000:]))
     else:
         print("no new letters")
-    print("wrote", write_story(poem, f"poem-{day}"))
 
 
 if __name__ == "__main__":

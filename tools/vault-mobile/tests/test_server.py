@@ -430,8 +430,30 @@ def test_brief_serves_recent_stories_newest_first_techmeme_leading(vault, tmp_pa
     got = c.get("/brief").get_json()["stories"]
     assert [s["source"] for s in got] == ["Techmeme", "The Economist"]
     assert got[0]["minutes"] == 14
-    assert "url" not in got[0]["sections"][0]["items"][0]
+    assert got[0]["sections"][0]["items"][0]["url"] == "https://e.com"
     assert len(c.get("/brief?days=14").get_json()["stories"]) == 3
+
+
+def test_brief_url_passthrough_https_only_key_unchanged(vault, tmp_path, monkeypatch):
+    import hashlib
+    import json as _json
+    from datetime import date
+    v, server = vault
+    d = tmp_path / "stories"
+    d.mkdir()
+    today = date.today().isoformat()
+    items = [{"title": "Wild Geese", "text": "x", "url": "https://poets.org/poem/wild-geese"},
+             {"title": "b", "text": "y", "url": "http://insecure.example"},
+             {"title": "c", "text": "z", "url": "javascript:alert(1)"},
+             {"title": "d", "text": "w", "url": 5}]
+    (d / f"poem-{today}.json").write_text(_json.dumps({"date": today, "source": "Mary Oliver", "sections": [{"name": "P", "items": items}]}))
+    monkeypatch.setattr(server, "STORIES_DIR", d)
+    c = server.app.test_client()
+    c.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {server.mint_token('imago-c')}"
+    got = c.get("/brief").get_json()["stories"][0]["sections"][0]["items"]
+    assert got[0]["url"] == "https://poets.org/poem/wild-geese"
+    assert all("url" not in i for i in got[1:])
+    assert got[0]["key"] == hashlib.sha1(b"Wild Geese\nx").hexdigest()[:12]
 
 
 def _feedback_setup(vault, tmp_path):

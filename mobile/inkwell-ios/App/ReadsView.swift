@@ -8,13 +8,16 @@ import InkwellCore
 /// Content comes from vault-mobile `GET /brief` over the Funnel (works with
 /// the VPN off), which serves the jmreads stories: the Techmeme brief written
 /// by tools/jmreads-brief/techmeme_brief.py at 05:00 and the Economist brief
-/// from x953. Deliberately no links: nothing to click through to. The last
-/// good payload is kept on disk, so the reader opens offline too.
+/// from x953. Since 2026-12-10 one vertical feed of cards, one per item
+/// (JM: "I want just a newsfeed with cards"), no tabs. Links only where an
+/// item carries a `url` (the poem's licensed page). The last good payload is
+/// kept on disk, so the reader opens offline too.
 
 struct BriefStory: Decodable, Identifiable, Hashable {
     /// `key` is made by the server (a hash of title + text); the app only
     /// echoes it back. Optional so a payload cached before feedback decodes.
-    struct Item: Decodable, Hashable { let title: String; let text: String; let key: String?; let vote: Int? }
+    /// `url` is an optional link out (licensed poem pages), https only, set by the server.
+    struct Item: Decodable, Hashable { let title: String; let text: String; let key: String?; let vote: Int?; let url: String? }
     struct Section: Decodable, Hashable { let name: String; let sub: String; let rtl: Bool; let items: [Item] }
     let id: String
     let date: String
@@ -23,23 +26,12 @@ struct BriefStory: Decodable, Identifiable, Hashable {
     let title: String
     let minutes: Int?
     let sections: [Section]
-
-    /// "Tech · Dec 7" for the chip row.
-    var chip: String {
-        let short = source == "Techmeme" ? "Tech" : source == "The Economist" ? "Economist" : source
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
-        guard let d = f.date(from: date) else { return short }
-        if Calendar.current.isDateInToday(d) { return short }
-        let g = DateFormatter(); g.dateFormat = "MMM d"
-        return short + " · " + g.string(from: d)
-    }
 }
 
 @MainActor
 final class ReadsStore: ObservableObject {
     @Published var stories: [BriefStory] = []
     @Published var status = "loading…"
-    @Published var selected: String?
     /// Thumbs, "story|key" → 1 / -1 / 0. Server votes overlaid by unsent ones.
     @Published var votes: [String: Int] = [:]
     /// Unsent votes, latest value per item only, persisted so a vote made
@@ -127,8 +119,6 @@ final class ReadsStore: ObservableObject {
         } } }
         for (k, x) in pending { v[k] = x }
         votes = v
-        // Keep the reader on the story JM had open; otherwise the newest (Techmeme first).
-        if selected == nil || !p.stories.contains(where: { $0.id == selected }) { selected = p.stories.first?.id }
         status = live ? "updated " + Self.stamp(Date()) : "cached"
         return true
     }
@@ -146,6 +136,57 @@ final class ReadsStore: ObservableObject {
     }
 }
 
+/// One item of one story, flattened for the feed. `voteKey` is the item key
+/// the server made; votes stay keyed story.id + "|" + key.
+struct ReadsCard: Identifiable {
+    let id: String
+    let storyID: String
+    let header: String
+    let rtl: Bool
+    let item: BriefStory.Item
+}
+
+struct ReadsDay: Identifiable {
+    let id: String        // yyyy-MM-dd
+    let label: String     // "K 12.10"
+    let cards: [ReadsCard]
+}
+
+extension ReadsDay {
+    /// Weekdays are one letter, Thursday is K (JM's style, 2026-12-06).
+    static func label(_ day: String) -> String {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        guard let d = f.date(from: day) else { return day }
+        let letters = ["S", "M", "T", "W", "K", "F", "S"]
+        let g = DateFormatter(); g.dateFormat = "MM.dd"
+        return letters[Calendar.current.component(.weekday, from: d) - 1] + " " + g.string(from: d)
+    }
+
+    /// Stories arrive newest day first with poem, then Techmeme, leading each
+    /// day; cards keep that order, items in story order.
+    static func feed(_ stories: [BriefStory]) -> [ReadsDay] {
+        var days: [ReadsDay] = []
+        var cur: (day: String, cards: [ReadsCard])?
+        for st in stories {
+            if cur?.day != st.date {
+                if let c = cur, !c.cards.isEmpty { days.append(ReadsDay(id: c.day, label: label(c.day), cards: c.cards)) }
+                cur = (st.date, [])
+            }
+            let dayLabel = label(st.date)
+            for (si, sec) in st.sections.enumerated() {
+                let head = [st.source, sec.name == st.source || sec.name.isEmpty ? nil : sec.name, dayLabel]
+                    .compactMap { $0 }.joined(separator: " · ")
+                for (ii, it) in sec.items.enumerated() {
+                    cur?.cards.append(ReadsCard(id: st.id + "|" + (it.key ?? "\(si).\(ii)"), storyID: st.id,
+                                                header: head, rtl: sec.rtl, item: it))
+                }
+            }
+        }
+        if let c = cur, !c.cards.isEmpty { days.append(ReadsDay(id: c.day, label: label(c.day), cards: c.cards)) }
+        return days
+    }
+}
+
 struct ReadsView: View {
     @ObservedObject var store: ReadsStore
     var onSettings: () -> Void
@@ -155,108 +196,93 @@ struct ReadsView: View {
             HeaderView(title: "jm reads", status: store.status, onLongPress: onSettings,
                        actionIcon: "arrow.clockwise", onAction: { Task { await store.load() } },
                        onRetry: { Task { await store.load() } })
-            if store.stories.count > 1 { chips }
-            if let s = store.stories.first(where: { $0.id == store.selected }) {
-                // Keyed by story, so switching chips opens the new one at the top.
-                ScrollView {
-                    StoryBody(story: s, votes: store.votes) { key, v in store.vote(story: s.id, key: key, v) }
-                }
-                    .id(s.id)
-                    .refreshable { await store.load() }
-            } else {
+            if store.stories.isEmpty {
                 Spacer()
                 Text(store.status.hasPrefix("⚠") ? "No brief yet." : "Loading…")
                     .font(.system(.body, design: .serif)).foregroundStyle(Theme.dim)
                 Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(ReadsDay.feed(store.stories)) { day in
+                            dayDivider(day.label)
+                            ForEach(day.cards) { card in
+                                CardView(card: card, vote: card.item.key.map { store.votes[card.storyID + "|" + $0] ?? 0 }) { key, v in
+                                    store.vote(story: card.storyID, key: key, v)
+                                }
+                            }
+                        }
+                        Text("—  end  —").font(.system(.footnote, design: .serif)).foregroundStyle(Theme.dim)
+                            .frame(maxWidth: .infinity).padding(.vertical, 32)
+                    }
+                    .padding(.horizontal, 12).padding(.top, 4)
+                }
+                .refreshable { await store.load() }
             }
         }
         .background(Theme.bg)
     }
 
-    private var chips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(store.stories) { s in
-                    let on = s.id == store.selected
-                    Button { store.selected = s.id } label: {
-                        Text(s.chip).font(Theme.monoSmall)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(on ? Theme.accent.opacity(0.18) : Color.white.opacity(0.06), in: Capsule())
-                            .foregroundStyle(on ? Theme.accent : Theme.dim)
-                    }.buttonStyle(.plain)
-                }
-            }.padding(.horizontal, 14).padding(.bottom, 8)
+    private func dayDivider(_ label: String) -> some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(Theme.dim.opacity(0.35)).frame(height: 0.5)
+            Text(label).font(Theme.monoSmall).foregroundStyle(Theme.dim).fixedSize()
+            Rectangle().fill(Theme.dim.opacity(0.35)).frame(height: 0.5)
         }
+        .padding(.top, 10).padding(.bottom, 2)
     }
 }
 
-/// Serif, generous leading, no links: a page, not a feed.
-private struct StoryBody: View {
-    let story: BriefStory
-    let votes: [String: Int]
+/// One item: mono header, serif title, full text, thumbs, optional link.
+private struct CardView: View {
+    let card: ReadsCard
+    /// nil when the item has no key (cannot be voted on).
+    let vote: Int?
     let onVote: (String, Int) -> Void
-    private let bodyFont = Font.system(size: 18, weight: .regular, design: .serif)
+    private let bodyFont = Font.system(size: 17, weight: .regular, design: .serif)
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(story.title).font(.system(size: 26, weight: .bold, design: .serif)).foregroundStyle(Theme.fg)
-            Text([story.source, story.minutes.map { "~\($0) min" }].compactMap { $0 }.joined(separator: " · "))
-                .font(Theme.monoSmall).foregroundStyle(Theme.dim).padding(.top, 4)
-            ForEach(Array(story.sections.enumerated()), id: \.offset) { _, sec in
-                section(sec)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(card.header).font(Theme.monoSmall).foregroundStyle(Theme.dim).lineLimit(1)
+                .environment(\.layoutDirection, .leftToRight)
+                .frame(maxWidth: .infinity, alignment: .leading)  // the right edge on RTL cards
+            if !card.item.title.isEmpty {
+                Text(card.item.title).font(.system(size: 19, weight: .semibold, design: .serif)).foregroundStyle(Theme.fg)
             }
-            Text("—  end  —").font(.system(.footnote, design: .serif)).foregroundStyle(Theme.dim)
-                .frame(maxWidth: .infinity).padding(.vertical, 40)
+            ForEach(Array(paragraphs(card.item.text).enumerated()), id: \.offset) { _, p in
+                Text(p).font(bodyFont).lineSpacing(4).foregroundStyle(Theme.fg.opacity(0.92))
+            }
+            HStack(spacing: 22) {
+                if let key = card.item.key, let v = vote { thumbs(key, v) }
+                Spacer(minLength: 0)
+                if let s = card.item.url, let u = URL(string: s), u.scheme == "https" {
+                    Link("open ↗", destination: u).font(Theme.monoSmall).foregroundStyle(Theme.accent)
+                }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+            .padding(.top, 2)
         }
-        .padding(.horizontal, 20).padding(.top, 8)
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.layoutDirection, card.rtl ? .rightToLeft : .leftToRight)
         .textSelection(.enabled)
-    }
-
-    @ViewBuilder private func section(_ sec: BriefStory.Section) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if story.sections.count > 1 || !sec.sub.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(sec.name).font(.system(size: 15, weight: .bold, design: .serif))
-                    Text(sec.sub).font(Theme.monoSmall).foregroundStyle(Theme.dim).lineLimit(1)
-                }
-                .foregroundStyle(Theme.fg).padding(.top, 28).padding(.bottom, 4)
-                Divider().overlay(Theme.dim.opacity(0.4))
-            }
-            ForEach(Array(sec.items.enumerated()), id: \.offset) { _, it in
-                VStack(alignment: .leading, spacing: 8) {
-                    if !it.title.isEmpty {
-                        Text(it.title).font(.system(size: 20, weight: .semibold, design: .serif)).foregroundStyle(Theme.fg)
-                    }
-                    ForEach(Array(paragraphs(it.text).enumerated()), id: \.offset) { _, p in
-                        Text(p).font(bodyFont).lineSpacing(5).foregroundStyle(Theme.fg.opacity(0.92))
-                    }
-                    if let key = it.key { thumbs(key) }
-                }
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 22)
-            }
-        }
-        .environment(\.layoutDirection, sec.rtl ? .rightToLeft : .leftToRight)
+        .padding(16)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     /// Feedback on whether this item belongs in the brief; reviewed with
     /// tools/jmreads-brief/feedback_report.py.
-    private func thumbs(_ key: String) -> some View {
-        let v = votes[story.id + "|" + key] ?? 0
-        return HStack(spacing: 22) {
-            Button { onVote(key, 1) } label: {
-                Image(systemName: v == 1 ? "hand.thumbsup.fill" : "hand.thumbsup")
-                    .foregroundStyle(v == 1 ? Theme.accent : Theme.dim)
-            }
-            Button { onVote(key, -1) } label: {
-                Image(systemName: v == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                    .foregroundStyle(v == -1 ? Theme.accent : Theme.dim)
-            }
+    @ViewBuilder private func thumbs(_ key: String, _ v: Int) -> some View {
+        Button { onVote(key, 1) } label: {
+            Image(systemName: v == 1 ? "hand.thumbsup.fill" : "hand.thumbsup")
+                .foregroundStyle(v == 1 ? Theme.accent : Theme.dim)
         }
         .buttonStyle(.plain).font(.system(size: 15))
-        .environment(\.layoutDirection, .leftToRight)
-        .padding(.top, 2)
+        Button { onVote(key, -1) } label: {
+            Image(systemName: v == -1 ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                .foregroundStyle(v == -1 ? Theme.accent : Theme.dim)
+        }
+        .buttonStyle(.plain).font(.system(size: 15))
     }
 
     private func paragraphs(_ s: String) -> [String] {
