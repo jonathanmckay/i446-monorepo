@@ -26,10 +26,17 @@ if [ -f "$LAST_SUCCESS" ]; then
     fi
 fi
 
-# Under launchd the Contacts grant belongs to whichever binary asks; fail
-# loudly instead of hanging on a permission prompt nobody sees.
+# Contacts (TCC) is granted to the GUI app that started Ix's tmux server, not
+# to launchd jobs or sshd (both report 0 = not determined; verified
+# 2026-12-10). A command run by the tmux server inherits the grant, so a
+# launchd tick without it re-runs this script through `tmux run-shell -b`.
+# No tmux server = logged failure, retried on the next tick.
 auth=$("$TOOLDIR/contacts-bridge" check-auth 2>&1)
 if [ "$auth" != "3" ]; then
+    if [ "${1:-}" != "--in-tmux" ] && /opt/homebrew/bin/tmux has-session 2>/dev/null; then
+        log "check-auth=$auth here; re-running inside the tmux server"
+        exec /opt/homebrew/bin/tmux run-shell -b "/bin/bash $0 --in-tmux"
+    fi
     log "contacts-bridge check-auth=$auth (3 = authorized); not running"
     exit 1
 fi
