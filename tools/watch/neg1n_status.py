@@ -496,8 +496,8 @@ def api_watch():
 
 @app.route("/api/cardio", methods=["POST"])
 def api_cardio():
-    """VO2max + resting HR from the phone's Health Connect (phone
-    CardioSync.kt): {"readings": [{"kind": "vo2max"|"rhr", "time_ms", "value",
+    """VO2max + resting HR: janus's HealthKit CardioSync.swift (Apple
+    Watch, 2026-12-10; formerly the Android phone's CardioSync.kt): {"readings": [{"kind": "vo2max"|"rhr", "time_ms", "value",
     "source"}]}. Merged into vault hcbi/hcbp/cardio-fitness.md (cardio_log)."""
     body = request.get_json(silent=True) or {}
     readings = body.get("readings")

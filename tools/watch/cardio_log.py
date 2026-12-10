@@ -1,8 +1,9 @@
 """cardio_log — VO2max (cardio fitness score) and resting HR log for the
 quarterly hcbp outcome check (vault g245/neon-habit-principles/fen-hiit.md).
 
-Pixel Watch -> Google Health (ex-Fitbit) app -> the phone's Health Connect ->
-Neon Watch phone app (phone/CardioSync.kt) -> POST /api/cardio on
+Apple Watch -> iPhone HealthKit -> janus (inkwell-ios App/CardioSync.swift,
+since 2026-12-10; before that Pixel Watch -> Health Connect -> the Android
+Neon Watch phone app, phone/CardioSync.kt) -> POST /api/cardio on
 neg1n_status.py -> this module -> ~/vault/hcbi/hcbp/cardio-fitness.md.
 
 The markdown file is the store: it is parsed back on every upload, merged,
@@ -39,10 +40,10 @@ title: "cardio fitness log"
 date: {created}
 type: log
 tags: [hcbi, hcbp]
-source: "Neon Watch phone app (Health Connect) via tools/watch/cardio_log.py"
+source: "janus (Apple Watch HealthKit; Pixel Health Connect before 2026-12-10) via tools/watch/cardio_log.py"
 updated: {updated}
 ---
-VO2max (cardio fitness score, ml/kg/min) and resting heart rate (bpm) from the Pixel Watch, as Google Health writes them to Health Connect on the phone. Written automatically on every phone sync; do not edit by hand (the next upload rewrites the file). Used by the quarterly outcome check in [[fen-hiit]].
+VO2max (cardio fitness score, ml/kg/min) and resting heart rate (bpm) from the Apple Watch via iPhone HealthKit (the Pixel Watch via Health Connect before 2026-12-10). Written automatically on every sync; do not edit by hand (the next upload rewrites the file). Used by the quarterly outcome check in [[fen-hiit]].
 """
 
 

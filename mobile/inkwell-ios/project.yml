@@ -75,7 +75,7 @@ targets:
       properties:
         <<: *info
         CFBundleDisplayName: janus
-        NSHealthShareUsageDescription: "janus reads your Apple Watch sleep to log 睡觉 in Toggl automatically."
+        NSHealthShareUsageDescription: "janus reads your Apple Watch sleep to log 睡觉 in Toggl, and cardio fitness (VO2 max) and resting heart rate for the quarterly hcbp check."
     entitlements:
       path: App/janus.entitlements
       properties:

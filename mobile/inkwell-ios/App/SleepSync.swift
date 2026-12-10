@@ -23,7 +23,10 @@ final class SleepSync {
     func start() {
         guard HKHealthStore.isHealthDataAvailable(), !started else { return }
         started = true
-        store.requestAuthorization(toShare: [], read: [type]) { _, _ in
+        // One request for sleep + CardioSync's types (2026-12-10): two back-to-back
+        // requests can drop a sheet. CardioSync registers from this completion.
+        store.requestAuthorization(toShare: [], read: CardioSync.types.union([type])) { _, _ in
+            CardioSync.shared.observe()
             let q = HKObserverQuery(sampleType: self.type, predicate: nil) { _, done, err in
                 if err != nil { done(); return }
                 self.upload(done)
