@@ -124,7 +124,11 @@ MISSING = {"0n", "1n"}
 # whitespace between the undone habit tags").
 WEEKLY_SPEC = {"last": "1 kids nature", "amount_rate": "/m", "amounts": ("1 kids nature",),
                "not_habits": {"", "∑", "avg"}, "future": 2, "width": 4, "queue": False,
-               "floors": {"长o314": 15, "长冥想": 15}, "prefix": "1 "}
+               "floors": {"长o314": 15, "长冥想": 15}, "prefix": "1 ", "due_row": "Day of Week"}
+# "due_row": the header row (frozen label) holding each habit's due weekday,
+# 1=Sunday .. 7=Saturday. The current week leaves out the habits not due yet
+# (JM 2026-12-10: "1n in 12.2 that are not due yet ... shouldn't show up in
+# the 'not done' habits yet"); they still block "all done", like 0n's delayed.
 LAST_HABIT = "其他人"
 AMOUNT_FROM = "xk20"
 RATINGS = ("cpap",)
@@ -1325,7 +1329,27 @@ def missing(sh: dict, r: int, delayed: bool = False) -> list:
               if _name(sh, j) in floors and (_num(sh["rows"][r][j][0]) or 0) < floors[_name(sh, j)]]
     if not delayed and r == sh.get("today_row") and sh.get("_hidden_today"):
         names = [n for n in names if n not in sh["_hidden_today"]]      # delayed: not asked for today
+    if not delayed and r == sh.get("today_row") and _spec(sh).get("due_row"):
+        due = _due_days(sh)
+        wd = sh.get("_weekday") or dt.date.today().isoweekday() % 7 + 1   # 1=Sunday
+        names = [n for n in names if (due.get(n) or 0) <= wd]           # not due yet this week
     return names
+
+
+def _due_days(sh: dict) -> dict:
+    """{habit: due weekday (1=Sunday)} from the spec's due_row header row."""
+    label = _spec(sh)["due_row"]
+    f = sh["frozen_cols"]
+    row = next((row for row in sh["rows"][:sh["header_rows"]]
+                if f and row[f - 1][0].strip() == label), None)
+    if row is None:
+        return {}
+    out = {}
+    for j in range(f, len(sh["cols"])):
+        d = _num(row[j][0])
+        if d is not None:
+            out[_name(sh, j)] = d
+    return out
 
 
 def day_extras(sh: dict, r: int) -> list:

@@ -1095,6 +1095,22 @@ def test_1n_long_bonus_under_15_is_an_undone_chip():
     assert "10" in text and "长冥想" in text
 
 
+def test_1n_current_week_hides_habits_not_due_yet():
+    """JM 2026-12-10: a 1n habit due later this week (row 3, 1=Sunday) is not
+    'not done' yet; it still keeps the week from reading "all done"."""
+    sh = _weekly()
+    sh["rows"][2] = [[v, 0] for v in ["", "Day of Week ", "1", "6", "7", "7", ""]]
+    sh["_weekday"] = 5                                         # K
+    assert nt.missing(sh, 6) == []
+    assert nt.missing(sh, 6, delayed=True) == ["1 f693"]
+    assert nt.missing(sh, 5) == []                             # past weeks unaffected
+    sh["rows"][5][3] = ["", 0]
+    assert nt.missing(sh, 5) == ["1 f693"]
+    assert "all done" not in _text(nt._missing_row(sh, 6, 80, 1))
+    sh["_weekday"] = 6
+    assert nt.missing(sh, 6) == ["1 f693"]
+
+
 def test_1n_chips_drop_the_1_prefix():
     """JM 2026-12-05: "reduce the whitespace between the undone habit tags"."""
     sh = _weekly()
