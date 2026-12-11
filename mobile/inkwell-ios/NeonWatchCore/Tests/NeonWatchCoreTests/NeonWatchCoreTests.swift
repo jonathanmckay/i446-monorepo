@@ -71,11 +71,13 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
     }
     @Test func cadenceIsEveryTwentyMinutes() {
         #expect(NudgeLogic.intervalMinutes == 20)
-        #expect(NudgeLogic.offsets == [20, 40, 60, 80, 100])
+        #expect(NudgeLogic.offsets == [0, 20, 40, 60, 80, 100])
     }
     @Test func decide() {
         let now = la("2026-12-07 10:45")
-        #expect(NudgeLogic.decide(la("2026-12-07 10:15"), status("午", done: [], at: la("2026-12-07 10:14"))) == .notDue)
+        #expect(NudgeLogic.decide(la("2026-12-07 03:59"), status("午", done: [], at: la("2026-12-07 03:58"))) == .notDue)
+        #expect(NudgeLogic.decide(la("2026-12-07 10:15"), status("午", done: [], at: la("2026-12-07 10:14")))
+                == .nudge(block: "午", missing: ["سمش", "-1g", "-1ibx", "-1t", "-1l"]))
         #expect(NudgeLogic.decide(now, status("午", done: ["سمش"], at: la("2026-12-07 10:40")))
                 == .nudge(block: "午", missing: ["-1g", "-1ibx", "-1t", "-1l"]))
         #expect(NudgeLogic.decide(now, status("午", done: [], at: la("2026-12-07 10:20"))) == .stale)
@@ -99,15 +101,23 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
     @Test func planSkipsAllDoneBlockAndCoversTomorrow() {
         let now = la("2026-12-07 10:05")
         let p = NudgeLogic.plan(now: now, status: status("午", done: NeonConfig.rituals.map(\.tag), at: now))
-        #expect(p.first?.fire == la("2026-12-07 12:20"))
-        #expect(p.contains { $0.fire == la("2026-12-08 04:20") })
+        #expect(p.first?.fire == la("2026-12-07 12:00"))
+        #expect(p.contains { $0.fire == la("2026-12-08 04:00") })
         #expect(!p.contains { $0.fire >= la("2026-12-07 22:00") && $0.fire < la("2026-12-08 04:00") })
         #expect(p.count <= NudgeLogic.maxPending)
     }
     @Test func lateNightPlansTomorrow() {
         let p = NudgeLogic.plan(now: la("2026-12-07 23:00"), status: .empty)
-        #expect(p.first?.fire == la("2026-12-08 04:20"))
-        #expect(p.count == 9 * 5)
+        #expect(p.first?.fire == la("2026-12-08 04:00"))
+        #expect(p.count == 9 * 6)
+    }
+    // 2026-12-11: the top of the block nudges too, whatever the status says.
+    @Test func topOfBlockNamesAllRituals() {
+        let now = la("2026-12-07 09:50")
+        let p = NudgeLogic.plan(now: now, status: status("巳", done: NeonConfig.rituals.map(\.tag), at: now))
+        let top = p.first { $0.fire == la("2026-12-07 10:00") }
+        #expect(top?.title == "-1n 午 · 5 left at 0m")
+        #expect(top?.body == "😈 سمش · 😈 -1g · 😈 -1ibx · 😈 -1t · 😈 -1l")
     }
     @Test func noteIdRoundTrip() {
         let slot = NudgeLogic.slotAt(la("2026-12-07 10:35"))!
@@ -126,7 +136,7 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
     @Test func nextRefresh() {
         #expect(NudgeLogic.nextRefresh(after: la("2026-12-07 10:05")) == la("2026-12-07 10:15"))
         #expect(NudgeLogic.nextRefresh(after: la("2026-12-07 10:12")) == la("2026-12-07 10:35"))
-        #expect(NudgeLogic.nextRefresh(after: la("2026-12-07 21:50")) == la("2026-12-08 04:00"))
+        #expect(NudgeLogic.nextRefresh(after: la("2026-12-07 21:50")) == la("2026-12-08 03:55"))
     }
 }
 

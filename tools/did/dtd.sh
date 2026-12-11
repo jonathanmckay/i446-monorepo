@@ -4834,6 +4834,8 @@ while true; do
   DTD_FZF_ERR="$STATE_DIR/dtd-fzf.err"
   print -r -- "=== $(date '+%F %T') $DTD_ID" >> "$DTD_FZF_ERR" 2>/dev/null
   fzf_output=$(eval "$DTD_LIST_CMD" | fzf --prompt="> " --layout=reverse-list --no-sort --ansi \
+      $( : "--exact (2026-12-11): 'sn' matches the substring sn, not s…n scattered across a name. Space-separated terms still AND in any order; prefix a term with ' to make that one term fuzzy again" ) \
+      --exact \
       --info=inline-right \
       --input-border=horizontal \
       --listen --header-first \

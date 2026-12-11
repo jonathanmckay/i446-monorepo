@@ -1,9 +1,9 @@
 import Foundation
 
 /// When the -1n nudge fires and what it says. Port of NudgeLogic.kt with
-/// JM's Apple Watch cadence (2026-12-07): every `intervalMinutes` while the
-/// block's rituals are undone, i.e. +20, +40, +60, +80, +100 into each
-/// 2-hour block (the Wear app keeps its single +30).
+/// JM's cadence: every `intervalMinutes` while the block's rituals are
+/// undone, starting at the top of the block, i.e. +0, +20, … +100 into each
+/// 2-hour block (+0 added 2026-12-11; the Wear app matches since then).
 ///
 /// watchOS runs no exact alarms, so the nudges are local notifications laid
 /// down ahead of time (`plan`) and rebuilt on every refresh. Silence is earned
@@ -23,13 +23,13 @@ public enum NudgeLogic {
         public let block: String
         public let start: Date
         public var end: Date { start.addingTimeInterval(TimeInterval(NeonConfig.blockLengthHours * 3600)) }
-        /// +20, +40, … strictly inside the block.
+        /// +0, +20, … +100.
         public var nudgeTimes: [Date] { offsets.map { start.addingTimeInterval(TimeInterval($0 * 60)) } }
         public func contains(_ d: Date) -> Bool { d >= start && d < end }
     }
 
     public static var offsets: [Int] {
-        Array(stride(from: intervalMinutes, to: NeonConfig.blockLengthHours * 60, by: intervalMinutes))
+        Array(stride(from: 0, to: NeonConfig.blockLengthHours * 60, by: intervalMinutes))
     }
 
     /// The block containing `now`, or nil outside 04:00-22:00 (Ix's zone).
@@ -80,8 +80,7 @@ public enum NudgeLogic {
         case nudge(block: String, missing: [String])
     }
 
-    /// What the watch would say at `now` (NudgeLogic.kt decide, with the
-    /// first nudge at +intervalMinutes).
+    /// What the watch would say at `now` (NudgeLogic.kt decide).
     public static func decide(_ now: Date, _ status: Neg1nStatus) -> Decision {
         guard let slot = slotAt(now), let first = slot.nudgeTimes.first, now >= first else { return .notDue }
         if allDone(status, in: slot) { return .allDone }
@@ -109,9 +108,10 @@ public enum NudgeLogic {
     }
 
     /// Every nudge that should be pending after a refresh at `now`: each
-    /// +20/+40/… still ahead, today and tomorrow, minus blocks the status
-    /// shows all done. A note fires with the missing list when the status
-    /// will still be fresh at its fire time, else "status unknown".
+    /// +0/+20/… still ahead, today and tomorrow, minus blocks the status
+    /// shows all done. The +0 note names all rituals (nothing can be done in
+    /// a block a second old); the rest fire with the missing list when the
+    /// status will still be fresh at their fire time, else "status unknown".
     public static func plan(now: Date, status: Neg1nStatus, limit: Int = maxPending,
                             calendar: Calendar = NeonConfig.calendar) -> [Note] {
         let labelTime = DateFormatter()
@@ -125,7 +125,11 @@ public enum NudgeLogic {
                 let known = isFor(status, slot) && fire.timeIntervalSince(status.updatedAt) <= NeonConfig.freshWithin
                 let title: String
                 let body: String
-                if known {
+                if minute == 0 {
+                    let all = NeonConfig.rituals.map(\.tag)
+                    title = "-1n \(slot.block) · \(all.count) left at 0m"
+                    body = all.map { NeonConfig.label($0) ?? $0 }.joined(separator: " · ")
+                } else if known {
                     let left = missing(status)
                     title = "-1n \(slot.block) · \(left.count) left at \(minute)m"
                     body = left.map { NeonConfig.label($0) ?? $0 }.joined(separator: " · ")

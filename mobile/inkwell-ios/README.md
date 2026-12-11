@@ -138,7 +138,7 @@ secret `~/files/i447/secrets/neg1n-applewatch.token`, baked in by deploy.sh as
 - `NeonWatchCore/` pure logic + tests (`swift test`; on Ix add
   `-Xswiftc -F/Library/Developer/CommandLineTools/Library/Developer/Frameworks`
   plus matching `-Xlinker -F/-rpath`). Nudge cadence: `NudgeLogic.intervalMinutes`
-  (20: +20…+100 in each block), pre-scheduled Time Sensitive local notifications,
+  (20: +0…+100 in each block), pre-scheduled Time Sensitive local notifications,
   re-planned on every refresh; stale after `NeonConfig.freshWithin` (20 min).
 - Complications: -1n (bars / gauge, tap → ritual list), 分 today (gauge /1440),
   hcb (text, negative-safe), صلاة (tap → +1 and set stepper).
