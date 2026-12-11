@@ -486,11 +486,18 @@
       "domain": "f693",
       "todoist_label": "1neon"
     },
-    "1-f694": {
-      "name": "1 f694",
+    "1-f694-i9": {
+      "name": "1 f694 i9",
       "category": "1n+",
-      "neon_header": "1 f694",
+      "neon_header": "1 f694 i9",
       "domain": "f694",
+      "todoist_label": "1neon"
+    },
+    "1-f694-m5x2": {
+      "name": "1 f694 m5x2",
+      "category": "1n+",
+      "neon_header": "1 f694 m5x2",
+      "domain": "m5x2",
       "todoist_label": "1neon"
     },
     "1--2g": {

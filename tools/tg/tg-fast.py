@@ -81,6 +81,7 @@ SHORTCODES = {
     "out the door": ("infra", []),
     # f694 (org strategy) is i9 work; untagged before 2026-10-05.
     "1 f694": ("i9", []), "f694": ("i9", []),
+    "1 f694 i9": ("i9", []), "1 f694 m5x2": ("m5x2", []),
     # Medium frequency
     "h breakfast": ("hcb", []), "breakfast": ("hcb", []), "早餐": ("hcb", []), "dinner": ("xk87", []),
     "lunch": ("hcb", []), "h dinner": ("hcb", []), "dad call": ("家", []),

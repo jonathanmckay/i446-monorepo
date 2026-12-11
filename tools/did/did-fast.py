@@ -405,7 +405,7 @@ ONENEON_TO_0FEN: dict[str, str] = {
     # ritual scores, so the weekly card's +15 vanished at the next turnover
     # (10-19: appended 07:16, wiped 08:00). Weekly g245 reviews credit T.
     "1 -2g": "T", "1 vm+li+msgr": "R", "1 -1n": "T",
-    "1 f694": "S", "1 xk88": "Y", "1 xk87": "X",
+    "1 f694 i9": "R", "1 f694 m5x2": "S", "1 xk88": "Y", "1 xk87": "X",
     "1 xk87 wknd": "X", "1 s897": "Y", "1 hcbc": "W", "1 hcme": "V",
     "一起饭": "X", "family": "X", "s897": "Y",
     "relax {60}": "T", "业写": "R",
@@ -1178,7 +1178,7 @@ def load_headers() -> dict:
 # Row-1 header ranges: 0n columns 1..62 (keyed by 1-based column number) and
 # 1n+ columns C..AN (keyed by letter). Same cells the old AppleScript walked.
 HEADERS_0N_RANGE = "A1:BJ1"
-HEADERS_1N_RANGE = "C1:AN1"
+HEADERS_1N_RANGE = "C1:AO1"
 HEADERS_1N_FIRST_COL = 3  # C
 
 
