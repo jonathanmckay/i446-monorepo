@@ -204,8 +204,11 @@ extension ReadsDay {
             }
             let dayLabel = label(st.date)
             for (si, sec) in st.sections.enumerated() {
-                let head = [st.source, sec.name == st.source || sec.name.isEmpty ? nil : sec.name, dayLabel]
-                    .compactMap { $0 }.joined(separator: " · ")
+                // A named section is its own outlet: the x953 brief file is
+                // source "The Economist" but carries 财新 and الشرق الأوسط
+                // sections, which read "The Economist · 财新" until 2026-12-11
+                // (JM: "let's not call 财新 the economist").
+                let head = [sec.name.isEmpty ? st.source : sec.name, dayLabel].joined(separator: " · ")
                 for (ii, it) in sec.items.enumerated() {
                     cur?.cards.append(ReadsCard(id: st.id + "|" + (it.key ?? "\(si).\(ii)"), storyID: st.id,
                                                 header: head, rtl: sec.rtl, item: it))

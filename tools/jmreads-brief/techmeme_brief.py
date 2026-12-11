@@ -12,8 +12,10 @@ Pipeline (launchd com.jm.techmeme-brief, 05:00 daily on Ix):
   2. For each of the top TOP_N clusters, the text of up to two readable
      articles (the headline's source, else the "More:" alternates; paywalled
      hosts are skipped).
-  3. One `claude -p` call on the Max subscription writes 100-140 plain-English
-     words per story, facts only: who, what, numbers, dates, what shipped.
+  3. One `claude -p` call on the Max subscription writes 60-80 plain-English
+     words per story in one paragraph, facts only: who, what, numbers, dates,
+     what shipped. (100-140 words in 1-2 paragraphs, ~121 on average, from
+     2026-12-10 until 2026-12-11, JM: "news needs to be shorter".)
      (Was 200-280 with context and "why it matters" for 14 stories until
      2026-12-10, when JM asked for half the length and concrete items; items
      averaged ~267 words. TOP_N went 14 -> 25 so the brief still fills the
@@ -57,7 +59,7 @@ STORIES_DIR = Path.home() / ".local" / "state" / "jmreads" / "stories"
 TOP_N = 25                    # was 14 at 200-280 words; 2026-12-10 halved length, kept the reading time
 POOL_N = 40                   # candidates the votes choose from; the front page holds ~27
 ARTICLE_CHARS = 4000          # per article handed to Claude
-WORDS_TARGET = "100-140"   # halved 2026-12-10 (JM: "too long ... focus on facts")
+WORDS_TARGET = "60-80"     # 100-140 from 2026-12-10 (averaged ~121); 2026-12-11 JM: "news needs to be shorter"
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 CLAUDE = "/opt/homebrew/bin/claude"
 MODEL = "sonnet"
@@ -142,8 +144,8 @@ headline, Techmeme's excerpt and, where available, article text.
 
 For EACH story, in the same order, write:
 - "title": a plain headline of at most 12 words, no source names.
-- "text": {words} words of plain English in 1-2 short paragraphs separated by a blank \
-line. Facts only: who did what, and the concrete specifics: numbers, amounts, prices, \
+- "text": {words} words of plain English in one short paragraph. \
+Facts only: who did what, and the concrete specifics: numbers, amounts, prices, \
 names, dates, versions, what was announced, filed, shipped, raised, cut or ruled. Lead \
 with the single most important fact. Add one line of background only if the story is \
 unreadable without it. No "why it matters", no framing, no analysis, no speculation or \

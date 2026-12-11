@@ -928,7 +928,12 @@ function openStory(id) {
   const s = STORIES[id];
   if (!s) return;
   document.getElementById('viewTitle').textContent = s.title;
-  document.getElementById('viewMeta').innerHTML = [esc(s.source), esc(s.kind), esc(s.date)].join(' · ');
+  // A multi-outlet story (the x953 brief: 财新 + The Economist + الشرق الأوسط)
+  // names its outlets, not just its file's source (2026-12-11, JM: "let's not
+  // call 财新 the economist").
+  const outlets = [...new Set(s.sections.map(x => x.name).filter(Boolean))];
+  document.getElementById('viewMeta').innerHTML = (outlets.length > 1 ? [...outlets, s.date]
+    : [s.source, s.kind, s.date]).map(esc).join(' · ');
   document.getElementById('viewBody').innerHTML = storyHtml(s);
   const dlg = document.getElementById('viewDlg');
   dlg.classList.add('show');
