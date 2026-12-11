@@ -43,6 +43,9 @@ final class ReadsStore: ObservableObject {
     private var pending: [String: Int] = UserDefaults.standard.dictionary(forKey: "jmreads.pendingVotes") as? [String: Int] ?? [:]
     private var flushing = false
     private var lastLoad: Date?
+    /// The vocab card's story source (tools/jmreads-brief/vocab_card.py).
+    /// Its "got it" is a +1 on the same feedback ledger as the thumbs.
+    nonisolated static let vocabSource = "中文词汇"
     static let feedbackURL = URL(string: "https://\(InkwellConfig.funnelHost):\(InkwellConfig.funnelPort)/vault/brief/feedback")!
 
     static let url = URL(string: "https://\(InkwellConfig.funnelHost):\(InkwellConfig.funnelPort)/vault/brief")!
@@ -76,7 +79,9 @@ final class ReadsStore: ObservableObject {
     private func savedNote(_ k: String, _ v: Int) -> String {
         if v == 0 { return "cleared" }
         let story = String(k.split(separator: "|", maxSplits: 1).first ?? "")
-        let techmeme = stories.first { $0.id == story }?.source == "Techmeme"
+        let source = stories.first { $0.id == story }?.source
+        if source == Self.vocabSource { return "saved · got it" }
+        let techmeme = source == "Techmeme"
         if techmeme { return v > 0 ? "saved · more like this tomorrow" : "saved · less like this tomorrow" }
         return "saved · for the weekly review"
     }
@@ -174,6 +179,8 @@ struct ReadsCard: Identifiable {
     let header: String
     let rtl: Bool
     let item: BriefStory.Item
+    /// A 中文词汇 word: a flashcard (word alone, reveal, got it), not an article.
+    var vocab = false
 }
 
 struct ReadsDay: Identifiable {
@@ -211,7 +218,8 @@ extension ReadsDay {
                 let head = [sec.name.isEmpty ? st.source : sec.name, dayLabel].joined(separator: " · ")
                 for (ii, it) in sec.items.enumerated() {
                     cur?.cards.append(ReadsCard(id: st.id + "|" + (it.key ?? "\(si).\(ii)"), storyID: st.id,
-                                                header: head, rtl: sec.rtl, item: it))
+                                                header: head, rtl: sec.rtl, item: it,
+                                                vocab: st.source == ReadsStore.vocabSource))
                 }
             }
         }
@@ -275,7 +283,14 @@ private struct CardView: View {
     /// Transient confirmation after a tap (ReadsStore.voteNote).
     let note: String?
     let onVote: (String, Int) -> Void
+    /// Vocab flashcard (2026-12-11, JM: "vocab cards should be the vocab by
+    /// itself, and then a button for reveal and a button for getting it
+    /// right"): pinyin, meaning and sentence stay hidden until revealed.
+    @State private var revealed = false
     private let bodyFont = Font.system(size: 17, weight: .regular, design: .serif)
+
+    /// A vocab card shows its answer once revealed or once marked got-it.
+    private var showText: Bool { !card.vocab || revealed || vote == 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -283,13 +298,19 @@ private struct CardView: View {
                 .environment(\.layoutDirection, .leftToRight)
                 .frame(maxWidth: .infinity, alignment: .leading)  // the right edge on RTL cards
             if !card.item.title.isEmpty {
-                Text(card.item.title).font(.system(size: 19, weight: .semibold, design: .serif)).foregroundStyle(Theme.fg)
+                Text(card.item.title)
+                    .font(.system(size: card.vocab ? 30 : 19, weight: .semibold, design: .serif))
+                    .foregroundStyle(Theme.fg)
             }
-            ForEach(Array(paragraphs(card.item.text).enumerated()), id: \.offset) { _, p in
-                Text(p).font(bodyFont).lineSpacing(4).foregroundStyle(Theme.fg.opacity(0.92))
+            if showText {
+                ForEach(Array(paragraphs(card.item.text).enumerated()), id: \.offset) { _, p in
+                    Text(p).font(bodyFont).lineSpacing(4).foregroundStyle(Theme.fg.opacity(0.92))
+                }
             }
             HStack(spacing: 22) {
-                if let key = card.item.key, let v = vote { thumbs(key, v) }
+                if card.vocab {
+                    vocabButtons
+                } else if let key = card.item.key, let v = vote { thumbs(key, v) }
                 if let note {
                     Text(note).font(Theme.monoSmall).lineLimit(1)
                         .foregroundStyle(note.hasPrefix("saved") || note == "cleared" ? Theme.accent : Theme.dim)
@@ -309,6 +330,23 @@ private struct CardView: View {
         .textSelection(.enabled)
         .padding(16)
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    /// Reveal (local, not saved) and got it (+1 on the feedback ledger, so it
+    /// survives reloads and reaches the weekly review). Tapping a lit got-it
+    /// clears it, as with the thumbs.
+    @ViewBuilder private var vocabButtons: some View {
+        if !showText {
+            Button("reveal") { withAnimation(.easeOut(duration: 0.15)) { revealed = true } }
+                .buttonStyle(.plain).font(Theme.monoSmall).foregroundStyle(Theme.accent)
+        }
+        if let key = card.item.key, let v = vote {
+            Button { onVote(key, 1) } label: {
+                Label("got it", systemImage: v == 1 ? "checkmark.circle.fill" : "checkmark.circle")
+                    .foregroundStyle(v == 1 ? Theme.accent : Theme.dim)
+            }
+            .buttonStyle(.plain).font(Theme.monoSmall)
+        }
     }
 
     /// Feedback on whether this item belongs in the brief; reviewed with
