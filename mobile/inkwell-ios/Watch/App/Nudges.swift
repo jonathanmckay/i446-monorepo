@@ -1,20 +1,76 @@
 import Foundation
 import UserNotifications
 import NeonWatchCore
+import OSLog
 
 /// The -1n nudge as local notifications scheduled BY THE WATCH APP (so they
 /// buzz on the wrist, not mirrored from the iPhone). NudgeLogic.plan decides
 /// which; this only syncs UNUserNotificationCenter to it. Time Sensitive so
 /// they break through Do Not Disturb and Focus when JM allows it per Focus;
-/// only Apple-granted Critical Alerts get past silent mode, out of reach here.
+/// Haptic delivery still depends on the watch's notification and haptic settings.
+@MainActor
 enum Nudges {
     static var center: UNUserNotificationCenter { .current() }
+    private static let log = Logger(subsystem: "com.mckay.neonwatch.watchkitapp", category: "Nudges")
+    private static let testID = "neon-test-reminder"
+    private static var lastError: String?
+    private static var permissionError: String?
+
+    struct Diagnostics {
+        let authorization: UNAuthorizationStatus
+        let alerts: UNNotificationSetting
+        let sounds: UNNotificationSetting
+        let timeSensitive: UNNotificationSetting
+        let pending: Int
+        let next: Date?
+        let delivered: Int
+        let lastError: String?
+
+        var permission: String {
+            switch authorization {
+            case .notDetermined: return "not requested"
+            case .denied: return "denied"
+            case .authorized: return "allowed"
+            case .provisional: return "quiet delivery only"
+            @unknown default: return "unknown"
+            }
+        }
+
+        static func setting(_ setting: UNNotificationSetting) -> String {
+            switch setting {
+            case .enabled: return "on"
+            case .disabled: return "off"
+            case .notSupported: return "not supported"
+            @unknown default: return "unknown"
+            }
+        }
+    }
 
     static func requestAuthorization() async {
-        _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+        do {
+            let granted = try await center.requestAuthorization(options: [.alert, .sound, .badge])
+            permissionError = nil
+            if !granted { log.error("Notification authorization not granted") }
+        } catch {
+            permissionError = "Permission: \(error.localizedDescription)"
+            log.error("Notification authorization failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    static func diagnostics() async -> Diagnostics {
+        let settings = await center.notificationSettings()
+        let pending = await center.pendingNotificationRequests()
+            .filter { $0.identifier.hasPrefix(NudgeLogic.idPrefix) }
+        let next = pending.compactMap { ($0.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate() }.min()
+        let delivered = await center.deliveredNotifications()
+            .filter { $0.request.identifier.hasPrefix(NudgeLogic.idPrefix) }.count
+        return Diagnostics(authorization: settings.authorizationStatus, alerts: settings.alertSetting,
+                           sounds: settings.soundSetting, timeSensitive: settings.timeSensitiveSetting,
+                           pending: pending.count, next: next, delivered: delivered, lastError: lastError ?? permissionError)
     }
 
     static func rebuild(status: Neg1nStatus, now: Date = Date()) async {
+        lastError = nil
         let plan = NudgeLogic.plan(now: now, status: status)
         let wanted = Set(plan.map(\.id))
         let pending = await center.pendingNotificationRequests().map(\.identifier)
@@ -32,9 +88,41 @@ enum Nudges {
             let wait = n.fire.timeIntervalSince(now)
             guard wait > 1 else { continue }
             // Same id = replaced, so a re-plan rewords a nudge in place.
-            try? await center.add(UNNotificationRequest(
-                identifier: n.id, content: c,
-                trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+            do {
+                try await center.add(UNNotificationRequest(
+                    identifier: n.id, content: c,
+                    trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
+            } catch {
+                lastError = "Schedule: \(error.localizedDescription)"
+                log.error("Could not schedule \(n.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                break
+            }
+        }
+        let report = await diagnostics()
+        log.info("Reminders permission=\(report.permission, privacy: .public) pending=\(report.pending) delivered=\(report.delivered)")
+    }
+
+    static func testReminder() async -> Bool {
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized else {
+            lastError = "Test needs notification permission"
+            return false
+        }
+        let content = UNMutableNotificationContent()
+        content.title = "Neon test reminder"
+        content.body = "If you felt this, notification delivery and haptics work."
+        content.sound = .default
+        content.interruptionLevel = .timeSensitive
+        do {
+            try await center.add(UNNotificationRequest(
+                identifier: testID, content: content,
+                trigger: UNTimeIntervalNotificationTrigger(timeInterval: 15, repeats: false)))
+            lastError = nil
+            return true
+        } catch {
+            lastError = "Test: \(error.localizedDescription)"
+            log.error("Test reminder failed: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 }

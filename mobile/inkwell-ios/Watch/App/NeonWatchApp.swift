@@ -3,7 +3,7 @@ import WatchKit
 import UserNotifications
 import NeonWatchCore
 
-enum Route: Hashable { case rituals, prayer }
+enum Route: Hashable { case rituals, prayer, reminders }
 
 @main
 struct NeonWatchApp: App {
@@ -19,6 +19,7 @@ struct NeonWatchApp: App {
                         switch r {
                         case .rituals: RitualListView()
                         case .prayer: PrayerView()
+                        case .reminders: RemindersView()
                         }
                     }
             }

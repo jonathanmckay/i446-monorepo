@@ -14,6 +14,7 @@ final class AppModel: ObservableObject {
     @Published var path: [Route] = []
     @Published var toast: String?
     @Published var busy = false
+    @Published var nudgeDiagnostics: Nudges.Diagnostics?
     /// Swiped rows hidden at once, before Ix answers (removed on failure).
     @Published var inFlight: Set<String> = []
 
@@ -45,8 +46,24 @@ final class AppModel: ObservableObject {
     func settle() async {
         view = store.view()
         await Nudges.rebuild(status: view.status)
+        nudgeDiagnostics = await Nudges.diagnostics()
         WidgetCenter.shared.reloadAllTimelines()
         Background.schedule()
+    }
+
+    func checkReminders() async {
+        nudgeDiagnostics = await Nudges.diagnostics()
+    }
+
+    func allowReminders() async {
+        await Nudges.requestAuthorization()
+        await settle()
+    }
+
+    func testReminder() async {
+        let scheduled = await Nudges.testReminder()
+        await checkReminders()
+        say(scheduled ? "Test in 15s; lower your wrist" : (nudgeDiagnostics?.lastError ?? "Test failed"))
     }
 
     func say(_ text: String) {

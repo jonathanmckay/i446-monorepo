@@ -119,6 +119,15 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
         #expect(top?.title == "-1n 午 · 5 left at 0m")
         #expect(top?.body == "😈 سمش · 😈 -1g · 😈 -1ibx · 😈 -1t · 😈 -1l")
     }
+    @Test func reportedMorningTicksArePlannedEvenWithoutFreshStatus() {
+        let now = la("2026-12-11 09:59")
+        for cached in [Neg1nStatus.empty, status("巳", done: NeonConfig.rituals.map(\.tag), at: now)] {
+            let plan = NudgeLogic.plan(now: now, status: cached)
+            #expect(Array(plan.prefix(3).map(\.fire)) == [
+                la("2026-12-11 10:00"), la("2026-12-11 10:20"), la("2026-12-11 10:40"),
+            ])
+        }
+    }
     @Test func noteIdRoundTrip() {
         let slot = NudgeLogic.slotAt(la("2026-12-07 10:35"))!
         let id = NudgeLogic.noteID(slot, minute: 40)
@@ -174,6 +183,21 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
 }
 
 @Suite struct Overlay {
+    @Test func completionBelongsOnlyToTheCurrentBlock() {
+        let now = la("2026-12-11 10:30")
+        let all = NeonConfig.rituals.map(\.tag)
+        func view(_ done: [String], fetchedAt: Date = now, shownAt: Date = now) -> NeonView {
+            NeonView.make(snapshot: WatchSnapshot(status: status("午", done: done, at: fetchedAt), numbers: .empty),
+                          pending: PendingCompletions(), prayerOpt: nil, lastError: nil, now: shownAt)
+        }
+        #expect(view(all).isComplete)
+        #expect(view(all, shownAt: la("2026-12-11 11:59")).isComplete)
+        #expect(!view(Array(all.dropLast())).isComplete)
+        #expect(!view(all, shownAt: la("2026-12-11 12:00")).isComplete)
+        #expect(!view(all, fetchedAt: la("2026-12-10 10:30")).isComplete)
+        #expect(!view(all, shownAt: la("2026-12-11 23:00")).isComplete)
+    }
+
     @Test func swipeShowsDoneUntilConfirmedOrExpired() {
         let now = la("2026-12-07 10:30")
         let s = status("午", done: [], at: now)

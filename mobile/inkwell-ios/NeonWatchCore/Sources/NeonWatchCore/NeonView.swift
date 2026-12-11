@@ -23,6 +23,8 @@ public struct NeonView: Equatable {
     public let prayers: Int?
     public let lastError: String?
 
+    public var isComplete: Bool { block != nil && !stale && total > 0 && doneCount == total }
+
     public static func make(snapshot: WatchSnapshot, pending: PendingCompletions, prayerOpt: PrayerCount.Optimistic?,
                             lastError: String?, now: Date, calendar: Calendar = .current) -> NeonView {
         let status = pending.apply(to: snapshot.status, now: now)

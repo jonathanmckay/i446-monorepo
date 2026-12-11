@@ -69,6 +69,15 @@ struct Neg1nWidget: Widget {
 struct Neg1nView: View {
     let v: NeonView
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    private var completionColor: Color { renderingMode == .fullColor ? .green : .primary }
+
+    private var completionMark: some View {
+        Image(systemName: "checkmark.circle.fill")
+            .foregroundStyle(completionColor)
+            .widgetAccentable()
+    }
 
     var body: some View {
         switch family {
@@ -79,33 +88,53 @@ struct Neg1nView: View {
                     Text(v.stale ? "\(v.block ?? "—")?" : (v.block ?? "—"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(v.stale ? .red : .primary)
-                    RitualBars(done: v.done, spacing: 2).frame(width: 30, height: 16)
+                    if v.isComplete {
+                        completionMark.font(.system(size: 27, weight: .bold))
+                    } else {
+                        RitualBars(done: v.done, spacing: 2).frame(width: 30, height: 16)
+                    }
                 }
             }
+            .accessibilityLabel(v.isComplete ? "-1n \(v.block ?? "") complete" : "-1n \(v.neg1nShort)")
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Text("-1n \(v.neg1nShort)").font(.headline)
+                    if v.isComplete {
+                        completionMark
+                        Text("-1n \(v.block ?? "") done").font(.headline)
+                    } else {
+                        Text("-1n \(v.neg1nShort)").font(.headline)
+                    }
                     Spacer()
                 }
                 RitualBars(done: v.done).frame(height: 16)
-                Text(v.staleNote ?? RitualLabels.summary(v.status))
+                Text(v.isComplete ? "All \(v.total) rituals complete" : (v.staleNote ?? RitualLabels.summary(v.status)))
                     .font(.caption2)
                     .foregroundStyle(v.stale ? .red : .secondary)
                     .lineLimit(1)
             }
         case .accessoryCorner:
-            Text(v.block ?? "—")
-                .font(.title3)
-                .widgetLabel {
-                    Gauge(value: Double(v.doneCount), in: 0...Double(v.total)) {
-                        Text("-1n")
-                    } currentValueLabel: {
-                        Text(v.stale ? "?" : "\(v.doneCount)")
+            if v.isComplete {
+                completionMark
+                    .font(.title2)
+                    .widgetLabel { Text("\(v.block ?? "") done") }
+            } else {
+                Text(v.block ?? "—")
+                    .font(.title3)
+                    .widgetLabel {
+                        Gauge(value: Double(v.doneCount), in: 0...Double(v.total)) {
+                            Text("-1n")
+                        } currentValueLabel: {
+                            Text(v.stale ? "?" : "\(v.doneCount)")
+                        }
                     }
-                }
+            }
         default:
-            Text("-1n \(v.neg1nShort)" + (v.stale ? " stale" : ""))
+            if v.isComplete {
+                Label("-1n \(v.block ?? "") done", systemImage: "checkmark.circle.fill")
+            } else {
+                Text("-1n \(v.neg1nShort)" + (v.stale ? " stale" : ""))
+            }
         }
     }
 }
