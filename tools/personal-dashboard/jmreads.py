@@ -909,7 +909,10 @@ function vote(btn) {
   it.vote = next; paint(next); say('Saving…', 'pending');
   fetch(PREFIX + '/jmreads/vote', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({story: box.dataset.sid, key: box.dataset.key, vote: next})})
-    .then(r => { if (!r.ok) throw r; say(next > 0 ? 'Saved · more like this tomorrow' : next < 0 ? 'Saved · less like this tomorrow' : 'Cleared', 'ok'); })
+    // Only the Techmeme brief reads votes the next morning; every other
+    // source's thumbs wait for the weekly /1hcmc review (2026-12-11).
+    .then(r => { if (!r.ok) throw r; say(!next ? 'Cleared' : s.source !== 'Techmeme' ? 'Saved · for the weekly review'
+      : next > 0 ? 'Saved · more like this tomorrow' : 'Saved · less like this tomorrow', 'ok'); })
     .catch(() => { it.vote = prev; paint(prev); say('Not saved (offline?) · try again', 'err'); });
 }
 function storyHtml(s) {

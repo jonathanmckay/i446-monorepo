@@ -50,3 +50,10 @@ def test_recent_words_read_from_past_vocab_files(tmp_path):
     (tmp_path / "vocab-2026-12-09.json").write_text(json.dumps(rec, ensure_ascii=False))
     (tmp_path / "vocab-2026-11-01.json").write_text(json.dumps(rec, ensure_ascii=False))
     assert vocab_card.recent_words(tmp_path, date(2026, 12, 10)) == {"蛛丝马迹"}
+
+
+def test_vocab_item_word_then_pinyin_meaning_then_sentence():
+    it = vocab_card.vocab_item("维持原判", "wéi chí yuán pàn", "upholds the original verdict", "裁定驳回上诉，维持原判。")
+    assert it["title"] == "维持原判"
+    first, sentence = it["text"].split("\n\n")
+    assert first == "wéi chí yuán pàn · upholds the original verdict" and sentence == "裁定驳回上诉，维持原判。"

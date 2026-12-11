@@ -324,19 +324,34 @@ struct TaskRow: View {
         // No left color bar (JM 2026-12-07: "don't need the color bar on the
         // left"; it was not a tap target). The title carries the domain color;
         // a grey agent row keeps it on its meta instead.
-        HStack(spacing: 10) {
-            Text(task.prefix + task.title + task.countSuffix)
-                .font(Theme.mono).foregroundStyle(color).lineLimit(2)
-                // A group input sits under its 📦 outcome, indented with └ (web: 1.2em).
-                .padding(.leading, task.groupChild ? 14 : 0)
-            Spacer(minLength: 8)
+        // Name on one row (JM 2026-12-11: "fit task name on one row and put
+        // time and points down if needed"): the title never wraps to make room
+        // for (time)[pts]. If title + meta fit side by side, one line; else the
+        // title takes the full first line and the meta drops right-aligned
+        // under it. A title too long even alone shrinks a little, then truncates.
+        let title = Text(task.prefix + task.title + task.countSuffix)
+            .font(Theme.mono).foregroundStyle(color).lineLimit(1)
+        // Time/value meta at the task-text size (wave 2 #2, 2026-10-22):
+        // the (time)[pts] column was monoSmall against a mono title and
+        // read as an afterthought; match it to the title.
+        let meta = HStack(spacing: 10) {
             if task.running { Abacus().foregroundStyle(Theme.accent) }
-            // Time/value meta at the task-text size (wave 2 #2, 2026-10-22):
-            // the (time)[pts] column was monoSmall against a mono title and
-            // read as an afterthought; match it to the title.
             Text(task.meta).font(Theme.mono)
                 .foregroundStyle(agentRow ? Color(hex: task.color) : Theme.dim)
         }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                title.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                meta.fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                title.minimumScaleFactor(0.75).truncationMode(.tail)
+                HStack { Spacer(minLength: 0); meta }
+            }
+        }
+        // A group input sits under its 📦 outcome, indented with └ (web: 1.2em).
+        .padding(.leading, task.groupChild ? 14 : 0)
         .padding(.vertical, 4)
     }
 }

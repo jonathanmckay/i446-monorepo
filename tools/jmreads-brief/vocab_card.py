@@ -5,7 +5,8 @@
 The x953 daily brief (brief-YYYY-MM-DD.json, ~/code/x953-hcmc0, 05:25) carries
 Chinese text in its 财新 and The Economist sections; this card mines the last
 LOOKBACK_DAYS of it for HSK5+ / news-register words and chengyu, one item per
-word: title "词 (pinyin)", text = English gloss, then the sentence it came from.
+word: title "词", text = "pinyin · English gloss", a blank line, then the
+sentence it came from (vocab_item).
 
 One `claude -p` call (Sonnet, Max subscription; same invocation as
 techmeme_brief.py) picks the words and writes the glosses. Words used in the
@@ -139,6 +140,16 @@ def trim(sent: str, word: str, cap: int = MAX_SENT) -> str:
     return ("…" if lo > 0 else "") + out.rstrip("，；：") + ("…" if hi < len(parts) else "")
 
 
+def vocab_item(word: str, pinyin: str, gloss: str, sentence: str) -> dict:
+    """One card, three scannable lines (2026-12-11, JM: "vocab needs better
+    format"): the word alone as the title, then "pinyin · meaning", then the
+    source sentence as its own paragraph. Was "词 (pinyin)" over
+    "meaning\\nsentence", which the desktop page ran together on one line.
+    The blank line matters: the desktop renders only "\\n\\n" as a break and
+    its feed card shows the first paragraph; the phone splits on any "\\n"."""
+    return {"title": word, "text": f"{pinyin} · {gloss}\n\n{sentence}"}
+
+
 def pick(sentences: list[str], avoid: set[str], n: int) -> list[dict]:
     corpus, used = [], 0
     for s in sentences:
@@ -165,7 +176,7 @@ def pick(sentences: list[str], avoid: set[str], n: int) -> list[dict]:
         if not sent:                              # not in the source: a hallucination
             continue
         seen.add(w)
-        items.append({"title": f"{w} ({py})", "text": f"{gloss}\n{trim(sent, w)}"})
+        items.append(vocab_item(w, py, gloss, trim(sent, w)))
         if len(items) >= n:
             break
     return items

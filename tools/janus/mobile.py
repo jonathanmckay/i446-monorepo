@@ -2440,6 +2440,44 @@ def run_salat_fast(count: str) -> dict:
     return {"ok": True, "msg": msg or "ص ✓"}
 
 
+# /out /caf /hiit (2026-12-11, "a value other than s"): same grammar as desktop
+# janus's parse_value_command. One hcbi cell each via tools/ate/<name>.py
+# ("<number> [when]", SET). The phone's command bar is today-relative, so a
+# date phrase ("/out 10 yesterday") passes through for the script to resolve.
+# Bare /out and /caf are not values (fall through); bare /hiit means 1.
+ATE_DIR = Path.home() / "i446-monorepo/tools/ate"
+_VALUE_CMD_RE = re.compile(r"^/(out|caf|hiit)(?:\s+(.+))?$")
+_VALUE_NUM_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
+
+
+def parse_value_command(text: str) -> tuple[str, str] | None:
+    """(name, arg) for /out|/caf|/hiit with a value, None otherwise."""
+    m = _VALUE_CMD_RE.match(text.strip())
+    if not m:
+        return None
+    name, arg = m.group(1), (m.group(2) or "").strip()
+    if not _VALUE_NUM_RE.search(arg):
+        if name != "hiit":
+            return None if not arg else (name, arg)
+        arg = f"1 {arg}".strip()
+    return name, arg
+
+
+def run_value_cmd(name: str, arg: str) -> dict:
+    """tools/ate/<name>.py → {"ok", "msg"} / {"ok": False, "error"}."""
+    try:
+        proc = subprocess.run(["/usr/bin/python3", str(ATE_DIR / f"{name}.py"), arg],
+                              capture_output=True, text=True, timeout=30,
+                              stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"/{name} timed out"}
+    lines = (proc.stdout or proc.stderr or "").strip().splitlines()
+    msg = lines[-1] if lines else ""
+    if proc.returncode != 0:
+        return {"ok": False, "error": msg or f"/{name} exit {proc.returncode}"}
+    return {"ok": True, "msg": msg or f"{name} ✓"}
+
+
 def run_command(text: str) -> dict:
     """The CLI's typed-command path, for the web command bar (2026-10-05),
     routed like desktop janus's Enter handler (2026-10-17): `/d <task>`
@@ -2456,6 +2494,9 @@ def run_command(text: str) -> dict:
     s_count = parse_s_command(text)
     if s_count is not None:
         return run_salat_fast(s_count)
+    value_cmd = parse_value_command(text)
+    if value_cmd is not None:
+        return run_value_cmd(*value_cmd)
     d_cmd = parse_d_command(text)
     if d_cmd:
         return run_d_command(*d_cmd)

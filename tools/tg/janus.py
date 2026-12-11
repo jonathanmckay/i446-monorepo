@@ -115,6 +115,7 @@ TG_FAST = str(Path("~/i446-monorepo/tools/tg/tg-fast.py").expanduser())
 DID_FAST = str(Path("~/i446-monorepo/tools/did/did-fast.py").expanduser())
 UNDO_FAST = str(Path("~/i446-monorepo/tools/did/undo-fast.py").expanduser())
 SALAT_FAST = str(Path("~/i446-monorepo/tools/did/salat-fast.py").expanduser())
+ATE_DIR = Path("~/i446-monorepo/tools/ate").expanduser()  # /out /caf /hiit scripts
 # Layout widths track the actual pane. janus is the narrow companion to dtd:
 # on a tty we measure the real column count so a wider 1/8-XDR pane shows fuller
 # descriptions (and a narrower one never overflows the pane — the old fixed 50
@@ -6399,6 +6400,55 @@ def run_salat_fast(count: str) -> str:
         return f"err: {e}"
 
 
+# /out /caf /hiit (JM 2026-12-11: "a value other than s"): the other one-cell
+# Neon values, same shape as /s. Each is already a skill backed by a script in
+# tools/ate/ ("<number> [when]" -> hcbi out/caf/ff, SET not added). Answered
+# here instead of opening a Claude session for one cell. Bare /out and /caf
+# still fall through to the skill (it asks); bare /hiit means 1 workout.
+VALUE_CMDS = ("out", "caf", "hiit")
+_VALUE_CMD_RE = re.compile(r"^/(out|caf|hiit)(?:\s+(.+))?$")
+_VALUE_NUM_RE = re.compile(r"[+-]?\d+(?:\.\d+)?")
+
+
+def parse_value_command(text: str) -> tuple[str, str] | None:
+    """(name, arg) for /out|/caf|/hiit with a value, None otherwise. hiit
+    defaults to 1 when no number is given ("/hiit", "/hiit yesterday")."""
+    m = _VALUE_CMD_RE.match(text.strip())
+    if not m:
+        return None
+    name, arg = m.group(1), (m.group(2) or "").strip()
+    if not _VALUE_NUM_RE.search(arg):
+        if name != "hiit":
+            return None if not arg else (name, arg)  # script reports the bad number
+        arg = f"1 {arg}".strip()
+    return name, arg
+
+
+def value_arg_for_day(arg: str, viewed) -> str | None:
+    """The arg to pass on a past-day view: the viewed day's ISO date appended
+    when the arg is just the number; None (refuse) when it names its own date,
+    since the script would read "yesterday" from the real today."""
+    if viewed is None:
+        return arg
+    if _VALUE_NUM_RE.fullmatch(arg.strip()):
+        return f"{arg.strip()} {viewed.isoformat()}"
+    return None
+
+
+def run_value_cmd(name: str, arg: str) -> str:
+    """tools/ate/<name>.py's one line ("out → 10 (…)"), or an err: line."""
+    try:
+        proc = subprocess.run(["python3", str(ATE_DIR / f"{name}.py"), arg],
+                              capture_output=True, text=True, timeout=30,
+                              stdin=subprocess.DEVNULL)
+        out = (proc.stdout or proc.stderr or "").strip().splitlines()
+        return out[-1] if out else "(no output)"
+    except subprocess.TimeoutExpired:
+        return f"err: /{name} timed out"
+    except Exception as e:  # noqa: BLE001
+        return f"err: {e}"
+
+
 def parse_d_command(text: str) -> tuple[str, str] | None:
     """`/d <task>` (2026-10-06): add <task> to the todo list AND start working
     on it now. Returns (todoist_content, timer_command): the content keeps
@@ -8418,6 +8468,24 @@ def _on_enter(event):
             _request_refresh(event.app, "habits")
 
         _enqueue_work(event.app, "/s" + (f" {s_count}" if s_count else ""), _s_run)
+        return
+
+    # /out /caf /hiit: one hcbi cell each (tools/ate scripts). A past-day view
+    # writes that day's row; a typed date phrase there is refused, not guessed.
+    value_cmd = parse_value_command(text)
+    if value_cmd is not None:
+        v_name, v_arg = value_cmd
+        v_arg = value_arg_for_day(v_arg, view_now().date() if STATE.day_offset else None)
+        if v_arg is None:
+            flash(f"/{v_name}: in a past-day view type just the number", 5.0)
+            return
+
+        async def _value_run():
+            flash(await asyncio.to_thread(run_value_cmd, v_name, v_arg), 6.0)
+            event.app.invalidate()
+            _request_refresh(event.app, "habits")
+
+        _enqueue_work(event.app, f"/{v_name} {v_arg}", _value_run)
         return
 
     # /<skill> (JM 2026-12-07, "/-1l from the text box"): an installed Claude

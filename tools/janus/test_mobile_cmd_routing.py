@@ -397,3 +397,50 @@ def test_slash_s_failure_surfaces_the_error(jm, monkeypatch):
         args, 1, stdout="ص: cannot parse 'x' as a number\n", stderr=""))
     r = jm.run_command("/s x")
     assert r == {"ok": False, "error": "ص: cannot parse 'x' as a number"}
+
+
+# ─── /out /caf /hiit (2026-12-11: "a value other than s") ──────────────────
+@pytest.fixture()
+def value_calls(jm, monkeypatch):
+    """Record every subprocess as (script, *args); the ate scripts answer one
+    line. Nothing real runs, so no Neon write."""
+    seen = []
+
+    def fake_run(args, **kw):
+        script = Path(args[1]).name
+        seen.append((script, *args[2:]))
+        if script in ("out.py", "caf.py", "hiit.py"):
+            return subprocess.CompletedProcess(args, 0, stdout=f"{script[:-3]} → {args[2]}\n", stderr="")
+        return subprocess.CompletedProcess(args, 0, stdout="▶ timer\n", stderr="")
+    monkeypatch.setattr(jm.subprocess, "run", fake_run)
+    return seen
+
+
+@pytest.mark.parametrize("text,call", [
+    ("/out 10", ("out.py", "10")),
+    ("/caf -60 yesterday", ("caf.py", "-60 yesterday")),
+    ("/hiit", ("hiit.py", "1")),
+    ("/hiit 2 10/30", ("hiit.py", "2 10/30")),
+])
+def test_value_commands_run_their_ate_script(jm, value_calls, text, call):
+    r = jm.run_command(text)
+    assert value_calls == [call]
+    assert r == {"ok": True, "msg": f"{call[0][:-3]} → {call[1]}"}
+
+
+@pytest.mark.parametrize("text", ["/out", "/caf", "/outside 3", "out 10"])
+def test_non_values_never_reach_the_ate_scripts(jm, value_calls, text):
+    jm.run_command(text)
+    assert all(c[0] not in ("out.py", "caf.py", "hiit.py") for c in value_calls), text
+
+
+def test_ios_entry_bar_value_over_http(jm, value_calls):
+    d = jm.app.test_client().post("/api/run", json={"text": "/out １０"}).get_json()
+    assert value_calls == [("out.py", "１０")]
+    assert d["ok"]
+
+
+def test_value_failure_surfaces_the_error(jm, monkeypatch):
+    monkeypatch.setattr(jm.subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(
+        args, 1, stdout="ERROR: no points in text\n", stderr=""))
+    assert jm.run_command("/out x") == {"ok": False, "error": "ERROR: no points in text"}

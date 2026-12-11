@@ -34,6 +34,10 @@ final class ReadsStore: ObservableObject {
     @Published var status = "loading…"
     /// Thumbs, "story|key" → 1 / -1 / 0. Server votes overlaid by unsent ones.
     @Published var votes: [String: Int] = [:]
+    /// Visible confirmation under the thumbs, "story|key" → "saving…" /
+    /// "saved · …" / "queued · offline" (2026-12-11, JM: "feedback on thumbs
+    /// up / down"; the desktop page got the same on 2026-12-07).
+    @Published var voteNote: [String: String] = [:]
     /// Unsent votes, latest value per item only, persisted so a vote made
     /// offline in bed reaches the ledger on the next load.
     private var pending: [String: Int] = UserDefaults.standard.dictionary(forKey: "jmreads.pendingVotes") as? [String: Int] ?? [:]
@@ -62,7 +66,28 @@ final class ReadsStore: ObservableObject {
         votes[k] = next
         pending[k] = next
         savePending()
+        Platform.haptic(.key)
+        voteNote[k] = "saving…"
         Task { await flush() }
+    }
+
+    /// What a saved vote does: only Techmeme picks tomorrow's stories from
+    /// thumbs; every other source is read at the weekly /1hcmc review.
+    private func savedNote(_ k: String, _ v: Int) -> String {
+        if v == 0 { return "cleared" }
+        let story = String(k.split(separator: "|", maxSplits: 1).first ?? "")
+        let techmeme = stories.first { $0.id == story }?.source == "Techmeme"
+        if techmeme { return v > 0 ? "saved · more like this tomorrow" : "saved · less like this tomorrow" }
+        return "saved · for the weekly review"
+    }
+
+    private func setNote(_ k: String, _ text: String, fade: Bool) {
+        voteNote[k] = text
+        guard fade else { return }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            if self?.voteNote[k] == text { self?.voteNote[k] = nil }
+        }
     }
 
     /// One flush at a time. An entry leaves the queue only if it still holds
@@ -83,9 +108,14 @@ final class ReadsStore: ObservableObject {
             guard let (_, resp) = try? await URLSession.shared.data(for: req) else { break }
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             if code == 200 || code == 400 || code == 404 {
-                if pending[k] == v { pending[k] = nil }
+                if pending[k] == v {
+                    pending[k] = nil
+                    if voteNote[k] != nil { setNote(k, code == 200 ? savedNote(k, v) : "not saved · item changed", fade: true) }
+                }
             } else { break }
         }
+        // Whatever is still queued (offline, 429, 5xx) says so instead of "saving…" forever.
+        for k in pending.keys where voteNote[k] != nil { setNote(k, "queued · sends on next load", fade: false) }
         savePending()
     }
 
@@ -207,7 +237,8 @@ struct ReadsView: View {
                         ForEach(ReadsDay.feed(store.stories)) { day in
                             dayDivider(day.label)
                             ForEach(day.cards) { card in
-                                CardView(card: card, vote: card.item.key.map { store.votes[card.storyID + "|" + $0] ?? 0 }) { key, v in
+                                CardView(card: card, vote: card.item.key.map { store.votes[card.storyID + "|" + $0] ?? 0 },
+                                         note: card.item.key.flatMap { store.voteNote[card.storyID + "|" + $0] }) { key, v in
                                     store.vote(story: card.storyID, key: key, v)
                                 }
                             }
@@ -238,6 +269,8 @@ private struct CardView: View {
     let card: ReadsCard
     /// nil when the item has no key (cannot be voted on).
     let vote: Int?
+    /// Transient confirmation after a tap (ReadsStore.voteNote).
+    let note: String?
     let onVote: (String, Int) -> Void
     private let bodyFont = Font.system(size: 17, weight: .regular, design: .serif)
 
@@ -254,6 +287,11 @@ private struct CardView: View {
             }
             HStack(spacing: 22) {
                 if let key = card.item.key, let v = vote { thumbs(key, v) }
+                if let note {
+                    Text(note).font(Theme.monoSmall).lineLimit(1)
+                        .foregroundStyle(note.hasPrefix("saved") || note == "cleared" ? Theme.accent : Theme.dim)
+                        .transition(.opacity)
+                }
                 Spacer(minLength: 0)
                 if let s = card.item.url, let u = URL(string: s), u.scheme == "https" {
                     Link("open ↗", destination: u).font(Theme.monoSmall).foregroundStyle(Theme.accent)
