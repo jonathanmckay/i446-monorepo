@@ -1,5 +1,5 @@
 """卯 layout exception: the sleep block renders as ONE wake-time line
-(─卯 睡觉 →HH:MM ──── Nm) instead of the standard 4-line compact block.
+(卯:00 睡觉 →HH:MM      Nm ₦N N分, the same shape as 辰) instead of the standard 4-line compact block.
 The right-justified figure is total minutes slept, INCLUDING last night's
 pre-midnight portion (day-barrier rule splits overnight sleep at 00:00)."""
 import datetime as dtm
@@ -130,3 +130,34 @@ def test_render_morning_collapses_kmao_when_all_sleep(monkeypatch):
     text = "".join(t for _, t, *_ in mod.render_morning())
     assert "睡觉 →05:45" in text
     assert text.count("\n") == 1, f"all-sleep 卯 must stay one collapsed line: {text!r}"
+
+
+def test_render_morning_collapsed_kmao_shows_block_points(monkeypatch):
+    """Regression (2026-12-11): '卯 doesn't show the number of points achieved
+    during that block'. The all-sleep collapse rendered _mao_line without the
+    block's 分, so 0分!G (143 that morning) never reached the screen even though
+    every other block header shows its 分."""
+    mod = _load_tui()
+    today = _midnight()
+    monkeypatch.setattr(mod, "detail_window",
+                        lambda: (today.replace(hour=6), today.replace(hour=10)))
+    monkeypatch.setattr(mod, "_read_block_emojis", lambda *a, **k: {"卯": "₦4"})
+    mod.STATE.entries_known = True
+    mod.STATE.entries = [_entry("睡觉", today, today.replace(hour=5, minute=45))]
+    mod.STATE.entries_yday = []
+    mod.STATE.block_points = {"卯": 143.0}
+    mod.STATE.today_points = 231
+    text = "".join(t for _, t, *_ in mod.render_morning())
+    assert "143分" in text, f"collapsed 卯 line dropped its 分: {text!r}"
+    assert text.count("\n") == 1, f"still one collapsed line: {text!r}"
+    assert text.startswith("卯:00 "), text
+    assert text.index("345m") < text.index("₦4") < text.index("143分"), text
+
+
+def test_mao_line_without_points_prints_no_fen():
+    mod = _load_tui()
+    mod.STATE.entries = []
+    mod.STATE.entries_yday = []
+    mod.STATE.block_points_day = None  # no confirmed Neon read → no red 0分
+    text = "".join(t for _, t, *_ in mod._mao_line(emojis=""))
+    assert "分" not in text

@@ -4969,7 +4969,7 @@ def _block_toggl_cont(blk_sh, ref, slot_min: int = 30) -> dict[tuple[int, int], 
     return out
 
 
-def _mao_line(emojis) -> list[tuple[str, str]]:
+def _mao_line(emojis, pts: float = 0) -> list[tuple[str, str]]:
     """卯 layout exception: one line instead of the standard four.
 
     The 4:00-6:00 block is sleep; the signals worth a row are the wake time,
@@ -4977,7 +4977,12 @@ def _mao_line(emojis) -> list[tuple[str, str]]:
     minutes slept right-justified — including last night's pre-midnight
     portion (the day-barrier rule splits overnight sleep at 00:00, so the
     evening half lives in STATE.entries_yday). Wake = latest 睡觉 entry
-    ending before noon; naps don't count toward either number."""
+    ending before noon; naps don't count toward either number.
+
+    pts is the block's 分 (0分!G). It rides the right edge like every other
+    block header's 分 (bug 2026-12-11: "卯 doesn't show the number of
+    points achieved during that block" — the collapse dropped it).
+    `卯:00 睡觉 →06:00      117m ₦4 143分`."""
     wake = None
     style = ""
     sleep_min = 0
@@ -4990,26 +4995,35 @@ def _mao_line(emojis) -> list[tuple[str, str]]:
     for e in STATE.entries_yday:
         if (e["desc"] or "").strip() == "睡觉" and e["start_dt"].hour >= 18:
             sleep_min += max(0, int((e["end_dt"] - e["start_dt"]).total_seconds() // 60))
-    # ₦N rides the right edge with the sleep minutes, not the block name
-    # (user request 2026-07-21): `─卯 睡觉 →06:00 ──── ₦4 117m`.
+    # Same shape as every other past block header (user request 2026-12-11:
+    # "the same as 辰 (m -1n 分)"): name:00, label, padding, then minutes,
+    # ₦N and 分 at the right edge — `卯:00 睡觉 →06:00      345m ₦4 143分`.
+    fen_str = f"{int(round(pts))}分" if pts else ""  # never print a float repr
+    zero = not pts and _block_zero_closed("卯", 4)
+    if zero:
+        fen_str = "0分"
+    min_str = f" {sleep_min}m" if sleep_min else ""
     neon_str = f" {emojis}" if emojis else ""
-    pts_str = f" {sleep_min}m" if sleep_min else ""
-    blk_style = f"bold {style}".strip() if style else "class:dim"
+    fen_tail = f" {fen_str}" if fen_str else ""
     out: list[tuple[str, str]] = []
-    left = "─卯 "
-    out.append((blk_style, left))
+    left = "卯:00 "
+    out.append(("class:dim", left))
     label = ""
     if wake:
-        label = f"睡觉 →{wake:%H:%M} "
-        out.append((style or blk_style, label))
-    trail = max(0, WIDTH_HINT - dwidth(left) - dwidth(label)
-                - dwidth(neon_str) - dwidth(pts_str))
-    out.append((blk_style, "─" * trail))
+        label = f"睡觉 →{wake:%H:%M}"
+        out.append((style, label))
+    pad = max(0, WIDTH_HINT - dwidth(left) - dwidth(label)
+              - dwidth(min_str) - dwidth(neon_str) - dwidth(fen_tail))
+    out.append(("", " " * pad))
+    if min_str:
+        out.append(("class:dim", min_str))
     if neon_str:
-        out.append((NEON_PTS_STYLE, neon_str))
-    if pts_str:
-        out.append(("class:dim", pts_str))
-    out.append((blk_style, "\n"))
+        out.append(("class:dim", " "))
+        out.append((NEON_PTS_STYLE, emojis))
+    if fen_tail:
+        out.append(("class:dim", " "))
+        out.append((ZERO_PTS_STYLE if zero else "bold #ffffff", fen_str))
+    out.append(("class:dim", "\n"))
     return out
 
 
@@ -5093,7 +5107,7 @@ def render_morning(bo_emojis: dict[str, str] | None = None) -> list[tuple[str, s
             # otherwise fall through and render it as a normal block.
             kmao_picks = _past_block_picks("卯", merged)
             if not any("睡觉" not in (p.get("label") or "") for p in kmao_picks):
-                out += _mao_line(bo_emojis.get(blk_name, ""))
+                out += _mao_line(bo_emojis.get(blk_name, ""), pts)
                 continue
         picks = _past_block_picks(blk_name, merged)
         # Entries that started in an EARLIER block and flow into this one
