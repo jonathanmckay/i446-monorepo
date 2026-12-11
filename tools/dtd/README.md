@@ -13,6 +13,8 @@ Visually mirrors the `dtd` fzf TUI (`tools/did/dtd.sh`): same `task-queue.json`
 data source, same domain color palette, same short (Haiku) names, same section
 order, same right-justified `(time) [value] {bonus}` estimates.
 
+What every emoji on a dtd row means: [LEGEND.md](LEGEND.md) (terminal, web and iOS).
+
 ## Endpoints
 - `GET /` — mobile UI (flat monospace list, color = project)
 - `GET /api/tasks[?refresh=1]` — reads `task-queue.json`; auto-refreshes via
