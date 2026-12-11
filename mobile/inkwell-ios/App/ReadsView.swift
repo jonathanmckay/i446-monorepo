@@ -243,13 +243,15 @@ struct ReadsView: View {
                     .font(.system(.body, design: .serif)).foregroundStyle(Theme.dim)
                 Spacer()
             } else {
+                GeometryReader { geo in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(ReadsDay.feed(store.stories)) { day in
                             dayDivider(day.label)
                             ForEach(day.cards) { card in
                                 CardView(card: card, vote: card.item.key.map { store.votes[card.storyID + "|" + $0] ?? 0 },
-                                         note: card.item.key.flatMap { store.voteNote[card.storyID + "|" + $0] }) { key, v in
+                                         note: card.item.key.flatMap { store.voteNote[card.storyID + "|" + $0] },
+                                         maxHeight: geo.size.height) { key, v in
                                     store.vote(story: card.storyID, key: key, v)
                                 }
                             }
@@ -260,6 +262,7 @@ struct ReadsView: View {
                     .padding(.horizontal, 12).padding(.top, 4)
                 }
                 .refreshable { await store.load() }
+                }
             }
         }
         .background(Theme.bg)
@@ -282,7 +285,17 @@ private struct CardView: View {
     let vote: Int?
     /// Transient confirmation after a tap (ReadsStore.voteNote).
     let note: String?
+    /// The feed's visible height. No card is taller (2026-12-11, JM: "No
+    /// card in the feed should be longer than the iphone screen - If that's
+    /// the case I would need to click in to get the full content"): longer
+    /// content is clipped with a fade and opens whole in a sheet.
+    var maxHeight: CGFloat = .infinity
     let onVote: (String, Int) -> Void
+    @State private var contentHeight: CGFloat = 0
+    @State private var showFull = false
+    /// Room for the content once the button row and padding are counted.
+    private var cap: CGFloat { max(160, maxHeight - 96) }
+    private var overflows: Bool { contentHeight > cap + 1 }
     /// Vocab flashcard (2026-12-11, JM: "vocab cards should be the vocab by
     /// itself, and then a button for reveal and a button for getting it
     /// right"): pinyin, meaning and sentence stay hidden until revealed.
@@ -293,6 +306,45 @@ private struct CardView: View {
     private var showText: Bool { !card.vocab || revealed || vote == 1 }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            content
+                .fixedSize(horizontal: false, vertical: true)
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: CardHeightKey.self, value: g.size.height)
+                })
+                .onPreferenceChange(CardHeightKey.self) { contentHeight = $0 }
+                .frame(maxHeight: overflows ? cap : nil, alignment: .top)
+                .clipped()
+                .overlay(alignment: .bottom) {
+                    if overflows {
+                        VStack(spacing: 0) {
+                            LinearGradient(colors: [Theme.bg.opacity(0), Theme.bg.opacity(0.9)],
+                                           startPoint: .top, endPoint: .bottom).frame(height: 56)
+                            Button { showFull = true } label: {
+                                Text("more ↓").font(Theme.monoSmall).foregroundStyle(Theme.accent)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 4)
+                            }
+                            .buttonStyle(.plain)
+                            .background(Theme.bg.opacity(0.9))
+                        }
+                        .environment(\.layoutDirection, .leftToRight)
+                    }
+                }
+            buttonRow
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.layoutDirection, card.rtl ? .rightToLeft : .leftToRight)
+        .textSelection(.enabled)
+        .padding(16)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .sheet(isPresented: $showFull) {
+            FullCardView(card: card) { content }
+        }
+    }
+
+    /// Header, title and (unless a hidden vocab answer) the text.
+    @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(card.header).font(Theme.monoSmall).foregroundStyle(Theme.dim).lineLimit(1)
                 .environment(\.layoutDirection, .leftToRight)
@@ -307,6 +359,11 @@ private struct CardView: View {
                     Text(p).font(bodyFont).lineSpacing(4).foregroundStyle(Theme.fg.opacity(0.92))
                 }
             }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var buttonRow: some View {
             HStack(spacing: 22) {
                 if card.vocab {
                     vocabButtons
@@ -323,13 +380,6 @@ private struct CardView: View {
             }
             .environment(\.layoutDirection, .leftToRight)
             .padding(.top, 2)
-        }
-        .multilineTextAlignment(.leading)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .environment(\.layoutDirection, card.rtl ? .rightToLeft : .leftToRight)
-        .textSelection(.enabled)
-        .padding(16)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     /// Reveal (local, not saved) and got it (+1 on the feedback ledger, so it
@@ -366,5 +416,35 @@ private struct CardView: View {
 
     private func paragraphs(_ s: String) -> [String] {
         s.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}
+
+private struct CardHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// A clipped card opened whole: the same content, scrollable, with a done.
+private struct FullCardView<Content: View>: View {
+    let card: ReadsCard
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button("done") { dismiss() }.font(Theme.monoSmall).foregroundStyle(Theme.accent)
+            }
+            .padding(.horizontal, 16).padding(.vertical, 12)
+            ScrollView {
+                content()
+                    .multilineTextAlignment(.leading)
+                    .environment(\.layoutDirection, card.rtl ? .rightToLeft : .leftToRight)
+                    .textSelection(.enabled)
+                    .padding(16)
+            }
+        }
+        .background(Theme.bg)
     }
 }
