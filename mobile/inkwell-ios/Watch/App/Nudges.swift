@@ -24,6 +24,8 @@ enum Nudges {
         let pending: Int
         let next: Date?
         let delivered: Int
+        let testPending: Bool
+        let testDeliveredAt: Date?
         let lastError: String?
 
         var permission: String {
@@ -59,14 +61,17 @@ enum Nudges {
 
     static func diagnostics() async -> Diagnostics {
         let settings = await center.notificationSettings()
-        let pending = await center.pendingNotificationRequests()
-            .filter { $0.identifier.hasPrefix(NudgeLogic.idPrefix) }
+        let requests = await center.pendingNotificationRequests()
+        let pending = requests.filter { $0.identifier.hasPrefix(NudgeLogic.idPrefix) }
         let next = pending.compactMap { ($0.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate() }.min()
         let delivered = await center.deliveredNotifications()
-            .filter { $0.request.identifier.hasPrefix(NudgeLogic.idPrefix) }.count
         return Diagnostics(authorization: settings.authorizationStatus, alerts: settings.alertSetting,
                            sounds: settings.soundSetting, timeSensitive: settings.timeSensitiveSetting,
-                           pending: pending.count, next: next, delivered: delivered, lastError: lastError ?? permissionError)
+                           pending: pending.count, next: next,
+                           delivered: delivered.filter { $0.request.identifier.hasPrefix(NudgeLogic.idPrefix) }.count,
+                           testPending: requests.contains { $0.identifier == testID },
+                           testDeliveredAt: delivered.first { $0.request.identifier == testID }?.date,
+                           lastError: lastError ?? permissionError)
     }
 
     static func rebuild(status: Neg1nStatus, now: Date = Date()) async {
@@ -82,7 +87,7 @@ enum Nudges {
             let c = UNMutableNotificationContent()
             c.title = n.title
             c.body = n.body
-            c.sound = .default            // the sound is what fires the haptic
+            c.sound = .default
             c.interruptionLevel = .timeSensitive
             c.threadIdentifier = "neg1n"
             let wait = n.fire.timeIntervalSince(now)
@@ -113,6 +118,7 @@ enum Nudges {
         content.body = "If you felt this, notification delivery and haptics work."
         content.sound = .default
         content.interruptionLevel = .timeSensitive
+        center.removeDeliveredNotifications(withIdentifiers: [testID])
         do {
             try await center.add(UNNotificationRequest(
                 identifier: testID, content: content,

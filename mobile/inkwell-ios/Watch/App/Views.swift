@@ -45,52 +45,57 @@ struct HomeView: View {
         .navigationTitle("Neon")
     }
 
-    struct RemindersView: View {
-        @EnvironmentObject var model: AppModel
-
-        var body: some View {
-            List {
-                if let report = model.nudgeDiagnostics {
-                    Text("Permission: \(report.permission)")
-                    Text("Alerts: \(Nudges.Diagnostics.setting(report.alerts))")
-                    Text("Sound: \(Nudges.Diagnostics.setting(report.sounds))")
-                    Text("Time Sensitive: \(Nudges.Diagnostics.setting(report.timeSensitive))")
-                    Text("Scheduled: \(report.pending)")
-                    if let next = report.next {
-                        LabeledContent("Next", value: next.formatted(date: .omitted, time: .shortened))
-                    }
-                    Text("In Notification Center: \(report.delivered)")
-                    if let error = report.lastError {
-                        Text(error).font(.footnote).foregroundStyle(.red)
-                    }
-                    if report.authorization == .notDetermined {
-                        Button("Allow notifications") { Task { await model.allowReminders() } }
-                    } else if report.authorization == .denied {
-                        Text("Permission was declined. Reopening Neon cannot show the permission prompt again.")
-                            .font(.footnote).foregroundStyle(.red)
-                    }
-                    Button("Test reminder in 15s") { Task { await model.testReminder() } }
-                        .disabled(report.authorization != .authorized)
-                    Text("After starting the test, return to the watch face and lower your wrist. A scheduled notification is not proof of a felt haptic.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else {
-                    ProgressView()
-                }
-                Button("Check again") { Task { await model.checkReminders() } }
-                Text("Build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
-            .navigationTitle("Reminders")
-            .task { await model.checkReminders() }
-        }
-    }
-
     private func row(_ k: String, _ v: String) -> some View {
         HStack {
             Text(k).foregroundStyle(.secondary)
             Spacer()
             Text(v).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
+    }
+}
+
+struct RemindersView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        List {
+            if let report = model.nudgeDiagnostics {
+                Text("Permission: \(report.permission)")
+                Text("Alerts: \(Nudges.Diagnostics.setting(report.alerts))")
+                Text("Sound: \(Nudges.Diagnostics.setting(report.sounds))")
+                Text("Time Sensitive: \(Nudges.Diagnostics.setting(report.timeSensitive))")
+                Text("-1n scheduled: \(report.pending)")
+                if let next = report.next {
+                    LabeledContent("Next", value: next.formatted(date: .omitted, time: .shortened))
+                }
+                Text("-1n in Notification Center: \(report.delivered)")
+                if report.testPending {
+                    Text("Test: scheduled")
+                } else if let deliveredAt = report.testDeliveredAt {
+                    LabeledContent("Test delivered", value: deliveredAt.formatted(date: .omitted, time: .shortened))
+                }
+                if let error = report.lastError {
+                    Text(error).font(.footnote).foregroundStyle(.red)
+                }
+                if report.authorization == .notDetermined {
+                    Button("Allow notifications") { Task { await model.allowReminders() } }
+                } else if report.authorization == .denied {
+                    Text("Permission was declined. Reopening Neon cannot show the permission prompt again.")
+                        .font(.footnote).foregroundStyle(.red)
+                }
+                Button("Test reminder in 15s") { Task { await model.testReminder() } }
+                    .disabled(report.authorization != .authorized)
+                Text("After starting the test, return to the watch face and lower your wrist. A scheduled notification is not proof of a felt haptic.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+            }
+            Button("Check again") { Task { await model.checkReminders() } }
+            Text("Build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")")
+                .font(.caption2).foregroundStyle(.secondary)
+        }
+        .navigationTitle("Reminders")
+        .task { await model.checkReminders() }
     }
 }
 
