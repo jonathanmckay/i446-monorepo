@@ -14,6 +14,7 @@ Usage:
 """
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -30,7 +31,11 @@ STATE_FILE = STATE_DIR / "state.json"
 CONFLICTS_FILE = STATE_DIR / "conflicts.md"
 REVIEW_FILE = STATE_DIR / "needs-review.md"
 
-FIELDS = ["phone", "email", "work_email"]  # the only fields round-tripped
+FIELDS = ["phone", "email", "work_email", "home_address"]
+ADDRESS_FIELDS = (
+    "street", "city", "state", "postalCode", "country", "isoCountryCode",
+    "subAdministrativeArea", "subLocality",
+)
 # Creating Apple contacts (2026-12-10, JM: d359 people should be in iPhone
 # Contacts automatically). Only profiles with a phone are created; at most
 # MAX_CREATES a run; and only when the Apple-side count has not moved since
@@ -89,6 +94,69 @@ def fm_get(fm_lines, key):
         if m:
             return m.group(1).strip().strip('"').strip("'")
     return None
+
+
+def parse_home_address(fm_lines):
+    """Read the top-level home_address mapping; JSON quotes preserve newlines."""
+    address = {}
+    in_block = False
+    for line in fm_lines:
+        if line == "home_address:":
+            in_block = True
+            continue
+        if not in_block:
+            continue
+        if line and not line[0].isspace():
+            break
+        match = re.fullmatch(r"  ([A-Za-z]+):\s*(.*)", line)
+        if match and match[1] in ADDRESS_FIELDS:
+            raw = match[2].strip()
+            if raw.startswith('"'):
+                value = json.loads(raw)
+            else:
+                value = raw.strip("'")
+            if not isinstance(value, str):
+                raise ValueError(f"home_address.{match[1]} must be a string")
+            if value:
+                address[match[1]] = value
+        elif line.strip():
+            raise ValueError(f"Unsupported home_address entry: {line}")
+    return address or None
+
+
+def patch_home_address(fm, address):
+    start = next((i for i, line in enumerate(fm) if line == "home_address:"), len(fm))
+    end = start + 1
+    while end < len(fm) and (not fm[end].strip() or fm[end][0].isspace()):
+        end += 1
+    replacement = []
+    if address:
+        replacement = ["home_address:"] + [
+            f"  {field}: {json.dumps(address[field], ensure_ascii=False)}"
+            for field in ADDRESS_FIELDS if address.get(field)
+        ]
+    fm[start:end] = replacement
+
+
+def field_key(field, value):
+    if not value:
+        return None
+    if field == "phone":
+        return normalize_phone(value)
+    if field == "home_address":
+        return tuple((key, re.sub(r"\s+", " ", value.get(key, "")).strip().casefold())
+                     for key in ADDRESS_FIELDS)
+    return value.strip().lower()
+
+
+def add_apple_field(update, field, value):
+    if field == "home_address":
+        address = {key: value.get(key, "") for key in ADDRESS_FIELDS}
+        update.setdefault("setPostalAddresses", {})["home"] = address
+    else:
+        label, key = {"phone": ("mobile", "setPhones"), "email": ("home", "setEmails"),
+                      "work_email": ("work", "setEmails")}[field]
+        update.setdefault(key, {})[label] = value
 
 
 def normalize_name(s: str) -> str:
@@ -158,6 +226,7 @@ def load_d359_profiles():
             "path": f, "slug": f.stem, "title": title,
             "norm_name": normalize_name(title),
             "channels": channels, "apple_contact_id": apple_id,
+            "home_address": parse_home_address(fm),
             "relationship": relationship, "fm_lines": fm, "body": body,
         })
     return profiles
@@ -183,7 +252,8 @@ def apple_field_values(contact):
     phone = phones.get("mobile") or next(iter(phones.values()), None)
     email = emails.get("home") or emails.get("iCloud") or next(iter(emails.values()), None)
     work_email = emails.get("work")
-    return {"phone": phone, "email": email, "work_email": work_email}
+    return {"phone": phone, "email": email, "work_email": work_email,
+            "home_address": contact.get("postalAddresses", {}).get("home") or None}
 
 
 # --- state ---
@@ -227,14 +297,27 @@ def match_apple(p, by_phone, by_email, by_name, by_id, claimed):
 
 
 def main():
-    apply_changes = "--apply" in sys.argv
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--person", action="append", default=[], metavar="SLUG",
+                        help="Sync only this exact d359 filename stem (repeatable); skip registry.")
+    args = parser.parse_args()
+    apply_changes = args.apply
 
     if not BRIDGE.is_file():
         print(f"✗ contacts-bridge not found at {BRIDGE}", file=sys.stderr)
         sys.exit(1)
 
     profiles = load_d359_profiles()
+    if args.person:
+        selected = set(args.person)
+        missing = selected - {p["slug"] for p in profiles}
+        if missing:
+            parser.error(f"Unknown profile(s): {', '.join(sorted(missing))}")
+        profiles = [p for p in profiles if p["slug"] in selected]
     apple_contacts = bridge_dump()
+    if any("postalAddresses" not in c for c in apple_contacts):
+        sys.exit("contacts-bridge lacks postal-address support; rebuild it before syncing")
     apple_by_id = {c["id"]: c for c in apple_contacts}
     apple_by_name = {}
     for c in apple_contacts:
@@ -258,6 +341,7 @@ def main():
     claimed: set[str] = set()       # one Apple contact per profile
     creates: list = []              # (profile, update dict)
     create_phones: set[str] = set()
+    create_names: set[str] = set()
     relinked = 0
     conflicts, review, fills_to_d359, fills_to_apple = [], [], [], []
     linked, newly_linked, ambiguous, no_match = 0, 0, 0, 0
@@ -286,15 +370,21 @@ def main():
                 if ph and re.match(r"^\+0", ph.strip()):
                     review.append(f"- **{p['title']}** (`{p['slug']}`): phone `{ph}` has a + then 0 (national prefix kept); fix it to create the contact")
                     continue
-                if k and len(k) >= 7 and k not in create_phones:
-                    create_phones.add(k)
+                has_phone = k and len(k) >= 7 and k not in create_phones
+                has_address = p["home_address"] and p["norm_name"] not in create_names
+                if has_phone or has_address:
+                    if k:
+                        create_phones.add(k)
+                    create_names.add(p["norm_name"])
                     given, family = contact_name(p["title"])
                     u = {"id": None, "givenName": given, "familyName": family,
-                         "setPhones": {"mobile": ph}, "setEmails": {}}
+                         "setPhones": {"mobile": ph} if has_phone else {}, "setEmails": {}}
                     if p["channels"].get("email"):
                         u["setEmails"]["home"] = p["channels"]["email"]
                     if p["channels"].get("work_email"):
                         u["setEmails"]["work"] = p["channels"]["work_email"]
+                    if p["home_address"]:
+                        add_apple_field(u, "home_address", p["home_address"])
                     creates.append((p, u))
                 continue
             if p.get("stale_id"):
@@ -308,18 +398,9 @@ def main():
         aid = contact["id"]
         apple_vals = apple_field_values(contact)
         d359_vals = {f: p["channels"].get(f) or None for f in FIELDS}
+        d359_vals["home_address"] = p["home_address"]
         snap = state["contacts"].get(aid, {}).get("last_synced", {})
         first_sync_contact = aid not in state["contacts"]
-
-        def field_key(field, val):
-            """Comparison key: phone numbers compare digits-only so formatting
-            differences aren't false conflicts; email compares case-insensitively;
-            the stored/propagated value is always the original raw string."""
-            if val is None:
-                return None
-            if field == "phone":
-                return normalize_phone(val)
-            return val.strip().lower()
 
         resolved = {}
         for field in FIELDS:
@@ -420,7 +501,7 @@ def main():
     if creates:
         print("\n--- creates -> Apple (sample) ---")
         for p, u in creates[:20]:
-            print(f"  {p['slug']} -> {u['givenName']} {u['familyName']}: {u['setPhones']['mobile']}")
+            print(f"  {p['slug']} -> {u['givenName']} {u['familyName']}")
 
     if fills_to_apple:
         print("\n--- fills -> Apple (sample) ---")
@@ -445,6 +526,9 @@ def main():
             fm.append("channels:")
             chan_idx = len(fm) - 1
         for field, val in updates.items():
+            if field == "home_address":
+                patch_home_address(fm, val)
+                continue
             sub_pat = re.compile(rf"^\s+{field}\s*:")
             j = chan_idx + 1
             found = False
@@ -484,18 +568,21 @@ def main():
                 # decoding for the WHOLE batch, silently dropping every
                 # other pending update too. Never let one reach this point.
                 continue
-            label_map = {"phone": ("mobile", "setPhones"), "email": ("home", "setEmails"), "work_email": ("work", "setEmails")}
-            label, key = label_map[field]
             existing = next((u for u in updates_json if u["id"] == contact["id"]), None)
             if existing is None:
                 existing = {"id": contact["id"], "setPhones": {}, "setEmails": {}}
                 updates_json.append(existing)
-            existing[key][label] = val
+            add_apple_field(existing, field, val)
         tmp = STATE_DIR / "pending-apple-updates.json"
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         tmp.write_text(json.dumps(updates_json))
         r = subprocess.run([str(BRIDGE), "apply", str(tmp)], capture_output=True, text=True, timeout=300)
         print("\ncontacts-bridge apply:", r.stdout.strip() or r.stderr.strip())
+        results = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+        if (not isinstance(results, list) or len(results) != len(updates_json)
+                or any(not item.get("ok") for item in results)):
+            sys.exit("contacts-bridge update failed; sync snapshot was not advanced")
+        tmp.unlink()
 
     # --- apply: create Apple contacts, then write their ids back ---
     if creates and creates_allowed:
@@ -524,7 +611,8 @@ def main():
                 p["path"].write_text("---\n" + "\n".join(fm) + "\n---\n" + body, encoding="utf-8")
             state["contacts"][res["id"]] = {"d359_path": str(p["path"]), "last_synced": {
                 "phone": u["setPhones"].get("mobile"), "email": u["setEmails"].get("home"),
-                "work_email": u["setEmails"].get("work")}}
+                "work_email": u["setEmails"].get("work"),
+                "home_address": u.get("setPostalAddresses", {}).get("home")}}
         print(f"\ncreated {made}/{len(batch)} Apple contacts")
         # New cards change the count; record it so tomorrow's gate stays open.
         state["apple_count"] = len(apple_contacts) + made
@@ -532,7 +620,7 @@ def main():
         state["apple_count"] = len(apple_contacts)
 
     # --- registry rows for unlinked Apple contacts ---
-    if unlinked_apple and REGISTRY.is_file():
+    if unlinked_apple and REGISTRY.is_file() and not args.person:
         reg_text = REGISTRY.read_text(encoding="utf-8")
         new_rows = []
         for c in unlinked_apple:

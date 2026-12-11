@@ -1,7 +1,7 @@
 import Contacts
 import Foundation
 
-// contacts-bridge: minimal, stable Contacts I/O. No sync logic lives here —
+// contacts-bridge: minimal, stable Contacts I/O. No sync logic lives here.
 // keep this binary small and unchanging so its one-time TCC grant never
 // needs to be re-earned. All merge/matching logic lives in the Python
 // orchestrator that calls this as a subprocess.
@@ -27,6 +27,70 @@ struct ContactOut: Codable {
     let organization: String
     let phones: [String: String]   // label -> value, first value per label
     let emails: [String: String]
+    let postalAddresses: [String: PostalAddress]
+}
+
+struct PostalAddress: Codable {
+    let street: String
+    let city: String
+    let state: String
+    let postalCode: String
+    let country: String
+    let isoCountryCode: String
+    let subAdministrativeArea: String?
+    let subLocality: String?
+
+    init(_ address: CNPostalAddress) {
+        street = address.street
+        city = address.city
+        state = address.state
+        postalCode = address.postalCode
+        country = address.country
+        isoCountryCode = address.isoCountryCode
+        subAdministrativeArea = address.subAdministrativeArea
+        subLocality = address.subLocality
+    }
+
+    func contactValue() -> CNPostalAddress {
+        let address = CNMutablePostalAddress()
+        address.street = street
+        address.city = city
+        address.state = state
+        address.postalCode = postalCode
+        address.country = country
+        address.isoCountryCode = isoCountryCode
+        address.subAdministrativeArea = subAdministrativeArea ?? ""
+        address.subLocality = subLocality ?? ""
+        return address
+    }
+}
+
+func postalLabel(_ label: String?) -> String {
+    switch label {
+    case CNLabelHome: return "home"
+    case CNLabelWork: return "work"
+    case CNLabelOther: return "other"
+    default: return label ?? "other"
+    }
+}
+
+func nativePostalLabel(_ label: String) -> String {
+    switch label {
+    case "home": return CNLabelHome
+    case "work": return CNLabelWork
+    case "other": return CNLabelOther
+    default: return label
+    }
+}
+
+func setPostalAddresses(_ contact: CNMutableContact, _ updates: [String: PostalAddress]?) {
+    guard let updates = updates else { return }
+    var addresses = contact.postalAddresses
+    for (label, value) in updates {
+        addresses.removeAll { postalLabel($0.label) == label }
+        addresses.append(CNLabeledValue(label: nativePostalLabel(label), value: value.contactValue()))
+    }
+    contact.postalAddresses = addresses
 }
 
 func dumpContacts() {
@@ -41,7 +105,8 @@ func dumpContacts() {
         CNContactFamilyNameKey as CNKeyDescriptor,
         CNContactOrganizationNameKey as CNKeyDescriptor,
         CNContactPhoneNumbersKey as CNKeyDescriptor,
-        CNContactEmailAddressesKey as CNKeyDescriptor
+        CNContactEmailAddressesKey as CNKeyDescriptor,
+        CNContactPostalAddressesKey as CNKeyDescriptor
     ]
     let request = CNContactFetchRequest(keysToFetch: keys)
     var out: [ContactOut] = []
@@ -56,13 +121,19 @@ func dumpContacts() {
             let label = e.label.map { CNLabeledValue<NSString>.localizedString(forLabel: $0) } ?? "other"
             if emails[label] == nil { emails[label] = e.value as String }
         }
+        var addresses: [String: PostalAddress] = [:]
+        for address in contact.postalAddresses {
+            let label = postalLabel(address.label)
+            if addresses[label] == nil { addresses[label] = PostalAddress(address.value) }
+        }
         out.append(ContactOut(
             id: contact.identifier,
             givenName: contact.givenName,
             familyName: contact.familyName,
             organization: contact.organizationName,
             phones: phones,
-            emails: emails
+            emails: emails,
+            postalAddresses: addresses
         ))
     }
     let enc = JSONEncoder()
@@ -78,6 +149,7 @@ struct ContactUpdate: Codable {
     let familyName: String?
     let setPhones: [String: String]?   // label -> value, only fields to set
     let setEmails: [String: String]?
+    let setPostalAddresses: [String: PostalAddress]?
 }
 
 struct ApplyResult: Codable {
@@ -106,7 +178,8 @@ func applyUpdates(from path: String) {
                 CNContactGivenNameKey as CNKeyDescriptor,
                 CNContactFamilyNameKey as CNKeyDescriptor,
                 CNContactPhoneNumbersKey as CNKeyDescriptor,
-                CNContactEmailAddressesKey as CNKeyDescriptor
+                CNContactEmailAddressesKey as CNKeyDescriptor,
+                CNContactPostalAddressesKey as CNKeyDescriptor
             ]
             guard let existing = try? store.unifiedContact(withIdentifier: id, keysToFetch: keys),
                   let mutable = existing.mutableCopy() as? CNMutableContact else {
@@ -125,6 +198,7 @@ func applyUpdates(from path: String) {
                 emails.append(CNLabeledValue(label: label, value: value as NSString))
             }
             mutable.emailAddresses = emails
+            setPostalAddresses(mutable, u.setPostalAddresses)
             saveRequest.update(mutable)
             do {
                 try store.execute(saveRequest)
@@ -142,6 +216,7 @@ func applyUpdates(from path: String) {
             for (label, value) in (u.setEmails ?? [:]) {
                 mutable.emailAddresses.append(CNLabeledValue(label: label, value: value as NSString))
             }
+            setPostalAddresses(mutable, u.setPostalAddresses)
             saveRequest.add(mutable, toContainerWithIdentifier: nil)
             do {
                 try store.execute(saveRequest)
