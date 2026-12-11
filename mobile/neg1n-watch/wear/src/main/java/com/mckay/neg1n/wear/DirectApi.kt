@@ -14,7 +14,7 @@ private const val TAG = "Neg1n"
 
 /** The watch's own route to Ix (2026-11-30), used only when no phone is
  * connected (see PhoneMessenger). Before this, a phone left at home meant the
- * watch had no status and the 30-minute nudge stayed silent.
+ * watch had no status and the -1n nudge stayed silent.
  *
  * Path: Tailscale Funnel https://ix.tail9c51d5.ts.net:8443/neg1n → a loopback
  * listener in tools/watch/neg1n_status.py behind a bearer-token gate

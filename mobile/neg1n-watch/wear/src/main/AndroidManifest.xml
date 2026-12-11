@@ -4,7 +4,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- 30-minute -1n nudge (NudgeCheck.kt): a local notification from an
+    <!-- 20-minute -1n nudge (NudgeCheck.kt): a local notification from an
          exact alarm. USE_EXACT_ALARM is granted at install on API 33+ (this
          app is sideloaded, so the Play restriction on it does not apply);
          SCHEDULE_EXACT_ALARM covers API 31-32. -->
@@ -145,7 +145,7 @@
                 android:value="900" />
         </service>
 
-        <!-- Alarm target for the 30-minute nudge; the two system actions
+        <!-- Alarm target for the 20-minute nudge; the two system actions
              only re-arm the alarm, which a reboot or an update clears. -->
         <receiver
             android:name=".NudgeReceiver"

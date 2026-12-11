@@ -24,7 +24,10 @@ private const val REQUEST_ALARM = 7301
 private const val REQUEST_OPEN_LIST = 7302
 private const val NOTIFICATION_ID = 7301
 private const val CHANNEL_ID = "neg1n_nudge"
-private const val PREF_HANDLED_SLOT = "nudge_handled_slot"
+// Per tick since 2026-12-11 (was per block): the tick already nudged.
+private const val PREF_HANDLED_TICK = "nudge_handled_tick"
+// The block whose rituals the server confirmed all done: its later ticks stay silent.
+private const val PREF_DONE_SLOT = "nudge_done_slot"
 private const val SYNC_NOW_PATH = "/neg1n_sync_now"
 // Test nudge (`install-wear.sh test HH:MM`): its own alarm, notification id
 // and pref, so the real nudge's handled-slot and cancel-on-done never see it.
@@ -34,8 +37,8 @@ private const val TEST_NOTIFICATION_ID = 7305
 private const val PREF_TEST_AT = "nudge_test_at"
 const val EXTRA_TEST_NUDGE_AT = "test_nudge_at"
 // Always-test mode (`deploy-wear.sh always on [hours]`, 2026-11-22): until
-// PREF_ALWAYS_UNTIL, every block buzzes at +30 even when the real nudge is
-// silent (all done, stale, late). Its own notification id and slot pref, so
+// PREF_ALWAYS_UNTIL, every block buzzes once even when the real nudge is
+// silent (all done, stale). Its own notification id and slot pref, so
 // the real nudge's handled-slot never sees it. Expires by itself: prefs
 // survive `adb install -r`, a plain switch would stay on for good.
 private const val PREF_ALWAYS_UNTIL = "nudge_always_until"
@@ -46,7 +49,7 @@ const val EXTRA_ALWAYS_UNTIL = "nudge_always_until"
 const val EXTRA_ALWAYS_CMD_AT = "nudge_always_cmd_at"
 
 /** Arms the one alarm that drives the nudge: it always points at the next
- * pre-sync (+25 min) or nudge (+30 min) instant, and every fire re-arms it.
+ * 20-minute tick (+0, +20, ... +100), and every fire re-arms it.
  * Idempotent, so it is also called from the complication refresh and both
  * activities: an alarm lost to a reboot, an app update or a force-stop is
  * back within one complication period. */
@@ -60,8 +63,8 @@ object NudgeScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         // canScheduleExactAlarms() is API 31; below that exact alarms need no
-        // permission. Inexact is the fallback, not a failure: the 15-minute
-        // nudge window absorbs the delay.
+        // permission. Inexact is the fallback, not a failure: a late alarm
+        // still nudges its tick (onAlarm checks the tick, not the clock).
         val exactAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
         try {
             if (exactAllowed) alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
@@ -130,19 +133,15 @@ class NudgeReceiver : BroadcastReceiver() {
 
 object NudgeCheck {
 
-    /** One alarm fire. At +25 it only asks the phone to sync, so the status
-     * is fresh by +30. At +30 it asks once more, waits briefly for something
-     * newer than what it already had, then decides on whatever it has. */
+    /** One alarm fire, on a tick (or late for one). Unless the tick is
+     * already settled, it asks the phone to sync, waits briefly for
+     * something newer than what it already had, then decides on whatever it
+     * has. */
     suspend fun onAlarm(context: Context) {
         NudgeScheduler.arm(context) // first: a timeout below must not cost the next alarm
         val now = System.currentTimeMillis()
         val slot = NudgeLogic.slotAt(now) ?: return
-        if (now < slot.nudgeAt) {
-            val sent = withTimeoutOrNull(3000) { PhoneMessenger.send(context, SYNC_NOW_PATH) }
-            Log.i(TAG, "Nudge: pre-sync for ${slot.block} sent=$sent")
-            return
-        }
-        if (handled(context, slot)) return
+        if (doneLatched(context, slot) || handled(context, slot.tickAt(now))) return
 
         val before = StatusStore.load(context).updatedAtMillis
         var latest: Neg1nStatus? = null
@@ -170,40 +169,50 @@ object NudgeCheck {
         context: Context, status: Neg1nStatus, nowMillis: Long = System.currentTimeMillis(),
         fromAlarm: Boolean = false,
     ) {
-        val slot = NudgeLogic.slotAt(nowMillis)
-        if (slot != null && status.block == slot.block && NudgeLogic.missing(status).isEmpty()) {
+        val slot = NudgeLogic.slotAt(nowMillis) ?: return
+        if (status.block == slot.block && NudgeLogic.missing(status).isEmpty()) {
             context.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
         }
+        if (doneLatched(context, slot)) {
+            postAlwaysTest(context, slot, NudgeLogic.Decision.AllDone, nowMillis)
+            return
+        }
         val d = NudgeLogic.decide(nowMillis, status)
+        val tick = slot.tickAt(nowMillis)
+        val mayDeliver = fromAlarm || NudgeLogic.refreshMayDeliver(nowMillis, tick)
         when (d) {
-            is NudgeLogic.Decision.Nudge -> {
-                if (slot == null || !claim(context, slot)) return
-                post(context, slot, d.missing, nowMillis)
-            }
-            NudgeLogic.Decision.AllDone -> slot?.let { markHandled(context, it) }
+            is NudgeLogic.Decision.Nudge ->
+                if (mayDeliver && claim(context, tick)) post(context, slot, d.missing, nowMillis)
+            // Latch only on what the server confirmed: `status` may carry the
+            // swipe overlay (PendingCompletions), and a swipe that never
+            // reached Ix must not silence the rest of the block.
+            NudgeLogic.Decision.AllDone ->
+                if (NudgeLogic.decide(nowMillis, StatusStore.load(context)) == NudgeLogic.Decision.AllDone) {
+                    prefs(context).edit().putLong(PREF_DONE_SLOT, slot.startMillis).apply()
+                    Log.i(TAG, "Nudge: ${slot.block} confirmed all done, silent for the rest of the block")
+                }
             // Fail loud (2026-11-30, widened 2026-12-07): no current status
             // means "not sure", and not sure buzzes "status unknown". The
             // alarm (after asking the phone and Ix) buzzes at once; a
-            // complication refresh holds for STALE_GRACE_MIN, then buzzes
-            // too, so a lost or late alarm no longer means a silent block.
+            // complication refresh holds for STALE_GRACE_MIN first.
             NudgeLogic.Decision.Stale ->
-                if (slot != null && NudgeLogic.buzzUnknown(nowMillis, slot, fromAlarm) && claim(context, slot)) {
+                if (mayDeliver && NudgeLogic.buzzUnknown(nowMillis, tick, fromAlarm) && claim(context, tick)) {
                     postUnknown(context, slot, nowMillis)
                 } else {
                     Log.i(TAG, "Nudge: status stale (block=${status.block} updatedAt=${status.updatedAtMillis}), holding")
                 }
             NudgeLogic.Decision.NotDue -> Unit
         }
-        postAlwaysTest(context, slot, d, nowMillis, fromAlarm)
+        postAlwaysTest(context, slot, d, nowMillis)
     }
 
-    /** Atomically take this block's one nudge. The alarm coroutine and a
+    /** Atomically take this tick's one nudge. The alarm coroutine and a
      * complication refresh can both reach a decision at once; only one may
      * post, or a "status unknown" would overwrite a real missing-ritual list
      * on the same notification id and buzz twice. */
-    private fun claim(context: Context, slot: NudgeLogic.Slot): Boolean = synchronized(this) {
-        if (handled(context, slot)) return false
-        prefs(context).edit().putLong(PREF_HANDLED_SLOT, slot.startMillis).commit()
+    private fun claim(context: Context, tick: Long): Boolean = synchronized(this) {
+        if (handled(context, tick)) return false
+        prefs(context).edit().putLong(PREF_HANDLED_TICK, tick).commit()
         true
     }
 
@@ -217,15 +226,11 @@ object NudgeCheck {
         Log.i(TAG, "Nudge: always-test until=$until (cmd=$cmdAt)")
     }
 
-    /** Always-test mode: buzz once per block at +30 when the real nudge has
-     * nothing to say. "status stale" waits for the alarm's own sync (or a
-     * minute), so a complication refresh at +30:00 cannot label a block stale
-     * seconds before fresh data produces the real nudge. */
-    private fun postAlwaysTest(
-        context: Context, slot: NudgeLogic.Slot?, d: NudgeLogic.Decision, nowMillis: Long, fromAlarm: Boolean,
-    ) {
-        if (slot == null || nowMillis >= prefs(context).getLong(PREF_ALWAYS_UNTIL, 0L)) return
-        val note = NudgeLogic.testNote(d, nowMillis, slot) ?: return
+    /** Always-test mode: buzz once per block when the real nudge has
+     * nothing to say (all done). */
+    private fun postAlwaysTest(context: Context, slot: NudgeLogic.Slot, d: NudgeLogic.Decision, nowMillis: Long) {
+        if (nowMillis >= prefs(context).getLong(PREF_ALWAYS_UNTIL, 0L)) return
+        val note = NudgeLogic.testNote(d, slot) ?: return
         if (d is NudgeLogic.Decision.Stale) return // the real "status unknown" nudge speaks (now or after the grace)
         synchronized(this) { // the alarm coroutine and a complication refresh can race here
             if (prefs(context).getLong(PREF_ALWAYS_SLOT, 0L) == slot.startMillis) return
@@ -234,7 +239,7 @@ object NudgeCheck {
         val manager = channelReady(context, "${slot.block} always-test") ?: return
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nudge)
-            .setContentTitle("-1n ${slot.block} · test at 30m")
+            .setContentTitle("-1n ${slot.block} · test at ${NudgeLogic.minutesIn(nowMillis, slot)}m")
             .setContentText(note)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -248,12 +253,11 @@ object NudgeCheck {
     private fun prefs(context: Context) =
         context.getSharedPreferences(Neg1nConfig.PREFS_NAME, Context.MODE_PRIVATE)
 
-    private fun handled(context: Context, slot: NudgeLogic.Slot) =
-        prefs(context).getLong(PREF_HANDLED_SLOT, 0L) == slot.startMillis
+    private fun handled(context: Context, tick: Long) =
+        prefs(context).getLong(PREF_HANDLED_TICK, 0L) == tick
 
-    private fun markHandled(context: Context, slot: NudgeLogic.Slot) {
-        prefs(context).edit().putLong(PREF_HANDLED_SLOT, slot.startMillis).apply()
-    }
+    private fun doneLatched(context: Context, slot: NudgeLogic.Slot) =
+        prefs(context).getLong(PREF_DONE_SLOT, 0L) == slot.startMillis
 
     /** The notification manager with the nudge channel in place, or null
      * (logged) when notifications are not allowed. Shared by the real nudge
@@ -267,7 +271,7 @@ object NudgeCheck {
         }
         val manager = context.getSystemService(NotificationManager::class.java) ?: return null
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "-1n 30-minute nudge", NotificationManager.IMPORTANCE_HIGH).apply {
+            NotificationChannel(CHANNEL_ID, "-1n 20-minute nudge", NotificationManager.IMPORTANCE_HIGH).apply {
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 150, 250)
             }

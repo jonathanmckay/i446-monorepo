@@ -24,7 +24,7 @@
 #                        and watch apps are signed with) to the synced secrets
 #                        folder, so Ix can build and install on its own
 #   wear info            model, Wear OS version, LTE radio or not
-#   wear always on [H]  buzz at +30 in every block for H (72) hours, even when
+#   wear always on [H]  buzz once in every block for H (72) hours, even when
 #                        all rituals are done; wear always off ends it
 #
 # The watch is found over mDNS: it only needs Wireless debugging on and the
@@ -64,7 +64,7 @@ verb="${1:-all}"; shift 2>/dev/null
              echo "android: $(adb -s "$serial" shell getprop ro.build.version.release | tr -d '\r')"
              if adb -s "$serial" shell pm list features | grep -q 'feature:android.hardware.telephony$'; then
                echo "LTE: yes (telephony radio)"; else echo "LTE: no (Bluetooth/Wi-Fi only)"; fi ;;
-    always)  # always on [hours=72] | always off: buzz at +30 in EVERY block,
+    always)  # always on [hours=72] | always off: buzz once in EVERY block,
              # also when the real nudge is silent. Expires by itself.
              serial=$(adb devices | awk 'NR>1 && $2=="device"{print $1; exit}')
              now=$(date +%s); until=0

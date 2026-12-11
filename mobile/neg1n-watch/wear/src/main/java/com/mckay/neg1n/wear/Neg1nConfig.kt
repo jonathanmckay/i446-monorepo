@@ -18,7 +18,7 @@ object Neg1nConfig {
      * BLOCK_HOURS in tools/watch/neg1n_status.py, which reads the clock on
      * Ix: the watch pins the same zone, so a trip to another timezone can't
      * make its idea of the current block disagree with the server's (the
-     * 30-minute nudge compares the two, see NudgeLogic). */
+     * 20-minute nudge compares the two, see NudgeLogic). */
     val BLOCK_HOURS: List<Pair<Int, String>> = listOf(
         4 to "卯", 6 to "辰", 8 to "巳", 10 to "午", 12 to "未",
         14 to "申", 16 to "酉", 18 to "戌", 20 to "亥",

@@ -13,7 +13,7 @@
 # changes whenever the toggle flips, and the first time this Mac must be
 # paired (`adb pair ip:pairport` with the on-screen code). The watch and
 # this Mac must be on the same Wi-Fi. Only the watch is reinstalled: the
-# 30-minute nudge needs nothing new on the phone.
+# 20-minute nudge needs nothing new on the phone.
 set -euo pipefail
 cd "$(dirname "$0")"
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}"
