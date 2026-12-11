@@ -83,17 +83,24 @@ func nativePostalLabel(_ label: String) -> String {
     }
 }
 
-func setPostalAddresses(_ contact: CNMutableContact, _ updates: [String: PostalAddress]?) {
+enum PostalUpdateError: Error {
+    case ambiguousLabel(String)
+}
+
+func setPostalAddresses(_ contact: CNMutableContact, _ updates: [String: PostalAddress]?) throws {
     guard let updates = updates else { return }
     var addresses = contact.postalAddresses
     for (label, value) in updates {
+        guard addresses.filter({ postalLabel($0.label) == label }).count <= 1 else {
+            throw PostalUpdateError.ambiguousLabel(label)
+        }
         addresses.removeAll { postalLabel($0.label) == label }
         addresses.append(CNLabeledValue(label: nativePostalLabel(label), value: value.contactValue()))
     }
     contact.postalAddresses = addresses
 }
 
-func dumpContacts() {
+func dumpContacts(identifiers: [String] = []) {
     guard requestAccessSync() else {
         FileHandle.standardError.write("ERROR: Contacts access not granted\n".data(using: .utf8)!)
         exit(1)
@@ -109,6 +116,9 @@ func dumpContacts() {
         CNContactPostalAddressesKey as CNKeyDescriptor
     ]
     let request = CNContactFetchRequest(keysToFetch: keys)
+    if !identifiers.isEmpty {
+        request.predicate = CNContact.predicateForContacts(withIdentifiers: identifiers)
+    }
     var out: [ContactOut] = []
     try? store.enumerateContacts(with: request) { contact, _ in
         var phones: [String: String] = [:]
@@ -198,9 +208,9 @@ func applyUpdates(from path: String) {
                 emails.append(CNLabeledValue(label: label, value: value as NSString))
             }
             mutable.emailAddresses = emails
-            setPostalAddresses(mutable, u.setPostalAddresses)
-            saveRequest.update(mutable)
             do {
+                try setPostalAddresses(mutable, u.setPostalAddresses)
+                saveRequest.update(mutable)
                 try store.execute(saveRequest)
                 results.append(ApplyResult(id: id, created: false, ok: true, error: nil))
             } catch {
@@ -216,9 +226,9 @@ func applyUpdates(from path: String) {
             for (label, value) in (u.setEmails ?? [:]) {
                 mutable.emailAddresses.append(CNLabeledValue(label: label, value: value as NSString))
             }
-            setPostalAddresses(mutable, u.setPostalAddresses)
-            saveRequest.add(mutable, toContainerWithIdentifier: nil)
             do {
+                try setPostalAddresses(mutable, u.setPostalAddresses)
+                saveRequest.add(mutable, toContainerWithIdentifier: nil)
                 try store.execute(saveRequest)
                 results.append(ApplyResult(id: mutable.identifier, created: true, ok: true, error: nil))
             } catch {
@@ -265,7 +275,7 @@ func deleteContacts(ids: [String]) {
 
 let args = CommandLine.arguments
 if args.count >= 2 && args[1] == "dump" {
-    dumpContacts()
+    dumpContacts(identifiers: Array(args.dropFirst(2)))
 } else if args.count >= 3 && args[1] == "apply" {
     applyUpdates(from: args[2])
 } else if args.count >= 3 && args[1] == "delete" {
@@ -274,6 +284,6 @@ if args.count >= 2 && args[1] == "dump" {
     let status = CNContactStore.authorizationStatus(for: .contacts)
     print(status.rawValue)
 } else {
-    FileHandle.standardError.write("usage: contacts-bridge dump | apply <updates.json> | delete <id> [id...] | check-auth\n".data(using: .utf8)!)
+    FileHandle.standardError.write("usage: contacts-bridge dump [id...] | apply <updates.json> | delete <id> [id...] | check-auth\n".data(using: .utf8)!)
     exit(1)
 }

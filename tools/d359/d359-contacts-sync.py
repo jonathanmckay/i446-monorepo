@@ -10,7 +10,7 @@ design notes in the accompanying conversation for why naive mtime-based
 last-write-wins was rejected.
 
 Usage:
-    python3 d359-contacts-sync.py [--apply] [--vault PATH] [--bridge PATH]
+    python3 d359-contacts-sync.py [--apply] [--person SLUG] [--field FIELD]
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ ADDRESS_FIELDS = (
     "subAdministrativeArea", "subLocality",
 )
 # Creating Apple contacts (2026-12-10, JM: d359 people should be in iPhone
-# Contacts automatically). Only profiles with a phone are created; at most
+# Contacts automatically). Profiles with a phone or home address are created; at most
 # MAX_CREATES a run; and only when the Apple-side count has not moved since
 # the previous run, so a device still uploading its own cards to iCloud can't
 # race us into duplicates.
@@ -301,8 +301,11 @@ def main():
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--person", action="append", default=[], metavar="SLUG",
                         help="Sync only this exact d359 filename stem (repeatable); skip registry.")
+    parser.add_argument("--field", action="append", choices=FIELDS,
+                        help="Sync only this field (repeatable); default is all supported fields.")
     args = parser.parse_args()
     apply_changes = args.apply
+    fields = args.field or FIELDS
 
     if not BRIDGE.is_file():
         print(f"✗ contacts-bridge not found at {BRIDGE}", file=sys.stderr)
@@ -402,8 +405,8 @@ def main():
         snap = state["contacts"].get(aid, {}).get("last_synced", {})
         first_sync_contact = aid not in state["contacts"]
 
-        resolved = {}
-        for field in FIELDS:
+        resolved = dict(snap)
+        for field in fields:
             a_val, d_val = apple_vals.get(field), d359_vals.get(field)
             s_val = snap.get(field)
             a_key, d_key, s_key = field_key(field, a_val), field_key(field, d_val), field_key(field, s_val)
@@ -599,6 +602,7 @@ def main():
             print(f"\n✗ contacts-bridge create failed: {(r.stderr or r.stdout).strip()[:300]}", file=sys.stderr)
             save_state(state, apply_changes)
             sys.exit(1)
+        tmp.unlink()
         made = 0
         for (p, u), res in zip(batch, results):
             if not res.get("ok") or not res.get("id"):
