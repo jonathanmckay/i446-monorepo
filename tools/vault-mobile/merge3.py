@@ -10,12 +10,14 @@ Rules, per region of the base that differs: changed on one side only takes
 that side; identical changes apply once; where both sides touched the same
 region, lines one side merely ADDED are kept after the other side's version
 (an inbox is append-mostly, so "desktop cleared, phone appended" yields just
-the appended lines); anything else keeps BOTH texts between conflict markers
-so nothing is ever lost.
+the appended lines); anything else keeps ix's version plus the lines the
+phone typed or edited (2026-12-11, was conflict markers, which resurrected a
+/notes clear whenever the phone had edited a stale copy).
 """
 
 from __future__ import annotations
 
+import re
 from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Tuple
 
@@ -36,8 +38,30 @@ def _nl(text: str) -> str:
     return text if not text or text.endswith("\n") else text + "\n"
 
 
-def merge3(base: str, ours: str, theirs: str, ours_label: str = "ix", theirs_label: str = "phone") -> Tuple[str, bool]:
-    """Returns (merged_text, had_conflict). Output always ends in a newline."""
+_DATE_HDR = re.compile(r"^\s*\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}\s*$")
+
+
+def _phone_additions(base: List[str], side: List[str], keep: List[str]) -> List[str]:
+    """Lines `side` inserted or rewrote relative to `base`, in order. A date
+    header the phone kept above an addition travels with
+    it (the nearest one above; skipped when `keep` already has it), so new
+    lines never lose their day."""
+    out: List[str] = []
+    for tag, _i1, _i2, j1, j2 in SequenceMatcher(None, base, side, autojunk=False).get_opcodes():
+        if tag in ("insert", "replace"):
+            hdr = next((side[k] for k in range(j1 - 1, -1, -1) if _DATE_HDR.match(side[k])), None)
+            if hdr is not None and hdr not in keep and hdr not in out:
+                out.append(hdr)
+            out.extend(side[j1:j2])
+    return out
+
+
+def merge3(base: str, ours: str, theirs: str, ours_label: str = "ix", theirs_label: str = "phone",
+           info: Optional[dict] = None) -> Tuple[str, bool]:
+    """Returns (merged_text, had_conflict). Output always ends in a newline.
+    had_conflict is always False since 2026-12-11 (no more markers); `info`,
+    when given, gets lossy=True if a region rewritten on both sides was
+    resolved by dropping base lines the phone kept but ix deleted."""
     b = _nl(base).splitlines(keepends=True)
     a = _nl(ours).splitlines(keepends=True)
     c = _nl(theirs).splitlines(keepends=True)
@@ -93,11 +117,16 @@ def merge3(base: str, ours: str, theirs: str, ours_label: str = "ix", theirs_lab
                 out.extend(cchunk)
                 out.extend(a_ins)
             else:
-                conflict = True
-                out.append(f"<<<<<<< {ours_label}\n")
+                # Both sides rewrote the region (2026-12-11: the phone kept
+                # typing on a stale copy while /notes cleared the inbox, and
+                # conflict markers here put 44 sorted lines back). Ours wins
+                # whole; the phone adds only what it typed or edited. Base
+                # lines it merely kept were deleted on ix and stay deleted
+                # (the server archives its pre-merge copy). Nothing typed is
+                # lost; the cost is a possible near-duplicate line.
+                if info is not None:
+                    info["lossy"] = True
                 out.extend(achunk)
-                out.append("=======\n")
-                out.extend(cchunk)
-                out.append(f">>>>>>> {theirs_label}\n")
+                out.extend(_phone_additions(bchunk, cchunk, achunk))
         bi, ai, ci = bj, aj, cj
     return "".join(out), conflict

@@ -445,13 +445,19 @@ def _put_locked(target: str, cid: str, body: str, base_sha: str, created: dateti
         _snapshot(target, cur, cur_sha)
         base = _snapshot_read(target, base_sha)
         if base is not None:
+            info: dict = {}
             merged, conflicted = merge3(base.decode("utf-8", "replace"), cur.decode("utf-8", "replace"),
-                                        body, ours_label="ix", theirs_label=g.device)
+                                        body, ours_label="ix", theirs_label=g.device, info=info)
             new_bytes = merged.encode("utf-8")
             out["merged"] = True
             how = ", merged with conflict markers" if conflicted else ", merged"
             if conflicted:
                 out["conflicted"] = True
+            if info.get("lossy"):
+                # both sides rewrote a region: ix kept, phone's typed lines
+                # added, base lines only the phone still had dropped
+                out["lossy"] = True
+                how += " (lossy: stale phone lines dropped)"
         else:
             how = ", base unknown: phone text kept, server copy archived"
     tmp = path.with_name("." + path.name + ".tmp")

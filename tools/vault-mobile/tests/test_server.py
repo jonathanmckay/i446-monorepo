@@ -280,7 +280,7 @@ def test_drop_put_unknown_base_keeps_phone_text_and_archives_server_copy(client,
     assert p.read_text() == "phone\n" and (v / j["conflict"]).read_text() == "desktop\n"
 
 
-def test_drop_put_real_conflict_keeps_both_with_markers(client, vault):
+def test_drop_put_real_conflict_merges_without_markers(client, vault):
     import hashlib
     v, _ = vault
     p = v / "z_ibx/new-notes.md"
@@ -291,8 +291,8 @@ def test_drop_put_real_conflict_keeps_both_with_markers(client, vault):
     a = {"id": "eeee1111-0000-0000-0000-000000000001", "created_at": "2026-10-21T10:00:00",
          "body": "h\nline phone\n", "target": "z_ibx/new-notes.md", "mode": "put", "base_sha": base}
     j = client.post("/drop", json=a).get_json()
-    assert j["merged"] and j["conflicted"]
-    assert p.read_text() == "h\n<<<<<<< ix\nline desktop\n=======\nline phone\n>>>>>>> imago-c\n"
+    assert j["merged"] and j["lossy"] and "conflicted" not in j
+    assert p.read_text() == "h\nline desktop\nline phone\n"
 
 
 def test_old_list_ledger_still_read(client, vault):
