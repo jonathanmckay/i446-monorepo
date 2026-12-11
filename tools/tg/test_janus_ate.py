@@ -72,3 +72,24 @@ def test_janus_routes_ate_before_the_comma_split():
     src = (HERE / "janus.py").read_text()
     enter = src[src.index("    ate = janus_ate.parse(text)") - 100:]
     assert enter.index("janus_ate.parse(text)") < enter.index("_fix_project_codes(text)") < enter.index('text.split(",")')
+
+
+# 2026-12-11: JM's usual form puts the groups after a bare comma. Unparsed,
+# the whole line became the name, a ~20 s claude estimate ran and replaced
+# the typed 60 kcal with 110.
+def test_bare_trailing_groups_after_numbers_need_no_estimate():
+    p = ja.parse("/ate flax x 2, 60, 4, flax x2")
+    assert (p["name"], p["kcal"], p["protein"], p["groups"]) == ("flax x 2", "60", "4", "flax x2")
+    assert ja.missing(p) == []
+    p = ja.parse("/ate bean chili + yoghurt + tea, 340+150, 24+8+9, bean x 3, spice")
+    assert (p["kcal"], p["protein"], p["groups"]) == ("340+150", "24+8+9", "bean x 3, spice")
+
+
+def test_group_word_without_numbers_stays_in_the_name():
+    p = ja.parse("/ate rice, beans")
+    assert p["name"] == "rice, beans" and p["groups"] is None
+
+
+def test_kcal_on_the_name_with_protein_slot():
+    p = ja.parse("/ate mocha 390,12, water")
+    assert (p["name"], p["kcal"], p["protein"], p["groups"]) == ("mocha", "390", "12", "water")

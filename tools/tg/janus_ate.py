@@ -22,7 +22,7 @@ ATE = str(Path.home() / "i446-monorepo" / "tools" / "ate" / "ate.py")
 BRANCHES = "卯辰巳午未申戌"
 ALIASES = {"/ate": None, "/早餐": "辰"}
 GROUPS = "beans, berries, fruit, cruciferous, greens, vegetables, flax, grains, nuts, spices, water"
-ESTIMATE_MODEL = "sonnet"
+ESTIMATE_MODEL = "haiku"   # 2026-12-11: sonnet took 10-20 s of a 20 s /ate; a portion guess needs no more
 ESTIMATE_TIMEOUT_S = 90
 WRITE_TIMEOUT_S = 45
 _NUM = re.compile(r"^[\d.+\-*/ ()x]*\d[\d.+\-*/ ()x]*$")
@@ -37,6 +37,24 @@ def _slot(text: str):
 def _is_slot(text: str) -> bool:
     text = text.strip()
     return text.lower() == "help" or bool(_NUM.match(text))
+
+
+_ate_mod = None
+
+
+def _is_group(text: str) -> bool:
+    """A Daily Dozen item as ate.py reads it ("flax x2", "bean x 3",
+    "spice", "water"). Uses ate.py's own parser so the two never drift."""
+    global _ate_mod
+    if _ate_mod is None:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("ate_groups", ATE)
+        _ate_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_ate_mod)
+    try:
+        return bool(_ate_mod.parse_groups(text))
+    except ValueError:
+        return False
 
 
 def parse(text: str) -> dict | None:
@@ -58,12 +76,29 @@ def parse(text: str) -> dict | None:
             groups = None
         rest = rest[:m.start()].rstrip().rstrip(",")
     parts = [p.strip() for p in rest.split(",")]
+    if groups is None:
+        # Bare trailing groups after the numbers, JM's usual form
+        # ("flax x 2, 60, 4, flax x2", "chili, 490, 41, bean x 3, spice";
+        # 2026-12-11: unparsed, the whole line became the name, a 20 s
+        # claude estimate ran and overrode the typed kcal). Only taken when
+        # a number slot precedes them, so "/ate rice, beans" stays a name.
+        tail = []
+        while len(parts) >= 2 and _is_group(parts[-1]):
+            tail.insert(0, parts.pop())
+        if tail and _is_slot(parts[-1]):
+            groups = ", ".join(tail)
+        else:
+            parts += tail
     kcal = protein = None
     # the numbers are the trailing slots; commas inside the name stay in it
     if len(parts) >= 3 and _is_slot(parts[-1]) and _is_slot(parts[-2]):
         kcal, protein, parts = _slot(parts[-2]), _slot(parts[-1]), parts[:-2]
     elif len(parts) >= 2 and _is_slot(parts[-1]):
         kcal, parts = _slot(parts[-1]), parts[:-1]
+        # "mocha 390,12": the kcal sits on the name, the slot is protein
+        m = re.fullmatch(r"(.*[^\d\s].*?)\s+(\d{2,})", parts[-1])
+        if kcal is not None and m and int(m.group(2)) >= 20:
+            parts[-1], kcal, protein = m.group(1), m.group(2), kcal
     name = ", ".join(p for p in parts if p)
     if not name:
         return None
