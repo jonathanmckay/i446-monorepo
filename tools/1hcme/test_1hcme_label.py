@@ -1,6 +1,6 @@
 """1hcme's week-label lookup through excel-http (2026-11-25):
-thursday_for_label no longer runs AppleScript. The colour fetch
-(build_fetch_script) still does: the daemon cannot read cell colours."""
+thursday_for_label no longer runs AppleScript. Neither does the row fetch
+since 2026-12-12 (the colour read was dropped)."""
 import datetime as dt
 import importlib.util
 import re

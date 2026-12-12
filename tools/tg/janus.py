@@ -626,7 +626,7 @@ class State:
         # answer). Cleared by render_footer once no target is armed.
         self.pending_ask = ""
         self.today_points = 0  # 分 earned today
-        self.neon_read_source = None  # "book" | "excel": who answered the last fetch_points
+        self.neon_read_source = None  # "book" | "excel" | "none" (no answer): who answered the last fetch_points
         self.block_points: dict[str, int] = {}  # per-block 分, straight from Neon's G:O cells
         # Today's per-domain 分 straight from 0分 P:Y, keyed by DOMAIN_PTS_ROW
         # label; empty until the first clean read (third habit-strip line).
@@ -2175,6 +2175,11 @@ end tell'''
             if _book_reply is not None:
                 r = _sp.CompletedProcess([], 0, _book_reply, "")
                 STATE.neon_read_source = "book"
+            elif not neon_book_reads.excel_fallback_ok():
+                # 2026-12-12: writes go to the book and v12.2 is a lagging
+                # mirror, so Excel's answer would be stale. Fail visibly.
+                r = _sp.CompletedProcess([], 1, "", "no book answer")
+                STATE.neon_read_source = "none"
             else:
                 r = _sp.run([IX_OSA], input=script,
                             capture_output=True, text=True, timeout=15)
@@ -2741,6 +2746,8 @@ def render_header() -> list[tuple[str, str]]:
     # all morning while ix's Excel session was down; a confirmed 0分 read
     # should still render "0分", not vanish).
     pts_str = f"{int(round(pts))}分 · " if STATE.last_points_fetch else ""
+    if STATE.neon_read_source == "none":         # the book did not answer, no Excel fallback (2026-12-12)
+        pts_str = (f"{int(round(pts))}分" if STATE.last_points_fetch else "") + "⚠no book · "
     # Date sits immediately left of the wall clock at the right edge
     # (2026-08-17 per user request: date moved off the left side entirely,
     # paired with the clock instead of standing alone next to "janus").
@@ -3192,6 +3199,8 @@ end tell'''
         _book_reply = neon_book_reads.habits(now.date(), list(HABIT_YTD_CELLS.values()), HCBI_HCB_TOTAL_CELL)
         if _book_reply is not None:
             proc = subprocess.CompletedProcess([], 0, _book_reply, "")
+        elif not neon_book_reads.excel_fallback_ok():
+            return                                   # stale Excel mirror (2026-12-12): keep the strip, points show ⚠
         else:
             proc = subprocess.run([IX_OSA], input=script, capture_output=True, text=True, timeout=15)
         # Stale-view guard (same race as fetch_points, 2026-07-24): if the

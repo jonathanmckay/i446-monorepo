@@ -99,3 +99,43 @@ def test_residual_formula_blocks_are_skipped(monkeypatch):
     assert m.STATE.block_points == {"卯": 60}, (
         "residual =D-SUM(...) cells must not be attributed as per-block earnings"
     )
+
+
+# --- 2026-12-12: no Excel fallback once the book is primary --------------------
+
+def test_no_book_answer_fails_visibly_instead_of_asking_excel(monkeypatch):
+    """v12.2 lags the book: an AppleScript answer would show stale points as
+    current. With the fallback off the read fails, the last good values stay,
+    and the chip says so."""
+    m = _load_tui()
+    monkeypatch.delenv("NEON_EXCEL_READ_FALLBACK", raising=False)
+    monkeypatch.setattr(m.neon_book_reads, "points", lambda *a, **k: None)
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("asked Excel")))
+    m.STATE.block_points = {"巳": 247}
+    m.STATE.today_points, m.STATE.last_points_fetch = 300, 1.0
+    m.fetch_points()
+    assert m.STATE.neon_read_source == "none"
+    assert m.STATE.block_points == {"巳": 247} and m.STATE.today_points == 300
+    assert "300分⚠no book" in "".join(t for _, t in m.render_header())
+
+
+def test_no_book_answer_leaves_the_habit_strip_without_asking_excel(monkeypatch):
+    m = _load_tui()
+    monkeypatch.delenv("NEON_EXCEL_READ_FALLBACK", raising=False)
+    monkeypatch.setattr(m.neon_book_reads, "habits", lambda *a, **k: None)
+    asked = []                                   # fetch_habits_today swallows exceptions: record instead
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: asked.append(a) or _FakeProc("ERR"))
+    m.fetch_habits_today()
+    assert asked == []
+    monkeypatch.setenv("NEON_EXCEL_READ_FALLBACK", "1")
+    m.fetch_habits_today()
+    assert len(asked) == 1                       # the switch brings the fallback back
+
+
+def test_book_answer_clears_the_warning(monkeypatch):
+    m = _load_tui()
+    monkeypatch.setattr(m.neon_book_reads, "points", lambda *a, **k: "902||3.0|247.0||||||")
+    m.STATE.neon_read_source = "none"
+    m.fetch_points()
+    assert m.STATE.neon_read_source == "book" and m.STATE.today_points == 902
+    assert "⚠no book" not in "".join(t for _, t in m.render_header())

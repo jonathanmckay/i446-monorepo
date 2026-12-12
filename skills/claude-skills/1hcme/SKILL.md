@@ -1,6 +1,6 @@
 ---
 name: "1hcme"
-description: "Weekly emotional check-in (the 1 hcme card). Shows the week's daily 0s survey rows from Neon 0s897 in the terminal with the same cell colors as Excel, asks what you learned about your emotions this week, writes the answer to the 1 hcme column (X) of the week's Thursday row, and marks the 1 hcme habit done. Usage: /1hcme [YYYY-MM-DD or M.W]"
+description: "Weekly emotional check-in (the 1 hcme card). Shows the week's daily 0s survey rows from Neon 0s897 in the terminal, asks what you learned about your emotions this week, writes the answer to the 1 hcme column (X) of the week's Thursday row, and marks the 1 hcme habit done. Usage: /1hcme [YYYY-MM-DD or M.W]"
 user-invocable: true
 ---
 
@@ -15,18 +15,17 @@ whose week is the next 7 days.
 
 `tools/1hcme/1hcme.py` does the whole thing in one go:
 
-1. One Ix round trip reads the week's rows (values **and** `display format`
-   fill/font colors, so conditional formatting comes through) for the window
+1. One excel-http read (answered from the Neon book) fetches the week's rows
+   for the window
    **Thursday → Wednesday**, ending the day before the card's Thursday, clipped
    to today. The previous week's check-in text is shown first.
-2. Renders one **table row per day** with truecolor cells painted in their
-   Excel colors: day, then the numbers (⌈ ⌊ x̄ 他⌈ 他⌊ 霓 帮 身 ₹), then
+2. Renders one **table row per day**, plain text (the Excel colour read was
+   dropped 2026-12-12; v12.2 lags the book): day, then the numbers (⌈ ⌊ x̄ 他⌈ 他⌊ 霓 帮 身 ₹), then
    text columns in priority order (Title, Win, Learning, Thankful, Proud·o,
    Learn·o, Motivation, Noticed, Body). Each text cell is cut to `--cell N`
    characters (default 24, ellipsis on the cut); as many text columns as fit
    the terminal width are shown and the rest are named in a footer. `--cols
-   N` caps the text columns. White fills render as terminal default; blank
-   cells are `·`.    **0l gate (2026-11-19):** the 0l habit on day H is the 0s survey about
+   N` caps the text columns. Blank cells are `·`.    **0l gate (2026-11-19):** the 0l habit on day H is the 0s survey about
    H-1. For every reviewed day whose 0l (`0n!S` on the next day) is blank it
    creates one Todoist card, `0l 11.16 (8) [20]` (labels 0neon + g245, due
    today, skipped when already open), lists them and exits 1: no question,
@@ -61,7 +60,7 @@ filled" and a new answer **replaces** it.
 
 ## Launch
 
-It needs its own terminal for the colors and the prompt. Pass the user's week
+It needs its own terminal for the table and the prompt. Pass the user's week
 argument through verbatim if given (`--no-hold`: the script holds its own pane
 on failure):
 

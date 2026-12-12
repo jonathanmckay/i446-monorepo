@@ -113,11 +113,33 @@ def test_ctrl_c_aborts(hm):
 # ── 2026-11-03: 0s897!B display moved m/d/yy -> yyyy.mm.dd ──────────────────
 # Both col-B lookups key on the date VALUE (y-m-d), never the displayed text.
 
-def test_fetch_script_matches_date_value_not_display(hm):
+def test_fetch_matches_date_value_not_display(hm, monkeypatch):
+    """2026-12-12: values come from one excel-http /read_range (the book), no
+    AppleScript and no colours. Col B is matched as a date value; numbers
+    read as a General cell shows them."""
     import datetime as dt
-    f = hm.build_fetch_script([dt.date(2026, 10, 29)])
-    assert 'set tmpB to value of range "B2:B600"' in f and "10/29/26" not in f
-    assert '((class of cv) as text) is "date"' in f and 'if bv = "2026-10-29"' in f
+    long = "Thursday, October 29, 2026 at 12:00:00\u202fAM"
+    rows = [["", "Wednesday, October 28, 2026 at 12:00:00\u202fAM", "W"],
+            ["11.299999999999999", long, "Th", "go", "Title"] + [""] * 10 + ["7.5"]]
+    seen = []
+    monkeypatch.setattr(hm.neon_excel, "read_range",
+                        lambda sheet, rng: seen.append((sheet, rng)) or {"ok": True, "rows": rows})
+    monkeypatch.setattr(hm, "run_bounded", lambda *a, **k: pytest.fail("raw path must not run"))
+    recs = hm.fetch([dt.date(2026, 10, 29), dt.date(2026, 10, 30)])
+    assert seen == [("0s897", "A2:X600")]
+    assert list(recs) == [0] and recs[0]["row"] == 3
+    cells = recs[0]["cells"]
+    assert cells["A"][0] == "11.3" and cells["E"][0] == "Title" and cells["P"][0] == "7.5"
+    assert cells["P"][1:] == (hm.WHITE, hm.BLACK)
+    assert hm.paint("x", hm.WHITE, hm.BLACK) == "x"           # plain text, no escape codes
+    assert not hasattr(hm, "build_fetch_script") and not hasattr(hm, "IX_OSA")
+
+
+def test_fetch_failure_is_an_error(hm, monkeypatch):
+    import datetime as dt
+    monkeypatch.setattr(hm.neon_excel, "read_range", lambda *a, **k: {"ok": False, "error": "no_book"})
+    with pytest.raises(RuntimeError, match="no_book"):
+        hm.fetch([dt.date(2026, 10, 29)])
 
 
 def test_thursday_for_label_reads_date_value(hm, monkeypatch):

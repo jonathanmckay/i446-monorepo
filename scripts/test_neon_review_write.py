@@ -104,3 +104,38 @@ def test_genuine_missing_date_still_says_not_found(w, monkeypatch, capsys):
                         lambda sheet, key: {"ok": False, "error": "date_not_found"})
     assert w.main(["--sheet", "0s897", "--date", "2027-03-01", "--src", "1s897", "Z=1"]) == 1
     assert "not found in 0s897" in capsys.readouterr().err
+
+
+# --- 2026-12-12: the merge probe reads the v14 export's layout, not Excel -------
+
+def _xlsx(tmp_path):
+    import openpyxl
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "0s897"
+    ws.merge_cells("Z295:Z301")
+    ws.merge_cells("Z302:Z307")                  # a 6-row week
+    p = tmp_path / "v14.xlsx"
+    wb.save(p)
+    return p
+
+
+def test_merge_top_reads_the_export_layout(w, tmp_path):
+    p = _xlsx(tmp_path)
+    assert w.merge_top("0s897", "Z", 295, p) == 295
+    assert w.merge_top("0s897", "Z", 301, p) == 295
+    assert w.merge_top("0s897", "Z", 303, p) == 302
+    assert w.merge_top("0s897", "Z", 400, p) == 400            # not merged: its own top
+    assert w.merge_top("0s897", "Y", 300, p) == 300
+
+
+def test_merge_top_missing_export_or_sheet_is_an_error(w, tmp_path):
+    with pytest.raises(RuntimeError, match="no nope.xlsx"):
+        w.merge_top("0s897", "Z", 295, tmp_path / "nope.xlsx")
+    with pytest.raises(RuntimeError, match="no sheet"):
+        w.merge_top("hcbi", "Z", 295, _xlsx(tmp_path))
+
+
+def test_no_applescript_left(w):
+    src = Path(w.__file__).read_text()
+    assert "Microsoft Excel" not in src and "IX_OSA" not in src and "subprocess" not in src

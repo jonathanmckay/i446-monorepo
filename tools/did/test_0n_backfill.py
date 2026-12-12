@@ -126,14 +126,6 @@ def test_fen_col_for_habit(zb):
     assert zb.fen_col_for_habit(21) == 18   # stats i9 → i9
 
 
-def test_parse_script_output(zb):
-    out = "ROWS\t262\t259\nWEIGHT\t20.0\nPRE0N\t\nPRE\t16\t7.0\nPRE\t20\t11.0\nPOST0N\t1.0\nPOST\t16\t7.0\nPOST\t20\t31.0\n"
-    r = zb.parse_script_output(out)
-    assert r["n_row"] == 262 and r["f_row"] == 259
-    assert r["WEIGHT"] == "20.0" and r["PRE0N"] == "" and r["POST0N"] == "1.0"
-    assert zb.compute_deltas(r["PRE"], r["POST"]) == {20: 20.0}
-
-
 def test_week_start_sunday_anchored(zb):
     assert zb.week_start(date(2026, 9, 21)) == date(2026, 9, 20)  # Mon → Sun
     assert zb.week_start(date(2026, 9, 20)) == date(2026, 9, 20)  # Sun stays
@@ -148,22 +140,6 @@ def test_week_start_sunday_anchored(zb):
 ])
 def test_already_credited(zb, cell, expect):
     assert zb.already_credited(cell) is expect
-
-
-# --- 2026-10-22: stalled recalc measured {}, "reverted" while the cell stayed 1 ---
-
-def test_remeasure_uses_calculate_full_and_rereads_the_post_image(zb):
-    s = zb.build_remeasure_script(6, 3)
-    assert "calculate full" in s
-    assert s.index("calculate full") < s.index('"POST"')
-    assert "set value" not in s and "clear contents" not in s      # read-only besides the recalc
-
-
-def test_mismatch_triggers_remeasure_before_any_revert():
-    src = (_HERE / "0n-backfill.py").read_text()
-    i = src.index('deltas = compute_deltas(r["PRE"], r["POST"])')
-    block = src[i:i + 1600]
-    assert block.index("build_remeasure_script") < block.index("revert_or_die")
 
 
 @pytest.mark.parametrize("out,pre,ok", [
@@ -194,7 +170,7 @@ def test_landed_revert_says_so(zb, monkeypatch):
 
 
 def test_main_never_reads_stdin():
-    """Run inside `while read d`, a child (save_and_refresh's ssh) ate the
+    """Run inside `while read d`, a child (refresh_dashboard's ssh) ate the
     loop's input and dates were skipped; main points fd 0 at /dev/null."""
     src = (_HERE / "0n-backfill.py").read_text()
     body = src[src.index("def main() -> int:"):]
@@ -316,6 +292,8 @@ class FakeExcel:
             return self.refuse["read_range"]
         return {"ok": True, "range": rng, "rows": [list(self.fen)]}
 
+    IS_IX = True          # neon.excel's host flag: the real run stays local
+
     def _write(self, *a, **k):
         raise AssertionError("the read half called a write endpoint")
     append = write = batch_append = batch_write = _write
@@ -326,7 +304,6 @@ def fake(zb, monkeypatch):
     def install(**kw):
         fx = FakeExcel(**kw)
         monkeypatch.setattr(zb, "neon_excel", fx)
-        monkeypatch.setattr(zb, "ix_run", lambda *a, **k: pytest.fail("raw AppleScript read"))
         return fx
     return install
 
@@ -429,14 +406,15 @@ def test_main_failed_read_exits_like_a_failed_script_before_any_write(zb, fake, 
     assert str(e.value) == needle
 
 
-def test_no_raw_read_or_write_script_is_left(zb):
-    """Only the post-write re-measure (`calculate full`) and the workbook
-    save still talk AppleScript; neither sets a cell."""
+def test_no_applescript_is_left(zb):
+    """2026-12-12: the re-measure (`calculate full` in Excel) and the workbook
+    save are gone; the tool talks to the daemon and the book only."""
     src = (_HERE / "0n-backfill.py").read_text()
-    assert not hasattr(zb, "build_script") and not hasattr(zb, "build_revert_script")
-    assert src.count('tell application "Microsoft Excel"') == 2
-    assert "set value of cell" not in src and "clear contents" not in src
-    assert "set value" not in zb.build_remeasure_script(6, 3)
+    assert 'tell application "Microsoft Excel"' not in src
+    assert "ix_run" not in src and "ix-osa" not in src
+    for gone in ("build_script", "build_revert_script", "build_remeasure_script",
+                 "parse_script_output", "save_and_refresh", "ix_run"):
+        assert not hasattr(zb, gone), gone
 
 
 def test_nvc_done_defaults_to_its_three_points(zb):
@@ -444,3 +422,148 @@ def test_nvc_done_defaults_to_its_three_points(zb):
     assert zb.split_args("nvc", "12.01", None) == ("nvc", "12.01", "3")
     assert zb.split_args("12.01", "NVC", None) == ("NVC", "12.01", "3")
     assert zb.split_args("nvc", "12.01", "=7") == ("nvc", "12.01", "=7")
+
+
+# --- 2026-12-12: measured on the book, not in Excel -----------------------------
+# In book mode Excel is a lagging mirror: the old `calculate full` re-read
+# showed no 0分 change, the guard failed and the mark was reverted. The change
+# is now measured on the book (bookops.apply + neon.calc) before the write.
+
+sys.path.insert(0, str(_HERE.parents[1] / "lib"))
+from neon import calc as _calc  # noqa: E402
+
+_D = _calc.serial(date(2026, 10, 29))
+
+
+def _book(x_formula="='0n'!AO302*'0n'!AO2", ao302=None):
+    cells = {("0n", 3, 302): _D, ("0分", 2, 299): _D, ("0n", 41, 2): 25.0,
+             ("0分", 16, 299): 81.0, ("0分", 20, 299): 172.0, ("0分", 24, 299): x_formula}
+    if ao302 is not None:
+        cells[("0n", 41, 302)] = ao302
+    return _calc.Book(cells, today=date(2026, 11, 25))
+
+
+class WritingFake(FakeExcel):
+    """FakeExcel whose reads never change (Excel lagging: no visible 0分
+    change, whatever is written) and whose writes are recorded."""
+
+    def __init__(self, echo=None, **kw):
+        super().__init__(**kw)
+        self.echo = echo or {"value": "3", "before_value": ""}
+
+    def batch_write(self, sheet, writes, *, date=None, row=None, src=None, **k):
+        self.calls.append(("batch_write", sheet, writes, date))
+        if sum(c[0] == "batch_write" for c in self.calls) > 1:     # the revert lands
+            return {"ok": True, "results": [{"value": str(writes[0]["value"]),
+                                              "before_value": self.echo["value"]}]}
+        return {"ok": True, "results": [dict(self.echo)]}
+
+    def batch_append(self, sheet, appends, *, date=None, row=None, src=None, **k):
+        self.calls.append(("batch_append", sheet, appends, date))
+        return {"ok": True, "row": 299 if date == "10/29" else 326}
+
+
+@pytest.fixture
+def booked(zb, monkeypatch):
+    def install(book, **kw):
+        fx = WritingFake(**kw)
+        monkeypatch.setattr(zb, "neon_excel", fx)
+        fx.IS_IX = True
+        monkeypatch.setattr(zb.neon_book, "load", lambda *a, **k: book)
+        monkeypatch.setattr(zb, "refresh_dashboard", lambda: "ok")
+        return fx
+    return install
+
+
+def _writes(fx):
+    return [c for c in fx.calls if c[0] in ("batch_write", "batch_append")]
+
+
+def test_mark_is_measured_on_the_book_when_excel_shows_no_change(zb, booked, monkeypatch, capsys):
+    """Excel (the fake's read_range) never changes; the book's 0分!X follows
+    0n!AO. The old tool measured {} in Excel and reverted; now the book's +75
+    is moved from 10/29 to today."""
+    fx = booked(_book())
+    assert _main(zb, monkeypatch, ["nvc", "10/29"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["moves"] == [{"col": "X", "name": "xk", "pts": 75.0}]
+    assert out["basis"] == "measured 0分 delta on the book"
+    assert _writes(fx) == [
+        ("batch_write", "0n", [{"col": "AO", "value": 3, "mode": "set"}], "10/29"),
+        ("batch_append", "0分", [("X", "-75")], "10/29"),
+        ("batch_append", "0分", [("X", "+75")], "11/25"),
+    ]
+
+
+def test_book_change_that_misses_the_guard_writes_nothing(zb, booked, monkeypatch):
+    fx = booked(_book(x_formula="='0n'!AO302*'0n'!AO2*2"))     # 150 where 3 x 25 = 75
+    with pytest.raises(SystemExit, match="!= expected 75.*nothing written"):
+        _main(zb, monkeypatch, ["nvc", "10/29"])
+    assert _writes(fx) == []
+
+
+def test_book_with_no_change_writes_nothing(zb, booked, monkeypatch):
+    fx = booked(_book(x_formula=5.0))
+    with pytest.raises(SystemExit, match="nothing written"):
+        _main(zb, monkeypatch, ["nvc", "10/29"])
+    assert _writes(fx) == []
+
+
+def test_zero_g_plus_nine_exception_still_passes(zb):
+    assert zb.deltas_match_expected({20: 8.0, 17: 9.0}, 8, habit_col=20)
+
+
+def test_variable_habit_keeps_its_direction_check(zb, booked, monkeypatch):
+    """hiit (0n!AE, col 31): a 0分 column moving against the cell is refused
+    before anything is written."""
+    book = _book()
+    book.set("0分", 23, 299, "=-'0n'!AE302*2")                     # wrong sign
+    fx = booked(book)
+    with pytest.raises(SystemExit, match="doesn't follow the 0n change.*nothing written"):
+        _main(zb, monkeypatch, ["hiit", "10/29", "+15"])
+    assert _writes(fx) == []
+
+
+def test_variable_habit_moves_the_book_change(zb, booked, monkeypatch, capsys):
+    book = _book()
+    book.set("0分", 23, 299, "='0n'!AE302*2")
+    fx = booked(book, echo={"value": "15", "before_value": ""})
+    assert _main(zb, monkeypatch, ["hiit", "10/29", "+15"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["moves"] == [{"col": "W", "name": "hcb", "pts": 30.0}]
+    assert ("batch_append", "0分", [("W", "+30")], "11/25") in _writes(fx)
+
+
+def test_daemon_echo_that_differs_from_the_book_is_reverted(zb, booked, monkeypatch):
+    """A write that raced in between the measure and the daemon write: the
+    measured change is not what landed, so the mark is put back and nothing
+    moves."""
+    fx = booked(_book(), echo={"value": "4", "before_value": "1"})
+    with pytest.raises(SystemExit, match="0n write reverted, nothing moved"):
+        _main(zb, monkeypatch, ["nvc", "10/29"])
+    assert [c for c in _writes(fx) if c[0] == "batch_append"] == []
+    assert fx.calls[-1][:2] == ("batch_write", "0n") and fx.calls[-1][2][0]["value"] == "1"
+
+
+def test_book_rows_must_match_the_daemon_rows(zb, booked, monkeypatch):
+    fx = booked(_book(), rows={("0n", "10/29"): 303, ("0分", "10/29"): 299})
+    with pytest.raises(SystemExit, match="book measure failed: book rows"):
+        _main(zb, monkeypatch, ["nvc", "10/29"])
+    assert _writes(fx) == []
+
+
+def test_no_book_writes_nothing(zb, booked, monkeypatch):
+    fx = booked(None)
+    with pytest.raises(SystemExit, match="no Neon book"):
+        _main(zb, monkeypatch, ["nvc", "10/29"])
+    assert _writes(fx) == []
+
+
+def test_off_ix_a_real_run_reexecs_on_ix(zb, booked, monkeypatch):
+    fx = booked(_book())
+    fx.IS_IX = False
+    seen = []
+    monkeypatch.setattr(zb.subprocess, "run", lambda argv, **k: seen.append(argv) or SimpleNamespace(returncode=0))
+    assert _main(zb, monkeypatch, ["nvc", "10/29"]) == 0
+    assert seen and seen[0][:1] == ["ssh"] and "0n-backfill.py" in seen[0][-1] and "nvc 10/29" in seen[0][-1]
+    assert fx.calls == []

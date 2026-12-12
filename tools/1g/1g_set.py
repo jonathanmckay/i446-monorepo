@@ -9,7 +9,9 @@ F focus bonus); leftover rows of the section are blanked (D..G).
 
 Replaces the /1g skill's raw ix-osa AppleScript (Neon-off-Excel step 2c
 deferred item, 2026-10-30). Writes go through the excel-http daemon, so each
-cell is journaled. The section scan is a read-only ix-osa bulk read. Two bugs
+cell is journaled. The section scan reads the cells' contents (formulas as
+typed) from the Neon book, not Excel (2026-12-12: v12.2 is a lagging mirror;
+off Ix the scan runs on Ix, where the book lives). Two bugs
 of the old script are fixed here:
   * the last section (s897) had no next header, so its clear loop ran to row
     50 and blanked the totals row (F46 =SUM(...), G46 =I46/F46). A section
@@ -30,9 +32,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib"))
 from neon import excel as neon_excel  # noqa: E402
+from neon import book as neon_book, bookops, calc  # noqa: E402
 
-IX_OSA = Path.home() / ".claude/skills/_lib/ix-osa.sh"
-WORKBOOK = "Neon分v12.2.xlsx"
 SHEET = "1g"
 SCAN_ROWS = 60
 COLS = ("A", "D", "E", "F", "G")          # what the scan returns per row
@@ -40,43 +41,30 @@ CLEAR_COLS = ("D", "E", "F", "G")
 SECTION_ALIAS = {"m5x2": "m5c7"}          # col A spells m5x2 as m5c7
 
 
-def scan_script() -> str:
-    return "\n".join([
-        'tell application "Microsoft Excel"',
-        f'  set ws to sheet "{SHEET}" of workbook "{WORKBOOK}"',
-        f'  set f to formula of range "A1:G{SCAN_ROWS}" of ws',
-        '  set out to ""',
-        '  repeat with i from 1 to count of f',
-        '    set rw to item i of f',
-        '    set ln to ""',
-        '    repeat with j in {1, 4, 5, 6, 7}',
-        '      set ln to ln & (item (contents of j) of rw) & (character id 31)',
-        '    end repeat',
-        '    set out to out & ln & (character id 30)',
-        '  end repeat',
-        '  return out',
-        'end tell',
-    ])
-
-
-def parse_scan(raw: str) -> dict[int, dict[str, str]]:
-    """{row: {"A": formula, "D": ..., "G": ...}} for rows 1..SCAN_ROWS."""
-    layout = {}
-    for i, line in enumerate(raw.split("\x1e"), start=1):
-        if i > SCAN_ROWS:
-            break
-        vals = (line.split("\x1f") + [""] * len(COLS))[:len(COLS)]
-        layout[i] = dict(zip(COLS, vals))
-    return layout
+def layout_from_book(b) -> dict[int, dict[str, str]]:
+    """{row: {"A": formula, "D": ..., "G": ...}} for rows 1..SCAN_ROWS: each
+    cell's content as Excel's `formula of` gives it (bookops.formula_text:
+    a formula as typed, a number in general form, text as is, blank "")."""
+    return {r: {c: bookops.formula_text(b.content(SHEET, calc.col_index(c), r)) for c in COLS}
+            for r in range(1, SCAN_ROWS + 1)}
 
 
 def read_layout() -> dict[int, dict[str, str]]:
-    p = subprocess.run([str(IX_OSA)], input=scan_script(), capture_output=True,
-                       text=True, timeout=90)
-    out = p.stdout or ""
-    if p.returncode != 0 or out.startswith("ERROR"):
-        raise RuntimeError(f"1g scan failed: {(out or p.stderr).strip()[:300]}")
-    return parse_scan(out.rstrip("\n"))
+    """The 1g section layout from the Neon book. The book (seed + ledger)
+    lives on Ix: elsewhere, ask Ix's copy of this script (--layout)."""
+    if not neon_excel.IS_IX:
+        p = subprocess.run(["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", "ix",
+                            "python3 ~/i446-monorepo/tools/1g/1g_set.py --layout"],
+                           capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL)
+        if p.returncode != 0:
+            raise RuntimeError(f"1g scan on Ix failed: {(p.stderr or p.stdout).strip()[:300]}")
+        return {int(r): cells for r, cells in json.loads(p.stdout).items()}
+    b = neon_book.load()
+    if b is None:
+        raise RuntimeError("1g scan failed: no Neon book on this host")
+    if SHEET not in b._extent:
+        raise RuntimeError(f"1g scan failed: no sheet {SHEET!r} in the Neon book")
+    return layout_from_book(b)
 
 
 def _is_formula(v: str) -> bool:
@@ -144,6 +132,13 @@ def apply(p: dict, domain: str) -> list[str]:
 
 
 def main(argv=None) -> int:
+    if (argv if argv is not None else sys.argv[1:]) == ["--layout"]:
+        try:
+            print(json.dumps(read_layout(), ensure_ascii=False))
+        except RuntimeError as e:
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+        return 0
     ap = argparse.ArgumentParser(description="write weekly goals to the Neon 1g tab")
     ap.add_argument("domain")
     ap.add_argument("goals", help='JSON file: [{"text","fen","focus"}, ...]')

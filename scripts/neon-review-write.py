@@ -17,7 +17,8 @@ Cell specs are COL=value: `@path` reads prose from a file (the safe way to
 pass multi-line text), a bare number is written as a number, anything else is
 text. --label checks the row's week label (col A by default) before writing;
 --merge-col checks that the row is the top of that column's merged range
-(read-only probe over ix-osa). Exit 1 on any mismatch, nothing written.
+(read from the v14 export's layout with openpyxl, 2026-12-12; no AppleScript).
+Exit 1 on any mismatch, nothing written.
 """
 from __future__ import annotations
 
@@ -25,7 +26,6 @@ import argparse
 import datetime as dt
 import json
 import re
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -33,8 +33,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib"))
 from neon import excel  # noqa: E402
 
-IX_OSA = Path.home() / ".claude/skills/_lib/ix-osa.sh"
-WORKBOOK = "Neon分v12.2.xlsx"
+# Merges are layout, not data: the book holds no merge areas, and v12.2 lags
+# the book (2026-12-12). The v14 export is a copy of the workbook's layout
+# with the book's contents, rewritten daily, so its merged ranges are v12.2's.
+V14_EXPORT = (Path.home() / "Library" / "CloudStorage" / "OneDrive-Personal" / "vault-excel"
+              / "Neon分v14-export.xlsx")
 COL_RE = re.compile(r"^[A-Z]{1,3}$")
 NUM_RE = re.compile(r"^-?\d+(\.\d+)?$")
 # The daemon runs each /batch_write as one osascript call under a 15 s cap;
@@ -72,18 +75,27 @@ def mdy(d: dt.date) -> str:
     return f"{d.month}/{d.day}/{d:%y}"
 
 
-def merge_top(sheet: str, col: str, row: int) -> int:
-    """First row of the merged range holding col<row> (read-only)."""
-    script = (
-        'tell application "Microsoft Excel"\n'
-        f'  set ws to worksheet "{sheet}" of workbook "{WORKBOOK}"\n'
-        f'  return (first row index of (merge area of range "{col}{row}" of ws)) as text\n'
-        'end tell')
-    p = subprocess.run([str(IX_OSA)], input=script, capture_output=True, text=True, timeout=60)
-    out = (p.stdout or "").strip()
-    if p.returncode != 0 or not out.isdigit():
-        raise RuntimeError(f"merge probe failed: {out or p.stderr.strip()}")
-    return int(out)
+def merge_top(sheet: str, col: str, row: int, path: Path | None = None) -> int:
+    """First row of the merged range holding col<row>, from the v14 export's
+    merged ranges; the row itself when the cell is not merged (Excel's merge
+    area of a lone cell is the cell). Read-only. The 0s897 weeks are merged
+    over 5, 6 or 7 rows, so the check is not implied by the date."""
+    import openpyxl
+    from openpyxl.utils import column_index_from_string
+    path = path or V14_EXPORT
+    if not Path(path).exists():
+        raise RuntimeError(f"merge probe failed: no {Path(path).name}")
+    wb = openpyxl.load_workbook(path)            # merged_cells needs the full (not read-only) load
+    try:
+        if sheet not in wb.sheetnames:
+            raise RuntimeError(f"merge probe failed: no sheet {sheet!r} in {Path(path).name}")
+        ci = column_index_from_string(col)
+        for m in wb[sheet].merged_cells.ranges:
+            if m.min_col <= ci <= m.max_col and m.min_row <= row <= m.max_row:
+                return m.min_row
+        return row
+    finally:
+        wb.close()
 
 
 def write(sheet: str, row: int, cells: list[dict], *, src: str, key: str | None) -> dict:

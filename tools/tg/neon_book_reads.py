@@ -10,7 +10,10 @@ tests stay exactly as they are and only the transport changes.
 
 Each returns None when the book cannot answer (no seed on this host, the seed
 is behind a workbook Excel is still saving, a journaled write whose content is
-unknown, the day's row not found): janus then falls back to the AppleScript.
+unknown, the day's row not found). Since 2026-12-12 the book is where writes
+land and v12.2 is a lagging mirror, so janus no longer falls back to the
+AppleScript: the read fails and the points chip shows ⚠ (excel_fallback_ok;
+NEON_EXCEL_READ_FALLBACK=1 brings the fallback back while reverting the flip).
 
 No prompt_toolkit, no Excel, no daemon. `raw_*` take a book so tests need no
 ledger.
@@ -77,12 +80,22 @@ def live_book():
             lag = book.SRC.stat().st_mtime - b.meta["src_mtime"]
         except OSError:
             lag = 0                                # no workbook on disk: the book is the workbook
-        if lag > MAX_SEED_LAG_S:
+        if lag > MAX_SEED_LAG_S and not book.book_primary():
+            # Behind a save only matters while Excel is primary: with the book
+            # primary, the mirror's saves are newer than every checkpoint and
+            # carry nothing the ledger lacks (2026-12-12).
             return None
         _cache.update(key=key, book=b, at=now)
         return b
     except Exception:
         return None
+
+
+def excel_fallback_ok() -> bool:
+    """Whether janus may ask Excel when the book does not answer. Off since
+    2026-12-12 (book-primary writes; v12.2 lags and retires 12-19): a stale
+    answer would look current. NEON_EXCEL_READ_FALLBACK=1 turns it back on."""
+    return os.environ.get("NEON_EXCEL_READ_FALLBACK") == "1"
 
 
 def _txt(v) -> str:

@@ -11,16 +11,16 @@ s = importlib.util.module_from_spec(_S)
 sys.modules["set1g"] = s
 _S.loader.exec_module(s)
 
-US, RS = "\x1f", "\x1e"
-
-
 def _layout(rows: dict) -> dict:
-    """rows: {r: (A, D, E, F, G)} → a scan blob → parse_scan (round trip)."""
-    lines = []
-    for r in range(1, s.SCAN_ROWS + 1):
-        vals = rows.get(r, ("", "", "", "", ""))
-        lines.append(US.join(vals) + US)
-    return s.parse_scan(RS.join(lines) + RS)
+    """rows: {r: (A, D, E, F, G)} → a book holding them → layout_from_book
+    (2026-12-12: the scan reads the book's cell contents, not Excel)."""
+    from neon import calc
+    cells = {}
+    for r, vals in rows.items():
+        for c, v in zip(s.COLS, vals):
+            if v != "":
+                cells[("1g", calc.col_index(c), r)] = float(v) if v.isdigit() else v
+    return s.layout_from_book(calc.Book(cells))
 
 
 # Live shape on 2026-10-30: " xk87" with a leading space; s897 is the last
@@ -79,3 +79,36 @@ def test_apply_one_batch_write_per_row(monkeypatch):
     p = s.plan(LIVE, "s897", [{"text": "Dinner", "fen": 20, "focus": 40}])
     assert s.apply(p, "s897") == []
     assert calls == [("1g", 42, "1g s897", True), ("1g", 43, "1g s897", True)]
+
+
+def test_scan_reads_the_book_not_excel(monkeypatch):
+    """2026-12-12: formulas come from the book's cell contents; no AppleScript."""
+    from neon import calc
+    b = calc.Book({("1g", 1, 41): "s897", ("1g", 6, 46): "=SUM(F42:F43)", ("1g", 5, 42): 20.0})
+    monkeypatch.setattr(s.neon_excel, "IS_IX", True)
+    monkeypatch.setattr(s.neon_book, "load", lambda *a, **k: b)
+    lay = s.read_layout()
+    assert lay[41]["A"] == "s897" and lay[46]["F"] == "=SUM(F42:F43)" and lay[42]["E"] == "20"
+    assert lay[1] == {"A": "", "D": "", "E": "", "F": "", "G": ""} and len(lay) == s.SCAN_ROWS
+    src = _P.read_text()
+    assert "IX_OSA" not in src and "Microsoft Excel" not in src and not hasattr(s, "scan_script")
+
+
+def test_scan_without_a_book_is_an_error(monkeypatch):
+    monkeypatch.setattr(s.neon_excel, "IS_IX", True)
+    monkeypatch.setattr(s.neon_book, "load", lambda *a, **k: None)
+    with pytest.raises(RuntimeError, match="no Neon book"):
+        s.read_layout()
+
+
+def test_off_ix_the_scan_asks_ix(monkeypatch):
+    seen = []
+
+    def run(argv, **k):
+        seen.append(argv)
+        return type("P", (), {"returncode": 0, "stdout": '{"41": {"A": "s897", "D": "", "E": "", "F": "", "G": ""}}',
+                              "stderr": ""})()
+    monkeypatch.setattr(s.neon_excel, "IS_IX", False)
+    monkeypatch.setattr(s.subprocess, "run", run)
+    assert s.read_layout() == {41: {"A": "s897", "D": "", "E": "", "F": "", "G": ""}}
+    assert seen[0][0] == "ssh" and seen[0][-1].endswith("1g_set.py --layout")

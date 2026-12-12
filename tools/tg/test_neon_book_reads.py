@@ -186,3 +186,40 @@ def test_publish_loop_exits_when_its_parent_is_gone(monkeypatch):
     ticks = []
     nbr.publish_loop(today=lambda: DAY, sleep=lambda _: ticks.append(1), iterations=6, ppid=lambda: next(parents))
     assert len(ticks) == 2 and wrote == ["a"]
+
+
+# --- 2026-12-12: book-primary --------------------------------------------------
+
+def test_excel_fallback_is_off_unless_asked_for(monkeypatch):
+    monkeypatch.delenv("NEON_EXCEL_READ_FALLBACK", raising=False)
+    assert nbr.excel_fallback_ok() is False
+    monkeypatch.setenv("NEON_EXCEL_READ_FALLBACK", "1")
+    assert nbr.excel_fallback_ok() is True
+
+
+def _live(monkeypatch, tmp_path, primary: bool, lag_s: float):
+    from neon import book
+    monkeypatch.setenv("NEON_TEST_DB_OK", "1")
+    monkeypatch.delenv("NEON_BOOK_READS", raising=False)
+    b = _book()
+    b.meta, b.unknown = {"src_mtime": 1000.0}, []
+    src = tmp_path / "v12.2.xlsx"
+    src.write_text("x")
+    import os
+    os.utime(src, (1000.0 + lag_s, 1000.0 + lag_s))
+    monkeypatch.setattr(book, "SRC", src)
+    monkeypatch.setattr(book, "load", lambda *a, **k: b)
+    monkeypatch.setattr(book, "book_primary", lambda: primary)
+    monkeypatch.setattr(nbr, "ledger_key", lambda: ("k", primary, lag_s))
+    nbr._cache.update(key=None, book=None, at=0.0)
+    return b
+
+
+def test_a_mirror_saved_after_the_checkpoint_does_not_silence_the_book(monkeypatch, tmp_path):
+    """Book primary: v12.2's saves are always newer than the nightly
+    checkpoint. That used to read as "seed behind the workbook" → None →
+    janus asked the lagging Excel."""
+    b = _live(monkeypatch, tmp_path, primary=True, lag_s=6 * 3600)
+    assert nbr.live_book() is b
+    _live(monkeypatch, tmp_path, primary=False, lag_s=6 * 3600)
+    assert nbr.live_book() is None                 # Excel primary: still refused, as before

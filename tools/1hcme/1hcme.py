@@ -2,8 +2,10 @@
 """1hcme — weekly emotional check-in (the `1 hcme` 1neon card).
 
 Pulls the week's daily 0s survey rows from the Neon `0s897` tab, renders them
-in the terminal with the SAME cell colors Excel shows (conditional-format
-fill + font, read via `display format` on Ix), then asks:
+in the terminal (values from the Neon book through excel-http; plain text
+since 2026-12-12, when the Excel colour read was dropped: v12.2 lags the book
+and retires 12-19, and the colours were conditional-format decoration over the
+numbers shown anyway), then asks:
 
     What did I learn this week about my emotions that I should remember?
 
@@ -56,10 +58,8 @@ import state_paths  # noqa: E402  TASK_QUEUE: dtd's task cache
 import dtd_hide  # noqa: E402  optimistic dtd row-hide for the card --detach closes
 import form_detach  # noqa: E402  dtd status line + detached child (--detach)
 
-IX_OSA = Path.home() / ".claude/skills/_lib/ix-osa.sh"
 DID_RUN = Path.home() / "i446-monorepo/tools/did/run.py"
 DID_FAST = Path.home() / "i446-monorepo/tools/did/did-fast.py"
-WORKBOOK = "Neon分v12.2.xlsx"
 SHEET = "0s897"
 HCME_COL = "X"
 HABIT = "1 hcme"
@@ -263,107 +263,44 @@ def _ymd(d: _dt.date) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Fetch: values + display-format colors, one Ix round trip
+# Fetch: values from the book, one excel-http read
 # ---------------------------------------------------------------------------
 
-COLOR_COLS = sorted({c for c, _h, _w in NUM_COLS} | {c for c, _h in TEXT_COLS})
-FETCH_TIMEOUT = 240  # Excel on Ix can take >1 min per AppleEvent when busy (2026-10-17)
+FETCH_RANGE = "A2:X600"
+WHITE, BLACK = (255, 255, 255), (0, 0, 0)   # no colour: paint() renders plain text
 
 
-def build_fetch_script(dates: list[_dt.date]) -> str:
-    """One row-range read for values, then display-format fill/font only for
-    the rendered columns (2 AppleEvents per cell instead of 3 for every A..X
-    cell — the first cut timed out at 90s against a busy Excel)."""
-    conds = "\n".join(
-        '    if bv = "%s" then set end of hits to {%d, r}' % (_ymd(d), i)
-        for i, d in enumerate(dates))
-    ccols = ", ".join('"%s"' % c for c in COLOR_COLS)
-    return f'''tell application "Microsoft Excel"
-  set ws to worksheet "{SHEET}" of workbook "{WORKBOOK}"
-  set tmpB to value of range "B2:B600" of ws
-  set hits to {{}}
-  repeat with r from 2 to 600
-    set bv to ""
-    try
-      set cv to item 1 of (item (r - 1) of tmpB)
-      if ((class of cv) as text) is "date" then set bv to ((year of cv) as text) & "-" & (((month of cv) as integer) as text) & "-" & ((day of cv) as text)
-    end try
-{conds}
-  end repeat
-  set out to ""
-  repeat with h in hits
-    set di to item 1 of h
-    set rr to item 2 of h
-    set out to out & "<<ROW>>" & di & "|" & rr
-    set tmpR to string value of range ("A" & rr & ":X" & rr) of ws
-    set rowVals to item 1 of tmpR
-    repeat with v in rowVals
-      set vv to ""
-      try
-        set vv to v as text
-      end try
-      set out to out & "<<V>>" & vv
-    end repeat
-    repeat with c in {{{ccols}}}
-      set cel to range ((c as text) & rr) of ws
-      set bg to {{255, 255, 255}}
-      try
-        set bg to color of interior object of display format of cel
-      end try
-      set fg to {{0, 0, 0}}
-      try
-        set fg to color of font object of display format of cel
-      end try
-      set out to out & "<<C>>" & (c as text) & "|" & (item 1 of bg) & "," & (item 2 of bg) & "," & (item 3 of bg) & "|" & (item 1 of fg) & "," & (item 2 of fg) & "," & (item 3 of fg)
-    end repeat
-  end repeat
-  return out
-end tell'''
-
-
-def parse_fetch(raw: str) -> dict[int, dict]:
-    """→ {day_index: {"row": int, "cells": {col: (value, bg, fg)}}}
-    Every A..X column gets a value; colors default to white/black for
-    columns not in COLOR_COLS."""
+def parse_rows(rows: list, dates: list[_dt.date]) -> dict[int, dict]:
+    """/read_range rows of FETCH_RANGE → {day_index: {"row": int, "cells":
+    {col: (value, bg, fg)}}}. Col B is matched as a date VALUE, never its
+    display; numbers read as a General cell shows them; colours are plain
+    (2026-12-12: the Excel `display format` read is gone)."""
+    want = {d: i for i, d in enumerate(dates)}
     out: dict[int, dict] = {}
-    for chunk in raw.split("<<ROW>>")[1:]:
-        head, _, rest = chunk.partition("<<V>>")
-        try:
-            di_s, row_s = head.strip().split("|")
-            di, row = int(di_s), int(row_s)
-        except ValueError:
+    for k, cells in enumerate(rows):
+        if len(cells) < 2:
             continue
-        vals_part, _, colors_part = rest.partition("<<C>>")
-        vals = vals_part.split("<<V>>")
-        cells = {}
-        for col, v in zip(READ_COLS, vals):
-            v = v.strip()
-            cells[col] = ("" if v == "missing value" else v, (255, 255, 255), (0, 0, 0))
-        for c in colors_part.split("<<C>>"):
-            parts = c.split("|")
-            if len(parts) != 3:
-                continue
-            col, bg_s, fg_s = parts
-            try:
-                bg = tuple(int(x) for x in bg_s.split(","))
-                fg = tuple(int(x) for x in fg_s.split(","))
-            except ValueError:
-                continue
-            if col in cells:
-                cells[col] = (cells[col][0], bg, fg)
-        out[di] = {"row": row, "cells": cells}
+        d = _cell_date(str(cells[1]))
+        if d not in want or want[d] in out:
+            continue
+        vals = {}
+        for col, v in zip(READ_COLS, cells):
+            v = str(v)
+            vals[col] = ("" if v == "missing value" else _general(v), WHITE, BLACK)
+        out[want[d]] = {"row": k + 2, "cells": vals}
     return out
 
 
 def fetch(dates: list[_dt.date]) -> dict[int, dict]:
-    proc = run_bounded([str(IX_OSA)], input=build_fetch_script(dates), timeout=FETCH_TIMEOUT)
-    if proc.returncode != 0:
-        raise RuntimeError((proc.stderr or proc.stdout or "ix-osa failed").strip())
-    return parse_fetch(proc.stdout)
+    r = neon_excel.read_range(SHEET, FETCH_RANGE)
+    rows = r.get("rows") if isinstance(r, dict) and r.get("ok") else None
+    if not isinstance(rows, list):
+        raise RuntimeError(str((r or {}).get("error") or "excel-http read failed"))
+    return parse_rows(rows, dates)
 
 
 # ---------------------------------------------------------------------------
-# Render (truecolor ANSI, Excel's display-format colors)
+# Render (truecolor ANSI; cells carry plain white/black since 2026-12-12)
 # ---------------------------------------------------------------------------
 
 RESET = "\x1b[0m"
@@ -809,7 +746,7 @@ def main(argv=None) -> int:
 
     _warn_stale()
     dates = window(target, today)
-    print(DIM + "loading %s %s → %s from Ix… (Excel can take a minute when busy)" % (
+    print(DIM + "loading %s %s → %s from the Neon book…" % (
         SHEET, _mdy(dates[0]), _mdy(dates[-1])) + RESET, flush=True)
     try:
         dates, recs, prev, trec = load(target, today)
