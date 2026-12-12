@@ -30,6 +30,7 @@ Python 3.9-clean (runs on Ix).
 from __future__ import annotations
 
 import datetime as _dt
+import math
 import re
 import sys
 from typing import Callable, Dict, List, Optional, Tuple
@@ -906,14 +907,76 @@ class Book:
             if name == "ABS":
                 return abs(x)
             if name == "INT":
-                import math
                 return float(math.floor(x))
             d = to_num(self._scalar(ev(args[1], array), col, row)) if len(args) > 1 else 0.0
             if isinstance(d, Err):
                 return d
             q = 10 ** int(d)
-            import math
             return math.copysign(math.floor(abs(x) * q + 0.5), x) / q      # half away from zero
+        # N, MOD, WEEKDAY, SUMIFS (2026-12-12): hcbi!C (N) and hcbi!C2
+        # (SUMIFS/MOD/WEEKDAY) were the only formulas the book could not
+        # evaluate; with the book primary, Excel no longer fills them in.
+        if name == "N":
+            v = self._scalar(ev(args[0], array), col, row) if args else None
+            if isinstance(v, Err):
+                return v
+            if isinstance(v, bool):
+                return 1.0 if v else 0.0
+            return float(v) if _is_num(v) else 0.0          # text, blank → 0
+        if name == "MOD":
+            x = to_num(self._scalar(ev(args[0], array), col, row))
+            d = to_num(self._scalar(ev(args[1], array), col, row))
+            if isinstance(x, Err):
+                return x
+            if isinstance(d, Err):
+                return d
+            if d == 0:
+                return DIV0
+            return x - d * math.floor(x / d)                # sign of the divisor, as Excel
+        if name == "WEEKDAY":
+            x = to_num(self._scalar(ev(args[0], array), col, row))
+            if isinstance(x, Err):
+                return x
+            kind = to_num(self._scalar(ev(args[1], array), col, row)) if len(args) > 1 else 1.0
+            if isinstance(kind, Err):
+                return kind
+            # serial 1 = 1900-01-01 (Excel's fake 1900-02-29 included), a Sunday under type 1
+            sun1 = (int(math.floor(x)) - 1) % 7 + 1            # 1 = Sunday … 7 = Saturday
+            k = int(kind)
+            if k == 1:
+                return float(sun1)
+            if k == 2:
+                return float((sun1 + 5) % 7 + 1)               # 1 = Monday
+            if k == 3:
+                return float((sun1 + 5) % 7)                   # 0 = Monday
+            return VALUE
+        if name == "SUMIFS":
+            if len(args) < 3 or len(args) % 2 == 0:
+                return VALUE
+            summed = ev(args[0])
+            if isinstance(summed, Err):
+                return summed
+            if not isinstance(summed, Arr):
+                summed = Arr([[summed]])
+            svals = list(summed.flat())
+            pairs = []
+            for k in range(1, len(args) - 1, 2):
+                rng = ev(args[k])
+                if isinstance(rng, Err):
+                    return rng
+                if not isinstance(rng, Arr):
+                    rng = Arr([[rng]])
+                pairs.append((list(rng.flat()), _criteria(self._scalar(ev(args[k + 1], array), col, row))))
+            if any(len(p[0]) != len(svals) for p in pairs):
+                return VALUE
+            total = 0.0
+            for i, y in enumerate(svals):
+                if all(not isinstance(vals[i], Err) and pred(vals[i]) for vals, pred in pairs):
+                    if isinstance(y, Err):
+                        return y
+                    if _is_num(y):
+                        total += y
+            return total
         raise CalcError(f"unsupported function {name}")
 
 

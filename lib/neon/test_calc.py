@@ -104,3 +104,23 @@ def test_unsupported_function_raises_calc_error():
     b = book({("a", "A", 1): "=VLOOKUP(1,B1:C2,2)"})
     with pytest.raises(calc.CalcError):
         val(b, "a", "A", 1)
+
+
+def test_n_mod_weekday_sumifs_2026_12_12():
+    """hcbi!C (N) and hcbi!C2 (SUMIFS/MOD/WEEKDAY) were the only formulas the
+    book could not evaluate; with the book primary nothing else fills them."""
+    import calc as _c
+    b = _c.Book()
+    b.set("s", 1, 1, 5.0)
+    b.set("s", 1, 2, "x")
+    b.set("s", 1, 3, "=N(A1)+N(A2)+N(A9)")
+    assert b.value("s", 1, 3) == 5.0
+    b.set("s", 2, 1, "=MOD(-1,7)")
+    assert b.value("s", 2, 1) == 6.0
+    b.set("s", 2, 2, "=WEEKDAY(46368)")          # 2026-12-12, a Saturday
+    assert b.value("s", 2, 2) == 7.0
+    for i, (d, v) in enumerate([(46366, 1.0), (46367, 2.0), (46368, 4.0)], start=1):
+        b.set("t", 1, i, float(d))
+        b.set("t", 2, i, v)
+    b.set("t", 3, 1, '=SUMIFS(B1:B3,A1:A3,">="&46367,A1:A3,"<="&46368)')
+    assert b.value("t", 3, 1) == 6.0
