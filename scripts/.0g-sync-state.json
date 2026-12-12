@@ -1,5 +1,10 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-12T06:00:01.989251-08:00"
+  "tasks": {
+    "use this time to get ahead with hiring": {
+      "todoist_id": "6j92gGrVg3JJ94R2",
+      "minutes": 50
+    }
+  },
+  "last_sync": "2026-12-12T07:37:36.587169-08:00"
 }

@@ -30,22 +30,28 @@ fix was "mark the row, then subtract from that day and add to today". This
 script does exactly that, atomically enough:
 
   1. Read through the excel-http daemon (read_pre_image): 0n row-2 weight +
-     the target cell, and the 0分 P..Z values on the past row (pre-image).
-     Set the 0n cell through the daemon (daemon_set, journaled), then one
-     AppleScript does `calculate full` and re-reads P..Z (post-image).
-     Deltas = post - pre, per column. That captures every routing Excel
-     actually applies (个 for most habits, 媒 for hcmc columns, m5 for m5x2
-     columns, and 0g's extra +9 on 0分!Q) without hard-coding the formulas.
-  2. Sanity: Σdeltas must equal weight × value (0g may add exactly +9 on Q).
-     Anything else → the 0n write is reverted through the daemon and
-     nothing moves. No half-states.
+     the target cell, and the 0分 P..Z values on the past row.
+     Measure on the book (measure_on_book, 2026-12-12): load the Neon book
+     (lib/neon/book.py, the store the daemon writes since the book became
+     primary), apply the mark with bookops, let neon.calc recompute, and
+     diff 0分 P..Z. Deltas = post - pre, per column. That captures every
+     routing the formulas apply (个 for most habits, 媒 for hcmc columns, m5
+     for m5x2 columns, and 0g's extra +9 on 0分!Q) without hard-coding them.
+     Excel is not asked: in book mode it is a lagging mirror, so a
+     `calculate full` there measured 0 and the mark was reverted.
+  2. Sanity, BEFORE anything is written: Σdeltas must equal weight × value
+     (0g may add exactly +9 on Q); variable habits must move every column
+     the way the cell moved. Anything else → nothing written, nothing moves.
+     Then the 0n cell is set through the daemon (daemon_set, journaled); an
+     echo that differs from what the book measured (a write raced in) is
+     reverted through the daemon. No half-states.
   3. Through the excel-http daemon (ledger `src: "0n backfill <habit> <date>"`):
      batch_append "-N" per changed column on the past date, "+N" on today.
      0分!D (Σ), E/F, G:O are never touched: D sums P:Y, today's live block
      formula absorbs the +N, and the past row's locked block cells are
      unaffected because the past row nets to zero.
-  4. Save workbook, refresh the dashboard points cache (same refresher /0t
-     uses), print JSON.
+  4. Refresh the dashboard points cache (same refresher /0t uses), print
+     JSON. No `save workbook`: the book needs none.
 
 Never stamps the 0l/0t "N color" time (0n!AF) — that is a same-day ritual
 stamp and would drag the 111-point all-colors bonus with it.
@@ -57,27 +63,21 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-# --- project imports (by path, same pattern as 0t-fast.py) ------------------
-_IX_PATH = Path.home() / ".claude/skills/_lib/ix-osa.py"
-_IX_SPEC = importlib.util.spec_from_file_location("ix_osa", _IX_PATH)
-_ix_mod = importlib.util.module_from_spec(_IX_SPEC)
-sys.modules["ix_osa"] = _ix_mod
-_IX_SPEC.loader.exec_module(_ix_mod)
-ix_run = _ix_mod.run
-
+# --- project imports ---------------------------------------------------------
 sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib"))
 from neon import excel as neon_excel  # noqa: E402
+from neon import book as neon_book, bookops  # noqa: E402
 import blocks  # noqa: E402
 import daytime  # noqa: E402
 
 _DID_PATH = Path(__file__).resolve().parent / "did-fast.py"
 
-WORKBOOK = "Neon分v12.2.xlsx"
 FEN_COLS = list(range(16, 27))  # 0分 P..Z
 FEN_NAMES = {16: "-1₦", 17: "0g", 18: "i9", 19: "m5", 20: "个", 21: "媒",
              22: "思", 23: "hcb", 24: "xk", 25: "社", 26: "n156"}
@@ -260,31 +260,6 @@ def week_start(d: date) -> date:
     return d - timedelta(days=(d.weekday() + 1) % 7)
 
 
-# --- AppleScript (only the post-write re-measure still uses it) ----------------
-def _row_lookup(var: str, sheet_var: str, date_col: int, month: int, day: int) -> str:
-    return f'''    set {var} to 0
-    repeat with r from 3 to 500
-        set cd to value of cell {date_col} of row r of {sheet_var}
-        if cd is not missing value then
-            try
-                if ((month of (cd as date)) as integer) = {month} and (day of (cd as date)) = {day} then
-                    set {var} to r
-                    exit repeat
-                end if
-            end try
-        end if
-    end repeat'''
-
-
-def _fen_read_block(tag: str) -> str:
-    lines = []
-    for c in FEN_COLS:
-        lines.append(f'''    set fv to value of cell {c} of row fRow of wf
-    if fv is missing value then set fv to ""
-    set out to out & "{tag}" & (character id 9) & "{c}" & (character id 9) & (fv as text) & linefeed''')
-    return "\n".join(lines)
-
-
 class ExcelReadError(Exception):
     """A read through excel-http that did not come back usable. main() turns
     it into the same "ERROR: excel read failed: ..." exit a failed osascript
@@ -365,21 +340,41 @@ def read_pre_image(habit_col: int, month: int, day: int) -> dict:
             "POST": {}}
 
 
-def build_remeasure_script(month: int, day: int) -> str:
-    """`calculate full`, then the 0分 post-image again (2026-10-22: with Excel's
-    dependency recalc stalled, a plain `calculate` left 0分 unchanged, so 45
-    marks measured {} and were 'reverted'; only `calculate full` recalculates
-    through a stall)."""
-    return f'''tell application "Microsoft Excel"
-    set wb to workbook "{WORKBOOK}"
-    set wf to sheet "0分" of wb
-    set out to ""
-{_row_lookup("fRow", "wf", 2, month, day)}
-    if fRow = 0 then return "ERROR: date {month}/{day} not found in 0分"
-    calculate full
-{_fen_read_block("POST")}
+def _fen_values(b, f_row: int) -> dict[int, float]:
+    """0分 P..Z on one row of the book, as numbers (blank = 0). An error cell
+    is refused: a #REF! read as 0 would be moved as points."""
+    out = {}
+    for c in FEN_COLS:
+        v = b.value("0分", c, f_row)
+        if v is None:
+            out[c] = 0.0
+        elif isinstance(v, (int, float)) and not isinstance(v, bool):
+            out[c] = float(v)
+        else:
+            raise ExcelReadError(f"book 0分!{col_letter(c)}{f_row} is {v!r}, not a number")
     return out
-end tell'''
+
+
+def measure_on_book(habit_col: int, md: str, nv, rows: tuple[int, int], pre0n: str) -> dict:
+    """The 0分 change the mark makes, measured on the Neon book (2026-12-12):
+    load it, read 0分 P..Z, apply the 0n set with bookops (what the daemon's
+    book handler does), let neon.calc recompute, read P..Z again. Nothing is
+    written anywhere; the loaded book is thrown away.
+    → {"PRE", "POST": {16..26: float}, "after": 0n value text after the set}.
+    Raises ExcelReadError when there is no book, its rows are not the ones the
+    daemon resolved, or its 0n cell is not the one the daemon read."""
+    b = neon_book.load()
+    if b is None:
+        raise ExcelReadError("no Neon book on this host (no seed)")
+    n_row, f_row = bookops.find_row(b, "0n", md), bookops.find_row(b, "0分", md)
+    if (n_row, f_row) != tuple(rows):
+        raise ExcelReadError(f"book rows {n_row}/{f_row} for {md} != daemon rows {rows[0]}/{rows[1]}")
+    pre = _fen_values(b, f_row)
+    col = col_letter(habit_col)
+    _, before_value, after_value, _ = bookops.apply(b, "0n", col, n_row, "write", nv)
+    if parse_num(_cell_text(before_value)) != parse_num(pre0n):
+        raise ExcelReadError(f"book 0n!{col}{n_row} = {before_value!r}, daemon read {pre0n!r}")
+    return {"PRE": pre, "POST": _fen_values(b, f_row), "after": _cell_text(after_value)}
 
 
 def revert_landed(stdout: str, pre_raw: str) -> bool:
@@ -406,20 +401,6 @@ def revert_or_die(habit_col: int, n_row: int, pre_raw: str, why: str, where: str
                      "sit on that day. Check the cell; if it is marked, rerun with --move-only.")
 
 
-def parse_script_output(stdout: str) -> dict:
-    d: dict = {"PRE": {}, "POST": {}}
-    for line in stdout.splitlines():
-        parts = line.rstrip("\n").split("\t")
-        tag = parts[0]
-        if tag == "ROWS":
-            d["n_row"], d["f_row"] = int(parts[1]), int(parts[2])
-        elif tag in ("WEIGHT", "PRE0N", "POST0N"):
-            d[tag] = parts[1] if len(parts) > 1 else ""
-        elif tag in ("PRE", "POST"):
-            d[tag][int(parts[1])] = parse_num(parts[2] if len(parts) > 2 else "")
-    return d
-
-
 # --- side effects --------------------------------------------------------------
 def planned_value(pre_raw: str, value: float, vmode: str | None) -> float | None:
     """The 0n cell's new value, or None when a plain mark is already there
@@ -432,24 +413,30 @@ def planned_value(pre_raw: str, value: float, vmode: str | None) -> float | None
     return value
 
 
-def daemon_set(habit_col: int, md: str, value, src: str) -> tuple[bool, str, str]:
+def daemon_set(habit_col: int, md: str, value, src: str, with_before: bool = False):
     """Set the 0n cell through the excel-http daemon (journaled, chain intact;
     2026-11-04: the AppleScript write was invisible to the ledger, so the
     strict check read every /0n mark as typed into 0n). '' clears it.
-    Returns (ok, value now in the cell, error)."""
+    Returns (ok, value now in the cell, error), plus the cell's value before
+    the write when with_before (None when the daemon did not echo it)."""
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     try:
         r = neon_excel.batch_write("0n", [{"col": col_letter(habit_col), "value": value, "mode": "set"}],
                                    date=md, src=src)
     except Exception as e:  # noqa: BLE001
-        return False, "", str(e)
+        return (False, "", str(e), None) if with_before else (False, "", str(e))
     res = (r.get("results") or [{}])[0]
-    return bool(r.get("ok")), str(res.get("value", "")), str(r.get("error") or "")
+    out = (bool(r.get("ok")), str(res.get("value", "")), str(r.get("error") or ""))
+    if with_before:
+        bv = res.get("before_value")
+        return out + (None if bv is None else _cell_text(bv),)
+    return out
 
 
-def save_and_refresh() -> str:
-    ix_run(f'tell application "Microsoft Excel" to save workbook "{WORKBOOK}"', timeout=15.0)
+def refresh_dashboard() -> str:
+    """The dashboard points cache refresher. No `save workbook` first
+    (2026-12-12): writes land in the book, which needs no save."""
     script = str(Path.home() / "i446-monorepo/tools/personal-dashboard/refresh-points-cache.sh")
     host_file = Path.home() / ".claude" / ".host-name"
     on_ix = host_file.exists() and host_file.read_text().strip() == "ix"
@@ -492,6 +479,14 @@ def main() -> int:
     ap.add_argument("--task", help="Todoist id of the habit card this backfill closes: "
                     "its Neon writes journal it ($JMSOURCE_TASK)")
     a = ap.parse_args()
+    if not (a.dry_run or a.move_only) and not neon_excel.IS_IX:
+        # The mark is measured on the Neon book, which lives beside the
+        # daemon on Ix (seed + ledger are per-host files): run it there.
+        r = subprocess.run(["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", "ix",
+                            " ".join(["python3", shlex.quote(str(Path.home() / "i446-monorepo/tools/did/0n-backfill.py"))]
+                                     + [shlex.quote(x) for x in sys.argv[1:]])],
+                           stdin=subprocess.DEVNULL, timeout=300)
+        return r.returncode
     if a.task:
         os.environ["JMSOURCE_TASK"] = a.task
 
@@ -555,19 +550,40 @@ def main() -> int:
     if weight <= 0 and not variable:
         raise SystemExit(f"ERROR: {key!r} has no row-2 weight ({weight}); nothing to move")
 
-    # 1b. write the mark through the daemon, then measure Excel's 0分 change
+    # 1b. measure the mark's 0分 change on the book, guard it, THEN write the
+    # mark through the daemon (2026-12-12: was write, `calculate full` in
+    # Excel, re-read; a lagging mirror measured 0 and the mark was reverted)
     if do_write:
         nv = planned_value(pre0n, value, vmode)
         if nv is not None:
-            ok, now, err = daemon_set(col, past_md, nv, src)
+            try:
+                m = measure_on_book(col, past_md, nv, (r["n_row"], r["f_row"]), pre0n)
+            except (ExcelReadError, ValueError) as e:
+                raise SystemExit(f"ERROR: book measure failed: {e}; nothing written, nothing moved")
+            deltas = compute_deltas(m["PRE"], m["POST"])
+            named = {FEN_NAMES[c]: v for c, v in deltas.items()}
+            if variable:
+                change = parse_num(m["after"]) - parse_num(pre0n)
+                if not deltas_follow_change(deltas, change):
+                    raise SystemExit(f"ERROR: measured 0分 change {named} doesn't follow the 0n change "
+                                     f"{fmt_num(parse_num(pre0n))} → {fmt_num(parse_num(m['after']))} "
+                                     f"for {key}; nothing written, nothing moved")
+            elif not deltas_match_expected(deltas, weight * value, col):
+                raise SystemExit(f"ERROR: measured 0分 change {named} != expected {weight * value} "
+                                 f"for {key}; nothing written, nothing moved")
+            ok, now, err, before = daemon_set(col, past_md, nv, src, with_before=True)
             if not ok:
                 raise SystemExit(f"ERROR: 0n write failed ({err or now}); nothing written, nothing moved")
+            if parse_num(now) != parse_num(m["after"]) or (
+                    before is not None and parse_num(before) != parse_num(pre0n)):
+                # Another write reached the cell between the measure and this
+                # one: the measured change is not what landed. Put back what
+                # the daemon says was there.
+                revert_or_die(col, r["n_row"], pre0n if before is None else before,
+                              f"0n!{col_letter(col)} {past_md}: daemon wrote {before!r} → {now!r}, "
+                              f"the book measured {pre0n!r} → {m['after']!r}", past_md, src)
             r["POST0N"] = now
-            rm = ix_run(build_remeasure_script(target.month, target.day), timeout=90.0)
-            if rm.returncode != 0 or rm.stdout.startswith("ERROR"):
-                revert_or_die(col, r["n_row"], pre0n, f"0分 re-read failed: {rm.stderr or rm.stdout}",
-                              past_md, src)
-            r["POST"] = parse_script_output(rm.stdout)["POST"]
+            r["DELTAS"] = deltas
 
     # 2. plan the move
     if variable and a.dry_run:
@@ -576,22 +592,8 @@ def main() -> int:
         deltas = {}
         out["basis"] = "unmeasured (variable habit: a real run measures the 0分 change and moves it)"
     elif variable:
-        pre, post = parse_num(pre0n), parse_num(r.get("POST0N", ""))
-        change = post - pre
-        deltas = compute_deltas(r["PRE"], r["POST"])
-        if not deltas:
-            # Never trust "no change" on the first read: a stalled recalc
-            # looks exactly like a habit whose points flow only via 1n+.
-            rm = ix_run(build_remeasure_script(target.month, target.day), timeout=90.0)
-            if rm.returncode == 0 and not rm.stdout.startswith("ERROR"):
-                deltas = compute_deltas(r["PRE"], parse_script_output(rm.stdout)["POST"])
-                out["recalc"] = "calculate full (re-measured after no visible change)"
-        if not deltas_follow_change(deltas, change):
-            revert_or_die(col, r["n_row"], pre0n,
-                          "measured 0分 change "
-                          f"{ {FEN_NAMES[c]: v for c, v in deltas.items()} } doesn't follow the "
-                          f"0n change {fmt_num(pre)} → {fmt_num(post)} for {key}", past_md, src)
-        out["basis"] = "measured 0分 delta (variable habit)"
+        deltas = r.get("DELTAS", {})              # measured and guarded on the book in 1b
+        out["basis"] = "measured 0分 delta on the book (variable habit)"
         out["post_0n"] = r.get("POST0N", "")
         if not deltas:
             out["no_daily_points"] = ("no daily 0分 change: this habit's points flow via weekly 1n+, "
@@ -610,8 +612,7 @@ def main() -> int:
         out["basis"] = "row-2 weight (dry-run estimate)"
     else:
         if already_credited(pre0n):
-            # The script skipped the write (guarded in AppleScript). Not an
-            # error: the day is already marked, so its points were credited
+            # The write was skipped (planned_value). Not an error: the day is already marked, so its points were credited
             # when it was marked. Report and award nothing (2026-09-28).
             out.update({"already_credited": True, "moves": [], "points_awarded": 0,
                         "message": (f"credit already taken: 0n!{col_letter(col)} on {past_md} = {pre0n}; "
@@ -619,21 +620,8 @@ def main() -> int:
                                     f"the points still sit on {past_md})")})
             print(json.dumps(out, ensure_ascii=False, indent=2))
             return 0
-        deltas = compute_deltas(r["PRE"], r["POST"])
-        expected = weight * value
-        if not deltas_match_expected(deltas, expected, col):
-            # A stalled dependency recalc reads as "no change": force a full
-            # recalc and measure once more before calling it a mismatch.
-            rm = ix_run(build_remeasure_script(target.month, target.day), timeout=90.0)
-            if rm.returncode == 0 and not rm.stdout.startswith("ERROR"):
-                deltas = compute_deltas(r["PRE"], parse_script_output(rm.stdout)["POST"])
-                out["recalc"] = "calculate full (plain calculate showed no matching change)"
-        if not deltas_match_expected(deltas, expected, col):
-            revert_or_die(col, r["n_row"], pre0n,
-                          "measured 0分 change "
-                          f"{ {FEN_NAMES[c]: v for c, v in deltas.items()} } != expected "
-                          f"{expected} for {key}", past_md, src)
-        out["basis"] = "measured 0分 delta"
+        deltas = r["DELTAS"]                      # measured and guarded on the book in 1b
+        out["basis"] = "measured 0分 delta on the book"
         out["post_0n"] = r.get("POST0N", "")
 
     moves = [{"col": col_letter(c), "name": FEN_NAMES[c], "pts": v} for c, v in deltas.items()]
@@ -646,12 +634,12 @@ def main() -> int:
     if in_place or not moves:
         # Target row IS today: the 0n mark already credited today's 0分 by
         # formula. A back-out/credit pair on the same row would be ledger noise.
-        # No moves (variable habit with no daily 0分 change): just save.
+        # No moves (variable habit with no daily 0分 change): just refresh.
         if in_place:
             out["in_place"] = True
             out["credit"] = {"date": today_md, "ok": True, "note": "credited by formula, no move"}
         try:
-            out["dashboard"] = save_and_refresh()
+            out["dashboard"] = refresh_dashboard()
         except Exception as e:  # noqa: BLE001
             out["dashboard"] = f"ERROR: {e}"
         print(json.dumps(out, ensure_ascii=False, indent=2))
@@ -675,7 +663,7 @@ def main() -> int:
     if a.no_credit:
         out["credit"] = {"date": today_md, "ok": True, "note": "--no-credit: points backed out, none credited"}
         try:
-            out["dashboard"] = save_and_refresh()
+            out["dashboard"] = refresh_dashboard()
         except Exception as e:  # noqa: BLE001
             out["dashboard"] = f"ERROR: {e}"
         print(json.dumps(out, ensure_ascii=False, indent=2))
@@ -693,7 +681,7 @@ def main() -> int:
 
     # 4. save + dashboard
     try:
-        out["dashboard"] = save_and_refresh()
+        out["dashboard"] = refresh_dashboard()
     except Exception as e:  # noqa: BLE001
         out["dashboard"] = f"ERROR: {e}"
     print(json.dumps(out, ensure_ascii=False, indent=2))

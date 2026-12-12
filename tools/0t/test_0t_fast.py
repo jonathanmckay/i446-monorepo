@@ -60,7 +60,7 @@ def test_mark_night_hcmc_targets_entry_day_row():
                       return_value={"ok": True, "row": 180, "value": "", "formula": ""}) as rd, \
          patch.object(zerot_fast.neon_excel, "batch_write",
                       return_value={"ok": True, "row": 180, "results": [{"ok": True}]}) as bw, \
-         patch.object(zerot_fast, "ix_run") as raw:
+         patch.object(zerot_fast, "ix_run", create=True) as raw:
         out = zerot_fast.mark_night_hcmc(35, date(2026, 5, 6))
     assert rd.call_args.kwargs["date"] == "5/6"
     assert bw.call_args.kwargs["row"] == 180
@@ -74,7 +74,7 @@ def test_mark_night_hcmc_daemon_failure_reports_error_and_never_goes_raw():
     down = {"ok": False, "error": "daemon_unreachable", "fallback": True}
     with patch.object(zerot_fast.neon_excel, "read", return_value={"ok": False, "fallback": True}), \
          patch.object(zerot_fast.neon_excel, "batch_write") as bw, \
-         patch.object(zerot_fast, "ix_run") as raw:
+         patch.object(zerot_fast, "ix_run", create=True) as raw:
         out = zerot_fast.mark_night_hcmc(35, date(2026, 5, 6))
     assert "NOT written" in out["error"] and "write" not in out
     bw.assert_not_called()
@@ -83,12 +83,12 @@ def test_mark_night_hcmc_daemon_failure_reports_error_and_never_goes_raw():
         with patch.object(zerot_fast.neon_excel, "read",
                           return_value={"ok": True, "row": 180, "value": "", "formula": ""}), \
              patch.object(zerot_fast.neon_excel, "batch_write", return_value=dict(reply)), \
-             patch.object(zerot_fast, "ix_run") as raw:
+             patch.object(zerot_fast, "ix_run", create=True) as raw:
             out = zerot_fast.mark_night_hcmc(35, date(2026, 5, 6))
         assert reply["error"] in out["error"] and "write" not in out
         raw.assert_not_called()
     with patch.object(zerot_fast.neon_excel, "read", side_effect=OSError("ssh gone")), \
-         patch.object(zerot_fast, "ix_run") as raw:
+         patch.object(zerot_fast, "ix_run", create=True) as raw:
         out = zerot_fast.mark_night_hcmc(35, date(2026, 5, 6))
     assert "ssh gone" in out["error"]
     raw.assert_not_called()
@@ -110,7 +110,7 @@ def test_refresh_points_cache_delegates_to_ix_refresher():
     run by the 30-min relay) also writes __total__/__hcb_kcal__/
     __hcbp_hcbc__/__salat__/__hcmp_min__ for the Wear OS complications — so
     every morning /0t nulled the watch's points/hcb/hcmp complications until
-    the next relay run. There must be exactly one writer: /0t saves Excel,
+    the next relay run. There must be exactly one writer: /0t (no Excel save since 12-12)
     then runs that same script on Ix (over SSH when not already on Ix)."""
     from unittest.mock import MagicMock
 
@@ -122,11 +122,11 @@ def test_refresh_points_cache_delegates_to_ix_refresher():
         r.returncode, r.stdout, r.stderr = 0, "read 3 days; cache now 3 days\n", ""
         return r
 
-    with patch.object(zerot_fast, "ix_run", return_value=None) as ix_run, \
+    with patch.object(zerot_fast, "ix_run", create=True, return_value=None) as ix_run, \
          patch.object(zerot_fast.subprocess, "run", side_effect=fake_run):
         out = zerot_fast.refresh_points_cache()
 
-    assert ix_run.call_count == 1, "Excel must be saved on Ix before the read"
+    assert ix_run.call_count == 0, "no `save workbook`: the book needs no save (2026-12-12)"
     assert len(calls) == 1
     cmd = calls[0]
     assert cmd[0] in ("ssh", "bash")
@@ -146,7 +146,7 @@ def test_refresh_points_cache_raises_when_ix_refresher_fails():
 
     r = MagicMock()
     r.returncode, r.stdout, r.stderr = 1, "", "ERROR: can't connect to the live Neon workbook"
-    with patch.object(zerot_fast, "ix_run", return_value=None), \
+    with patch.object(zerot_fast, "ix_run", create=True, return_value=None), \
          patch.object(zerot_fast.subprocess, "run", return_value=r):
         with pytest.raises(RuntimeError, match="live Neon workbook"):
             zerot_fast.refresh_points_cache()
@@ -467,7 +467,7 @@ def test_mark_night_hcmc_daemon_path_keeps_manual_value_and_writes_number():
     writes = []
     with patch.object(zerot_fast.neon_excel, "read",
                       return_value={"ok": True, "row": 180, "col": "P", "value": "20.0", "formula": "20"}), \
-         patch.object(zerot_fast, "ix_run") as ix_run:
+         patch.object(zerot_fast, "ix_run", create=True) as ix_run:
         out = zerot_fast.mark_night_hcmc(35, date(2026, 5, 6))
     assert out == {"write": "SKIPPED: manual value 20.0 kept, row=180"}
     assert ix_run.call_count == 0
@@ -478,7 +478,7 @@ def test_mark_night_hcmc_daemon_path_keeps_manual_value_and_writes_number():
     with patch.object(zerot_fast.neon_excel, "read",
                       return_value={"ok": True, "row": 180, "col": "P", "value": "", "formula": ""}), \
          patch.object(zerot_fast.neon_excel, "batch_write", side_effect=fake_bw), \
-         patch.object(zerot_fast, "ix_run") as ix_run:
+         patch.object(zerot_fast, "ix_run", create=True) as ix_run:
         out = zerot_fast.mark_night_hcmc(35, date(2026, 5, 6))
     assert out == {"write": "OK: night hcmc=35 row=180"}
     assert writes == [("0n", [{"col": "P", "value": 35}], {"row": 180, "src": "0t night hcmc 2026-05-06", "fallback": False})]
@@ -492,7 +492,7 @@ def test_write_sleep_daemon_only_no_raw_fallback():
         calls.append((sheet, items, kw))
         return {"ok": True, "row": 293, "results": [{"ok": True, "col": "D", "value": "493.0"}]}
     with patch.object(zerot_fast.neon_excel, "batch_write", side_effect=fake_bw), \
-         patch.object(zerot_fast, "ix_run") as ix_run:
+         patch.object(zerot_fast, "ix_run", create=True) as ix_run:
         assert zerot_fast.write_sleep(493, date(2026, 10, 19)) == "OK: sleep=493.0 row=293"
     assert calls == [("0n", [{"col": "D", "value": 493}], {"date": "10/19", "src": "0t sleep", "fallback": False})]
     assert ix_run.call_count == 0
@@ -500,7 +500,7 @@ def test_write_sleep_daemon_only_no_raw_fallback():
     import pytest
     with patch.object(zerot_fast.neon_excel, "batch_write",
                       return_value={"ok": False, "error": "daemon_unreachable", "fallback": True}), \
-         patch.object(zerot_fast, "ix_run") as ix_run:
+         patch.object(zerot_fast, "ix_run", create=True) as ix_run:
         with pytest.raises(RuntimeError, match="sleep NOT written.*daemon_unreachable"):
             zerot_fast.write_sleep(493, date(2026, 10, 19))
     assert ix_run.call_count == 0, "no raw script behind the daemon (2026-11-29)"
@@ -617,7 +617,7 @@ _QUEUED = {"ok": False, "queued": True, "rid": "r1", "error": "queued: ..."}
 
 def test_write_sleep_accepts_a_queued_write_without_the_raw_script():
     with patch.object(zerot_fast.neon_excel, "batch_write", return_value=dict(_QUEUED)) as bw, \
-         patch.object(zerot_fast, "ix_run") as raw:
+         patch.object(zerot_fast, "ix_run", create=True) as raw:
         out = zerot_fast.write_sleep(431, date(2026, 11, 25))
     assert out.startswith("QUEUED: sleep=431")
     raw.assert_not_called()
@@ -630,22 +630,24 @@ def test_write_sleep_raises_and_writes_nothing_when_the_daemon_fails():
                   {"ok": False, "timeout": True, "error": "excel-http timed out"},
                   {"ok": False, "error": "date_not_found"}):
         with patch.object(zerot_fast.neon_excel, "batch_write", return_value=dict(reply)), \
-             patch.object(zerot_fast, "ix_run") as raw:
+             patch.object(zerot_fast, "ix_run", create=True) as raw:
             with pytest.raises(RuntimeError, match="sleep NOT written"):
                 zerot_fast.write_sleep(431, date(2026, 11, 25))
         raw.assert_not_called()
     with patch.object(zerot_fast.neon_excel, "batch_write", side_effect=OSError("ssh gone")), \
-         patch.object(zerot_fast, "ix_run") as raw:
+         patch.object(zerot_fast, "ix_run", create=True) as raw:
         with pytest.raises(RuntimeError, match="ssh gone"):
             zerot_fast.write_sleep(431, date(2026, 11, 25))
     raw.assert_not_called()
 
 
 def test_no_raw_neon_cell_write_left_in_0t_fast():
-    """ix_run survives for `save workbook` alone."""
+    """No AppleScript left at all (2026-12-12): writes go to the book through
+    the daemon, and the book needs no `save workbook`."""
     src = _PATH.read_text()
     assert "set value of" not in src
-    assert src.count("ix_run(") == 1
+    assert "ix_run" not in src and "ix-osa" not in src and 'save workbook "' not in src
+    assert not hasattr(zerot_fast, "ix_run")
 
 
 def test_dock_write_treats_a_queued_append_as_written():
@@ -659,7 +661,7 @@ def test_mark_night_hcmc_queued_write_and_refused_read_do_not_go_raw():
     with patch.object(zerot_fast.neon_excel, "read",
                       return_value={"ok": True, "row": 329, "value": "", "formula": ""}), \
          patch.object(zerot_fast.neon_excel, "batch_write", return_value=dict(_QUEUED)) as bw, \
-         patch.object(zerot_fast, "ix_run") as raw:
+         patch.object(zerot_fast, "ix_run", create=True) as raw:
         out = zerot_fast.mark_night_hcmc(35, date(2026, 11, 24))
     assert out == {"write": "QUEUED: night hcmc=35 row=329"}
     assert bw.call_args.kwargs["fallback"] is False
@@ -667,7 +669,7 @@ def test_mark_night_hcmc_queued_write_and_refused_read_do_not_go_raw():
     with patch.object(zerot_fast.neon_excel, "read",
                       return_value={"ok": False, "error": "queue_pending", "pending": 2}), \
          patch.object(zerot_fast.neon_excel, "batch_write") as bw, \
-         patch.object(zerot_fast, "ix_run") as raw:
+         patch.object(zerot_fast, "ix_run", create=True) as raw:
         out = zerot_fast.mark_night_hcmc(35, date(2026, 11, 24))
     assert out["write"].startswith("SKIPPED: Neon writes are queued")
     bw.assert_not_called()

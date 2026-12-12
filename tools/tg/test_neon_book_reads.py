@@ -170,3 +170,19 @@ def test_publish_loop_writes_on_settled_change_and_skips_repeats(tmp_path, monke
     monkeypatch.setattr(nbr, "write_snapshot", lambda body: wrote.append(body["points"]))
     nbr.publish_loop(today=lambda: DAY, sleep=lambda _: None, iterations=6)
     assert wrote == ["a", "b"]
+
+
+def test_publish_loop_exits_when_its_parent_is_gone(monkeypatch):
+    """2026-12-12: launchd runs the loop under `ssh localhost`; a loop whose
+    ssh had been restarted on 12-08 lived on as an orphan and kept overwriting
+    the snapshot in its old shape, so the bar off Ix never got the weekly
+    Daily Dozen. The loop stops at the first tick after its parent changes."""
+    monkeypatch.setattr(nbr, "ledger_key", lambda: 1)
+    monkeypatch.setattr(nbr, "loaded_key", lambda: None)
+    monkeypatch.setattr(nbr, "build_snapshot", lambda day: {"day": DAY.isoformat(), "points": "a"})
+    wrote = []
+    monkeypatch.setattr(nbr, "write_snapshot", lambda body: wrote.append(body["points"]))
+    parents = iter([500, 500, 500, 1, 1, 1, 1])              # start, two ticks, then orphaned
+    ticks = []
+    nbr.publish_loop(today=lambda: DAY, sleep=lambda _: ticks.append(1), iterations=6, ppid=lambda: next(parents))
+    assert len(ticks) == 2 and wrote == ["a"]

@@ -26,14 +26,6 @@ from zoneinfo import ZoneInfo
 # Imports from project
 # ---------------------------------------------------------------------------
 
-# ix_osa
-_IX_PATH = Path.home() / ".claude/skills/_lib/ix-osa.py"
-_IX_SPEC = importlib.util.spec_from_file_location("ix_osa", _IX_PATH)
-_ix_mod = importlib.util.module_from_spec(_IX_SPEC)
-sys.modules["ix_osa"] = _ix_mod
-_IX_SPEC.loader.exec_module(_ix_mod)
-ix_run = _ix_mod.run
-
 # toggl client-side throttle — shared (fcntl-locked) state file across every
 # process that hits Toggl, so this standalone script can't burst past the others
 # and trip the free-tier limit. Loaded by path (it has no relative imports).
@@ -51,8 +43,8 @@ HCMC_PROJECT_ID = 109932707
 
 # 0分 writes go through the excel-http daemon (lib/neon/excel) so they land in
 # the audit ledger — same ban as did-fast.py: raw AppleScript 0分 writes are
-# prohibited. 0n goes the same way (no raw fallback since 2026-11-29); ix_run
-# is left for `save workbook` only.
+# prohibited. 0n goes the same way (no raw fallback since 2026-11-29). No
+# AppleScript at all since 2026-12-12: the book needs no `save workbook`.
 sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib"))
 from neon import excel as neon_excel  # noqa: E402
 import sleep_sync  # noqa: E402  Apple Watch sleep → 睡觉 (lib/sleep_sync.py)
@@ -465,12 +457,9 @@ def refresh_points_cache() -> str:
     morning /0t overwrote the full cache with the key-poor one and the
     watch's points/hcb/hcmp complications went null until the next relay
     run — and permanently whenever the relay was late (bug 2026-09-19).
-    One writer now: the same script, same host, same shape. Excel is saved
-    first so the live-workbook read reflects the 0t writes just made.
+    One writer now: the same script, same host, same shape. No Excel save
+    first (2026-12-12): writes land in the book, which needs none.
     """
-    save_script = 'tell application "Microsoft Excel" to save workbook "Neon分v12.2.xlsx"'
-    ix_run(save_script, timeout=15.0)
-
     script = str(Path.home() / "i446-monorepo/tools/personal-dashboard/refresh-points-cache.sh")
     host_file = Path.home() / ".claude" / ".host-name"
     on_ix = host_file.exists() and host_file.read_text().strip() == "ix"

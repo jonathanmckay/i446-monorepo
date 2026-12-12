@@ -376,17 +376,26 @@ def write_snapshot(body: dict, path=None) -> None:
     os.replace(tmp, path)
 
 
-def publish_loop(tick=0.5, today=None, sleep=time.sleep, iterations=None) -> None:
+def publish_loop(tick=0.5, today=None, sleep=time.sleep, iterations=None, ppid=os.getppid) -> None:
     """Ix daemon: publish whenever the ledger key settles on a new value, the
     day changes, or the heartbeat is due; skip writes whose content is
-    unchanged otherwise (each write is a Syncthing version)."""
+    unchanged otherwise (each write is a Syncthing version).
+
+    Exits once its parent is gone. launchd runs it under `ssh localhost`; when
+    that ssh was restarted the loop lived on as an orphan, and a loop started
+    2026-12-08 kept overwriting the snapshot in its old shape for four days
+    (2026-12-12: the bar off Ix stayed on the pre-week Daily Dozen)."""
     today = today or (lambda: dt.date.today())
+    parent = ppid()
     last_body = None
     last_at = 0.0
     prev = shown = None
     n = 0
     while iterations is None or n < iterations:
         n += 1
+        if ppid() != parent:
+            print("neon-strip: parent gone, exiting", file=sys.stderr, flush=True)
+            return
         key = ledger_key()
         stable, prev = key == prev, key
         due = time.monotonic() - last_at >= HEARTBEAT_S
