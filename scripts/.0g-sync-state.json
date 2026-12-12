@@ -1,14 +1,5 @@
 {
   "version": 1,
-  "tasks": {
-    "cos progress": {
-      "todoist_id": "6j8jjFP4prm9Wjq2",
-      "minutes": 20
-    },
-    "hpm sent": {
-      "todoist_id": "6j8jjFQCFrPw7FQ2",
-      "minutes": 40
-    }
-  },
-  "last_sync": "2026-12-12T03:55:00.789056-08:00"
+  "tasks": {},
+  "last_sync": "2026-12-12T04:00:08.947854-08:00"
 }
