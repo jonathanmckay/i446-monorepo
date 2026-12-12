@@ -1,0 +1,203 @@
+"""Book-primary writes (NEON_WRITE_BACKEND=book) and the Excel mirror, built
+2026-12-12 and OFF in production. The book is a real lib/neon/book.load()
+over a temp seed and a temp SQLite ledger; Excel is a fake that raises if a
+request ever reaches it. Nothing here touches Excel or the real ledger."""
+from __future__ import annotations
+
+import datetime as dt
+import importlib.util
+import json
+import os
+import pickle
+import subprocess
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.normpath(os.path.join(HERE, "..", "..", "lib")))
+
+ROW = 321
+
+
+def _load_server(tmp_path, monkeypatch, env=None):
+    monkeypatch.setenv("NEON_DB", str(tmp_path / "neon.db"))
+    for k, v in (env or {}).items():
+        monkeypatch.setenv(k, v)
+    for k in [k for k in sys.modules if k == "neon" or k.startswith("neon.")]:
+        del sys.modules[k]
+    spec = importlib.util.spec_from_file_location("excel_http_server_bk", os.path.join(HERE, "server.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+@pytest.fixture()
+def bk(tmp_path, monkeypatch):
+    m = _load_server(tmp_path, monkeypatch, {"NEON_WRITE_BACKEND": "book"})
+    from neon import book, calc
+    assert m.BOOK_PRIMARY
+    today = dt.date.today()
+    d = calc.serial(today)
+    cells = {("0分", 2, ROW - 1): d - 1, ("0分", 2, ROW): d, ("0分", 4, ROW): "=SUM(P321:Y321)",
+             ("0分", 18, ROW): "='0n'!BK324", ("0n", 3, 324): d, ("0n", 63, 324): 40.0,
+             ("1n+", 2, 50): 11.3, ("1n+", 3, 50): 20.0}
+    then = dt.datetime.now() - dt.timedelta(hours=1)
+    seed = tmp_path / "seed.pickle"
+    seed.write_bytes(pickle.dumps({"meta": {"version": book.SEED_VERSION, "src": "t", "src_mtime": then.timestamp(),
+                                            "saved": then.isoformat(timespec="seconds")},
+                                   "cells": cells, "arrays": {}, "cached": {}}))
+    real_load = book.load
+    monkeypatch.setattr(m.neon_book, "load", lambda *a, **k: real_load(seed, db_path=tmp_path / "neon.db"))
+    m.LEDGER_DIR = str(tmp_path / "jsonl")
+    m.CHAIN_INDEX.clear(); m.IDEM_INDEX.clear(); m.APPLIED.clear()
+
+    def no_excel(script):
+        raise AssertionError("a book-primary request touched Excel")
+    monkeypatch.setattr(m, "osascript", no_excel)
+    m.md = f"{today.month}/{today.day}"
+    m.tmp = tmp_path
+    return m
+
+
+def jsonl(m):
+    d = m.LEDGER_DIR
+    out = []
+    for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+        out += [json.loads(x) for x in open(os.path.join(d, n)) if x.strip()]
+    return out
+
+
+def events(m):
+    import sqlite3
+    c = sqlite3.connect(str(m.tmp / "neon.db"))
+    try:
+        return c.execute("SELECT col, after_formula FROM events ORDER BY id").fetchall()
+    finally:
+        c.close()
+
+
+def test_defaults_are_off(tmp_path, monkeypatch):
+    monkeypatch.delenv("NEON_WRITE_BACKEND", raising=False)
+    monkeypatch.delenv("NEON_EXCEL_MIRROR", raising=False)
+    m = _load_server(tmp_path, monkeypatch)
+    assert (m.BOOK_PRIMARY, m.EXCEL_MIRROR, m.WRITE_SHADOW) == (False, False, None)
+    m = _load_server(tmp_path, monkeypatch, {"NEON_WRITE_BACKEND": "shadow"})
+    assert not m.BOOK_PRIMARY and m.WRITE_SHADOW is not None
+
+
+def test_append_goes_to_the_book_and_the_ledger_not_excel(bk):
+    r = bk._run_write("/append", {"sheet": "0分", "col": "R", "date": bk.md, "value": "+15", "src": "t"})
+    assert r == {"ok": True, "row": ROW, "col": "R", "value": "55.0", "formula": "='0n'!BK324+15", "chain": "new"}
+    r = bk._run_write("/append", {"sheet": "0分", "col": "R", "date": bk.md, "value": "+5", "src": "t"})
+    assert r["formula"] == "='0n'!BK324+15+5" and r["value"] == "60.0" and r["chain"] == "ok"
+    e = jsonl(bk)[-1]
+    assert (e["backend"], e["before"], e["after"], e["before_value"]) == ("book", "='0n'!BK324+15",
+                                                                          "='0n'!BK324+15+5", "55.0")
+    assert [x[1] for x in events(bk)] == ["='0n'!BK324+15", "='0n'!BK324+15+5"]
+    assert bk.neon_book.load().value("0分", 4, ROW) == 60.0            # the total moved
+
+
+def test_write_batch_write_and_week_labels(bk):
+    assert bk._run_write("/write", {"sheet": "0分", "col": "P", "row": ROW, "value": "12"})["value"] == "12.0"
+    r = bk._run_write("/batch_write", {"sheet": "0分", "date": bk.md, "writes": [
+        {"col": "P", "value": 3, "mode": "add"}, {"col": "Q", "value": "=1+1"},
+        {"col": "S", "value": "fine", "mode": "text"}, {"col": "T", "value": "+4", "mode": "append"}]})
+    assert r["ok"] and [x["formula"] for x in r["results"]] == ["15", "=1+1", "fine", "=4"]
+    assert r["results"][0]["before_value"] == "12.0" and r["results"][0]["mode"] == "add"
+    assert bk.neon_book.load().value("0分", 4, ROW) == 15 + 2 + 4 + 40
+    r = bk._run_write("/batch_write", {"sheet": "1n+", "date": "11.3", "writes": [{"col": "C", "value": "+5",
+                                                                                 "mode": "append"}]})
+    assert r["row"] == 50 and r["results"][0]["formula"] == "=20+5"
+    e = jsonl(bk)[-1]
+    assert e["date"] is None and e["week"] == "11.3"
+    assert bk._run_write("/write", {"sheet": "0分", "col": "P", "date": "2/30", "value": "1"})["error"] \
+        == "date_not_found_or_missing_target"
+
+
+def test_idem_duplicate_is_read_from_the_book(bk):
+    body = {"sheet": "0分", "col": "R", "date": bk.md, "value": "+25", "idem": "k1"}
+    first = bk._run_write("/append", dict(body))
+    again = bk._run_write("/append", dict(body))
+    assert again["dup"] and again["formula"] == first["formula"]
+    assert len(events(bk)) == 1
+
+
+def test_store_order_a_ledger_failure_records_nothing(bk, monkeypatch):
+    """The 12-12 critique: the SQLite ledger (what the book replays) goes
+    first, in one transaction per request. If it fails, no JSONL line, no
+    chain/idem/applied index entry, no event: the request is cleanly retryable."""
+    real = bk.neon_ledger.record
+    calls = {"n": 0}
+
+    def flaky(entry, conn=None):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("database is locked")
+        return real(entry, conn)
+    monkeypatch.setattr(bk.neon_ledger, "record", flaky)
+    body = {"sheet": "0分", "date": bk.md, "appends": [{"col": "R", "value": "+1", "idem": "a"},
+                                                       {"col": "S", "value": "+2"}]}
+    with pytest.raises(bk.LedgerDown):
+        bk._run_write("/batch", body)
+    assert jsonl(bk) == [] and events(bk) == [] and not bk.IDEM_INDEX and not bk.CHAIN_INDEX
+    r = bk._run_write("/batch", body)                    # the retry applies both, once
+    assert r["ok"] and [x["formula"] for x in r["results"]] == ["='0n'!BK324+1", "=2"]
+    assert len(events(bk)) == 2 and len(jsonl(bk)) == 2
+
+
+def test_queue_keeps_a_ledger_failure_pending_and_drains_it(bk, monkeypatch):
+    bk.QUEUE_ENABLED = True
+    bk.INTENTS = bk.intents_store.Intents(str(bk.tmp / "intents.jsonl"))
+    real = bk.neon_ledger.record
+    state = {"down": True}
+
+    def gate(entry, conn=None):
+        if state["down"]:
+            raise RuntimeError("disk I/O error")
+        return real(entry, conn)
+    monkeypatch.setattr(bk.neon_ledger, "record", gate)
+    status, res = bk.queued_write("/append", {"sheet": "0分", "col": "R", "date": bk.md, "value": "+9", "rid": "x"})
+    assert status == 503 and res["queued"] and res["error"] == "ledger_error"
+    assert bk.INTENTS.stats()["pending"] == 1
+    state["down"] = False
+    assert bk.drain_locked() == 1
+    assert bk.INTENTS.stats()["pending"] == 0 and [x[1] for x in events(bk)] == ["='0n'!BK324+9"]
+    assert jsonl(bk)[-1]["intent"]
+
+
+def test_ack_reads_the_book_and_reconcile_is_off(bk):
+    bk._run_write("/write", {"sheet": "0分", "col": "P", "row": ROW, "value": "7"})
+    r = bk._run_write("/ack", {"sheet": "0分", "col": "P", "row": ROW, "note": "checked"})
+    assert r["ok"] and r["formula"] == "7" and r["value"] == "7.0"
+    assert bk._run_write("/ack", {"sheet": "0分", "col": "P", "row": ROW})["error"] == "ack_requires_note"
+    assert bk._run_write("/reconcile", {"sheet": "0分", "date": bk.md, "cols": ["P"]})["error"] == "book_primary"
+
+
+# ── mirror ───────────────────────────────────────────────────────────────────
+
+def test_mirror_copies_book_writes_from_its_position_and_stops_on_failure(bk, monkeypatch):
+    bk.MIRROR_POS = str(bk.tmp / "mirror.json")
+    bk._run_write("/append", {"sheet": "0分", "col": "R", "date": bk.md, "value": "+1"})   # before the mirror existed
+    sent = []
+    fail = {"on": False}
+
+    def fake(script):
+        if fail["on"]:
+            return 1, "", "Microsoft Excel got an error (-1712)"
+        sent.append(script)
+        return 0, "", ""
+    monkeypatch.setattr(bk, "osascript", fake)
+    assert bk.mirror_pass() == 0                          # first start: history is not replayed
+    monkeypatch.setattr(bk, "osascript", lambda s: (_ for _ in ()).throw(AssertionError("no Excel")))
+    bk._run_write("/append", {"sheet": "0分", "col": "R", "date": bk.md, "value": "+2"})
+    bk._run_write("/write", {"sheet": "0分", "col": "S", "row": ROW, "value": 'say "hi"'})
+    bk.journal({"ts": "2026-12-12T07:00:00", "kind": "baseline", "sheet": "0分", "col": "Z", "row": 1, "after": "x"})
+    monkeypatch.setattr(bk, "osascript", fake)
+    fail["on"] = True
+    assert bk.mirror_pass() == 0 and bk.MIRROR_STATE["behind"] == 2
+    fail["on"] = False
+    assert bk.mirror_pass() == 2
+    assert 'set formula of theCell to "=\'0n\'!BK324+1+2"' in sent[0] and 'cell ("R321")' in sent[0]
+    assert 'set value of theCell to "say \\"hi\\""' in sent[1]
+    assert bk.mirror_pass() == 0 and len(sent) == 2        # idempotent position: nothing twice

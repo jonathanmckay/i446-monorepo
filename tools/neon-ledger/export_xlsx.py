@@ -43,6 +43,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import pickle
 import shutil
 import sqlite3
 import sys
@@ -54,6 +55,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 from neon import book, calc, ledger  # noqa: E402
 
 OUT = book.SRC.with_name("Neon分v14-export.xlsx")
+# What the published export held (write backend 2026-12-12, for the v14
+# backport): every cell's content, the newest write folded in, the ledger's
+# max events.id read BEFORE the book was loaded (so "nothing journaled since"
+# errs towards refusing), and the file's mtime as published. Never beside the
+# xlsx: OneDrive would sync it.
+BASE = Path(os.environ.get("NEON_V14_BASE") or Path.home() / ".local/share/neon/v14-export-base.pickle")
+EDIT_SLACK_S = 2
 LOG = Path(os.environ.get("NEON_EXPORT_LOG") or Path.home() / ".cache/neon-rules/export-v14.jsonl")
 
 
@@ -125,12 +133,63 @@ def differences(live, exported: Path, limit: int = 20) -> list:
             for k, x, y in sorted(bad, key=lambda t: str(t[0]))[:limit]] if bad else []
 
 
-def export(src: Path = book.SRC, out: Path = OUT, db_path=None) -> dict:
+def max_event_id(db_path=None) -> int:
+    p = Path(db_path or ledger.DB_PATH)
+    if not p.exists():
+        return 0
+    conn = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=30.0)
+    try:
+        return conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+    finally:
+        conn.close()
+
+
+def read_base(path: Path = None) -> dict:
+    try:
+        with open(path or BASE, "rb") as f:
+            d = pickle.load(f)
+        return d if isinstance(d, dict) and "cells" in d else None
+    except (OSError, pickle.UnpicklingError, EOFError):
+        return None
+
+
+def edited_since_export(out: Path, base_path: Path) -> bool:
+    """The published file was saved by someone (JM in Excel) after we wrote it."""
+    base = read_base(base_path)
+    if base is None or base.get("out") != str(out) or not Path(out).exists():
+        return False
+    return Path(out).stat().st_mtime > float(base.get("out_mtime") or 0) + EDIT_SLACK_S
+
+
+def save_base(path: Path, live, out: Path, event_id: int) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(".part")
+    with open(part, "wb") as f:
+        pickle.dump({"cells": live.cells, "through": live.through, "max_event_id": event_id,
+                     "exported": dt.datetime.now().isoformat(timespec="seconds"), "out": str(out),
+                     "out_mtime": Path(out).stat().st_mtime}, f, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(part, path)
+
+
+def export(src: Path = book.SRC, out: Path = OUT, db_path=None, base_path: Path = None) -> dict:
+    """base_path: where to record what was published (default BASE, but only
+    for the real OUT; a test or dry run to another path records nothing)."""
     t0 = time.time()
     res = {"ts": dt.datetime.now().isoformat(timespec="seconds"), "src": str(src), "out": str(out),
            "published": False}
+    if base_path is None and Path(out) == OUT:
+        base_path = BASE
+    # Only once the book is primary: until then v12.2 is where JM edits and
+    # v14 is a pure backup, replaced whole as before.
+    if base_path is not None and book.book_primary() and edited_since_export(Path(out), Path(base_path)):
+        # JM saved the export in Excel: overwriting it would destroy his edits.
+        res["error"] = "the export was edited since it was published; run backport.py diff, then apply or release"
+        res["edited"] = True
+        return res
     tmp = Path(tempfile.mkdtemp(prefix="neon-export-"))
     try:
+        event_id = max_event_id(db_path)
         copy = tmp / "src.xlsx"
         before = Path(src).stat().st_mtime
         shutil.copy2(src, copy)                  # keeps the mtime: the replay starts from it
@@ -139,12 +198,19 @@ def export(src: Path = book.SRC, out: Path = OUT, db_path=None) -> dict:
             return res
         seed_path = tmp / "seed.pickle"          # private: never the shared book.SEED
         meta = book.seed(copy, seed_path)
-        live = book.load(seed_path, db_path=db_path, today=dt.date.today())
+        if book.book_primary():
+            # The book is primary: the workbook is only the template (formats,
+            # widths). Its last save may lag the journal, so the cells come
+            # from the shared book, never from "this save + writes since".
+            live = book.load(db_path=db_path, today=dt.date.today())
+            res["from"] = "book"
+        else:
+            live = book.load(seed_path, db_path=db_path, today=dt.date.today())
         if live is None:
             res["error"] = "no book"
             return res
         since = dt.datetime.fromtimestamp(meta["src_mtime"] - book.MARGIN_S).isoformat(timespec="seconds")
-        want = journaled_since(since, db_path)
+        want = 0 if res.get("from") == "book" else journaled_since(since, db_path)
         if live.applied + len(live.unknown) < want:
             res["error"] = "the ledger holds %d writes since %s, the book replayed %d" % (
                 want, since, live.applied + len(live.unknown))
@@ -167,6 +233,9 @@ def export(src: Path = book.SRC, out: Path = OUT, db_path=None) -> dict:
         shutil.copyfile(built, part)
         os.replace(part, out)
         res.update(published=True, bytes=out.stat().st_size)
+        if base_path is not None:
+            save_base(Path(base_path), live, out, event_id)
+            res["base"] = {"max_event_id": event_id, "through": live.through}
         return res
     except Exception as e:  # noqa: BLE001  a failed backup must say why, never half-publish
         res["error"] = "%s: %s" % (type(e).__name__, e)

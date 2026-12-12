@@ -113,3 +113,24 @@ backend, format, value, lookup, drift, reapply, blind, dup, rejected, excel_fail
 counts by day `~/.cache/neon-rules/write-shadow-counts.json`; each distinct difference once in
 `~/.cache/neon-rules/write-shadow.jsonl`. Causes are listed in `write_backend.py`. Any other
 value of the key is ignored with a stderr line: the book-primary backend is not built yet.
+
+## Book-primary writes and the Excel mirror (built 1.18.0, OFF)
+
+`NEON_WRITE_BACKEND=book` routes `/append /write /batch /batch_write /ack /reconcile` to the
+`book_*` handlers in `server.py`: a fresh `book.load()`, `bookops.find_row` / `apply`, the same
+reply shape with Excel's text forms. Store order: `book_commit` records the request's entries
+in the semantic SQLite ledger in ONE transaction first (what `book.load()` replays); any failure
+raises `LedgerDown`, nothing is recorded (no JSONL, no chain/idem/applied index), and with the
+queue on the intent stays pending and is replayed. Then the JSONL lines through `journal()`.
+`/reconcile` answers `book_primary` (off); `/ack` blesses the book's content. Excel is not
+touched on the request path.
+
+`NEON_EXCEL_MIRROR=1` (book mode only): a thread copies each `backend: "book"` journal line's
+whole-cell result into v12.2 every 10 s, events off, from a position in
+`~/.local/share/neon/excel-mirror.json` (first start = end of the journal, no history). Stops
+at the first failure and retries; idempotent. `/health` → `writes.mode: "book"`, `mirror`.
+
+Marker `~/.local/share/neon/book-primary` (cross-process): `book.seed()` refuses the shared seed,
+`book_check.py --reseed` logs `reseed_refused`, `export-v14.sh` runs `book_check.py checkpoint`
+each block, the export takes cells from the shared book and will not overwrite a v14 JM has
+saved (`tools/neon-ledger/backport.py`). Runbook: the plan doc, "2026-12-12: write backend".

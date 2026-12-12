@@ -79,3 +79,34 @@ def test_no_seed_and_no_ledger(tmp_path, seedfile):
     b = book.load(seedfile, db_path=tmp_path / "nope.db")
     assert b.applied == 0 and b.value("0分", ci("D"), 6) == 13.0
     assert not (tmp_path / "nope.db").exists()
+
+
+def test_seed_refuses_the_shared_seed_once_the_book_is_primary(tmp_path, monkeypatch):
+    """Write backend, 2026-12-12: with the marker present a reseed from the
+    workbook would adopt a lagging mirror; only checkpoint() moves the seed."""
+    monkeypatch.setattr(book, "SEED", tmp_path / "seed.pickle")
+    monkeypatch.setattr(book, "PRIMARY_MARKER", tmp_path / "book-primary")
+    assert not book.book_primary()
+    (tmp_path / "book-primary").touch()
+    with pytest.raises(book.BookPrimary):
+        book.seed(tmp_path / "nonexistent.xlsx", tmp_path / "seed.pickle")
+    with pytest.raises(FileNotFoundError):            # a private seed path is not guarded
+        book.seed(tmp_path / "nonexistent.xlsx", tmp_path / "private.pickle")
+    with pytest.raises(FileNotFoundError):            # force passes the guard
+        book.seed(tmp_path / "nonexistent.xlsx", tmp_path / "seed.pickle", force=True)
+
+
+def test_checkpoint_folds_the_journal_into_the_seed(seedfile, db, tmp_path):
+    _w(db, "2026-11-22T07:52:00", "0分", "P", 6, "=13+4", "=13+4", after_value="17.0")
+    _w(db, "2026-11-22T07:53:00", "0分", "Q", 6, "+10", "=0+10", kind="append", after_value="10.0")
+    out = tmp_path / "cp.pickle"
+    meta = book.checkpoint(out, seedfile, conn=db)
+    assert meta["src"] == "checkpoint" and meta["through"] == "2026-11-22T07:53:00" and meta["folded"] == 2
+    b = book.load(out, conn=db)                      # re-applying the margin is harmless
+    assert b.value("0分", ci("D"), 6) == 27.0
+    d = book.read_seed(out)
+    assert d["cells"][("0分", ci("P"), 6)] == "=13+4"
+    # a write the journal has no content for blocks a checkpoint
+    _w(db, "2026-11-22T07:55:00", "0分", "P", 6, "+1", None, kind="append")
+    with pytest.raises(RuntimeError):
+        book.checkpoint(tmp_path / "cp2.pickle", seedfile, conn=db)

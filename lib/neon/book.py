@@ -46,8 +46,40 @@ WEEK_COL = {"1n+": "B", "1分+1s": "A", "i9+m5x2": "A"}
 _WRITE_KINDS = ("set", "credit", "credit_ref", "text", "lock")
 
 
-def seed(src: Path = SRC, out: Path = SEED) -> dict:
-    """Snapshot the saved workbook into the seed file. Returns its meta."""
+# Book-primary marker (write backend, 2026-12-12). While this file exists the
+# book, not Excel, holds the truth: a reseed of the shared SEED from a
+# workbook (book_check.py --reseed, janus's 30-min trigger) would adopt a
+# mirror that may lag and drop every write journaled before its save, so
+# seed() refuses it and checkpoint() is the only way the seed moves. Absent
+# (today) = nothing changes. A file, not an env var: janus never sees the
+# daemon's environment.
+PRIMARY_MARKER = Path(os.environ.get("NEON_BOOK_PRIMARY_MARKER")
+                      or Path.home() / ".local/share/neon/book-primary")
+
+
+class BookPrimary(RuntimeError):
+    """The shared seed may not be taken from a workbook: the book is primary."""
+
+
+def book_primary() -> bool:
+    return PRIMARY_MARKER.exists()
+
+
+def _is_shared_seed(out: Path) -> bool:
+    try:
+        return Path(out).resolve() == Path(SEED).resolve()
+    except OSError:
+        return False
+
+
+def seed(src: Path = SRC, out: Path = SEED, force: bool = False) -> dict:
+    """Snapshot the saved workbook into the seed file. Returns its meta.
+    Refused (BookPrimary) for the shared SEED once the book is primary,
+    unless `force` (the v14 backport's structural reseed, which first checks
+    that nothing was journaled since the export)."""
+    if not force and book_primary() and _is_shared_seed(out):
+        raise BookPrimary("the book is primary (%s): the seed moves by checkpoint(), not from %s"
+                          % (PRIMARY_MARKER, src))
     src = Path(src)
     mtime = src.stat().st_mtime
     tmp = Path(tempfile.mkdtemp(prefix="neon-book-"))
@@ -67,6 +99,39 @@ def seed(src: Path = SRC, out: Path = SEED) -> dict:
         pickle.dump({"meta": meta, "cells": book.cells, "arrays": book.arrays, "cached": cached,
                      "dates": book.dates}, f,
                     protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(part, out)
+    return meta
+
+
+def checkpoint(out: Path = SEED, seed_path: Path = SEED, conn: Optional[sqlite3.Connection] = None,
+               db_path: Optional[Path] = None) -> Optional[dict]:
+    """Write the live book itself as the seed: the seed's cells + every
+    journaled write, folded. The book-primary replacement for reseeding from
+    Excel, so load() keeps replaying a short tail. `src_mtime` is the newest
+    write folded in (load re-applies MARGIN_S before it, harmless: a
+    journaled write carries whole-cell content). Refuses while a journaled
+    write without content sits in the tail. None without a seed."""
+    b = load(seed_path, conn, db_path)
+    if b is None:
+        return None
+    if b.unknown:
+        raise RuntimeError("%d journaled write(s) without content since the seed; not checkpointing"
+                           % len(b.unknown))
+    through = b.through or b.meta.get("through")
+    mtime = _dt.datetime.fromisoformat(through).timestamp() if through else b.meta["src_mtime"]
+    old = read_seed(seed_path) or {}
+    meta = {"version": SEED_VERSION, "src": "checkpoint", "src_mtime": mtime,
+            "saved": _dt.datetime.fromtimestamp(mtime).isoformat(timespec="seconds"),
+            "through": through, "cells": len(b.cells), "formulas": len(old.get("cached") or {}),
+            "previous": b.meta.get("saved"), "folded": b.applied}
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    part = out.with_suffix(".part")
+    with open(part, "wb") as f:
+        # `cached` (Excel's own formula values) is kept from the old seed for
+        # book_check; after a checkpoint it is history, not a gate.
+        pickle.dump({"meta": meta, "cells": b.cells, "arrays": b.arrays, "cached": old.get("cached") or {},
+                     "dates": b.dates}, f, protocol=pickle.HIGHEST_PROTOCOL)
     os.replace(part, out)
     return meta
 

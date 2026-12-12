@@ -15,5 +15,9 @@ set -uo pipefail
 # ~/.cache/neon-rules/range-probe.jsonl and never fails the export.
 ssh -o BatchMode=yes -o ConnectTimeout=20 ix \
   '/usr/bin/python3 ~/i446-monorepo/tools/neon-ledger/range_probe.py run >/dev/null 2>&1 || true'
+# Once the book is primary (2026-12-12 write backend) the seed moves by
+# checkpoint only; fold the journal in every block so book.load() stays short.
+ssh -o BatchMode=yes -o ConnectTimeout=20 ix \
+  '[ -e ~/.local/share/neon/book-primary ] && /usr/bin/python3 ~/i446-monorepo/tools/neon-ledger/book_check.py checkpoint >/dev/null 2>&1; true'
 exec ssh -o BatchMode=yes -o ConnectTimeout=20 ix \
   '/usr/bin/python3 ~/i446-monorepo/tools/neon-ledger/export_xlsx.py && /usr/bin/python3 ~/i446-monorepo/tools/neon-ledger/export_rotate.py'

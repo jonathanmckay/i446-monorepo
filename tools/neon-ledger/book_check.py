@@ -11,6 +11,10 @@
         --reseed          then move the seed up to this save, clean or not
                           (a difference is logged first: it is a hand edit)
   book_check.py status    the seed's age and what the replay would apply
+  book_check.py checkpoint  fold the journal into the seed (book.checkpoint);
+                          the only way the seed moves once the book is
+                          primary (~/.local/share/neon/book-primary), when a
+                          reseed from the workbook is refused
 
 Read-only towards Excel, the daemon and the ledger. Exit 0 clean, 1 differs,
 2 no seed / no workbook. Appends one line per check to
@@ -110,20 +114,25 @@ def check(src: Path, seed_path: Path, limit: int = 20) -> dict:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", choices=["seed", "check", "status"])
+    ap.add_argument("cmd", choices=["seed", "check", "status", "checkpoint"])
     ap.add_argument("--src", type=Path, default=book.SRC)
     ap.add_argument("--seed", type=Path, default=book.SEED)
     ap.add_argument("--reseed", action="store_true")
     ap.add_argument("-n", type=int, default=20)
     a = ap.parse_args(argv)
-    if a.cmd != "status" and not a.src.exists():
+    if a.cmd not in ("status", "checkpoint") and not a.src.exists():
         print(f"no workbook at {a.src}", file=sys.stderr)
         return 2
     box: dict = {}
 
     def work():
-        if a.cmd == "seed":
-            box["out"] = book.seed(a.src, a.seed)
+        if a.cmd == "checkpoint":
+            box["out"] = book.checkpoint(a.seed, a.seed) or {"error": "no seed"}
+        elif a.cmd == "seed":
+            try:
+                box["out"] = book.seed(a.src, a.seed)
+            except book.BookPrimary as e:
+                box["out"] = {"error": "refused", "detail": str(e)}
         elif a.cmd == "status":
             live = book.load(a.seed)
             box["out"] = {"error": "no seed"} if live is None else {
@@ -135,7 +144,10 @@ def main(argv=None) -> int:
                 # Clean or not: while Excel is still the workbook, what it
                 # saved is the truth, and a difference is a hand edit to adopt
                 # (it stays in the log line above the reseed).
-                r["reseeded"] = book.seed(a.src, a.seed)["saved"]
+                try:
+                    r["reseeded"] = book.seed(a.src, a.seed)["saved"]
+                except book.BookPrimary as e:
+                    r["reseed_refused"] = str(e)      # the book is primary: checkpoint, not reseed
             box["out"] = r
 
     threading.stack_size(512 * 1024 * 1024)      # date columns chain a row per day
