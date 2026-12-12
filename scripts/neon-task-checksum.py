@@ -89,6 +89,10 @@ ALIASES = {
 # cross-checks them). Points for these come from the timer, not 0n row 2.
 VARIABLE_0N = {"xk20", "xk22", "xk26", "xk88", "冥想", "o314", "hcmr", "其他人", "新闻",
                "night hcmc", "evening hcmc", "hiit"}
+# Mirror of did-fast.py's POINT_0N_DEFAULT keys: the 0n cell holds 分 (ontime:
+# 15 or 20), so row 2 is 1 (分 per unit, what 0n-backfill multiplies by) and
+# never equals the card's [N].
+POINT_0N = {"nvc", "ontime"}
 
 # 1n+ columns that deliberately have NO Todoist card: the habit lives on the
 # calendar, and /did still credits it without a card. Without this, --fix
@@ -351,7 +355,7 @@ def daily_points_mismatches(pts_0n: dict, manifest: dict, tasks: list[dict]) -> 
     warnings = []
     for h in manifest["habits"].values():
         name = norm_name(h["match"])
-        if name in VARIABLE_0N:
+        if name in VARIABLE_0N or name in POINT_0N:
             continue
         sheet = pts_0n.get(name)
         if sheet is None:

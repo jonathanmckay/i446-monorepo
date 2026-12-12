@@ -134,7 +134,11 @@ ALIASES = {"stats m5x2": "stats m5x2",
            # to needs_agent (or, with @hcb, the variable path at 1x into
            # 0分!W) instead of 0n!AE, which hcbi!Y credits at 2x
            # (user report 2026-10-04).
-           "hit": "hiit"}
+           "hit": "hiit",
+           # ontime (2026-12-12): the 0n header is one token so janus's
+           # "<habit> N" direct write matches; the long names still route.
+           "on time": "ontime", "kids on time": "ontime", "kids ontime": "ontime",
+           "kids ready": "ontime", "准时": "ontime"}
 # xk20/xk22/xk26 (kid-time with Theo/Ren/Rori) can legitimately fire several
 # times a day (multiple play sessions) — each write must add to the day's
 # running total, not overwrite it (bug 2026-08-16: a second same-day xk22
@@ -147,7 +151,10 @@ CUMULATIVE_0N = {"问学", "xk20", "xk22", "xk26"}
 # otherwise. Never Toggl minutes or a timer's range (a 12-minute reflection is
 # not 12分), never the past-day 1. Keyed by the normalized 0n header. Keep
 # these names out of HABIT_PROJECT, or a typed [N] would also land in 0分.
-POINT_0N_DEFAULT = {"nvc": 3}
+# ontime (JM 2026-12-12, "kids dressed and ready on time"): 0n!AM, same
+# SUM. The card is worth 15; its one-question form (tools/ontime/ontime.py)
+# sends "ontime 20" when they were on time.
+POINT_0N_DEFAULT = {"nvc": 3, "ontime": 15}
 # Habits whose typed minutes are split in half across two 0n columns (odd
 # minute to the first). "bigs" = generic time with both big kids.
 # 琪琪中文 / 轩轩中文 = the per-kid daily Chinese cards (2026-11-08, replaced

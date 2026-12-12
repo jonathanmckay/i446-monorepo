@@ -25,8 +25,9 @@ TASK, TIME, CREDITED, ASK = "task", "time", "credited", "ask"
 
 # 0n kid-time columns (Theo / Ren / Rori), 1分 a minute via 0n!AZ.
 KID_TIME_0N = {"xk20", "xk22", "xk26"}
-# 0n habits whose cell holds 分 (did-fast's POINT_0N_DEFAULT): NVC, 3 by default.
-POINT_0N = {"nvc"}
+# 0n habits whose cell holds 分 (did-fast's POINT_0N_DEFAULT): NVC, 3 by
+# default; ontime (kids ready on time), 15 or 20.
+POINT_0N = {"nvc", "ontime"}
 
 # Independent study (JM 2026-11-24): a kid tag on an entry that is not an xk87
 # entry ("hiit @hcbp #xk26") means the kid worked alone while JM did something

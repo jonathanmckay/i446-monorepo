@@ -908,7 +908,9 @@ printf "\033[2J\033[H⏳ \${form:t}…" > /dev/tty
 # start.sh exit before its /dev/tty block (drain loop steals form keystrokes
 # otherwise); </dev/null so no child inherits the tty as stdin (SIGTTIN);
 # &! disowns so a fast Esc exiting this wrapper can't SIGHUP it mid-start.
-DTD_SKIP_TTY_DRAIN=1 "$DTD_ENTER" "\$id" </dev/null >/dev/null 2>&1 &!
+# ontime.py is a one-key answer about something already over: no timer (it
+# would start after the answer and leave "ontime" running, 2026-12-12).
+[[ "\${form:t}" == ontime.py ]] || DTD_SKIP_TTY_DRAIN=1 "$DTD_ENTER" "\$id" </dev/null >/dev/null 2>&1 &!
 # The form's stdin must be the REAL pty device, not /dev/tty: on macOS kqueue
 # refuses /dev/tty (EINVAL), and prompt_toolkit's event loop add_reader()s
 # stdin, so every inline form died with "OSError: [Errno 22] Invalid
@@ -1816,6 +1818,7 @@ elif [[ -n "\$id" ]]; then
     "1 f693")                         _form="$HOME/i446-monorepo/tools/f693/1f693.py --detach" ;;
     -1g)                              _form="$HOME/i446-monorepo/tools/-1g/-1g-form.py --detach" ;;
     0g)                               _form="$HOME/i446-monorepo/tools/-1g/-1g-form.py --daily --detach" ;;
+    ontime)                           _form="$HOME/i446-monorepo/tools/ontime/ontime.py" ;;
   esac
   if [[ -n "\$_form" ]]; then
     # Trailing transform: if the form hid its card (id now in \$REMOVED.ids,

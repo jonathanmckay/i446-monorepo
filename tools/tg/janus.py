@@ -2794,7 +2794,7 @@ HABIT_COLOR_DOMAIN = {
     "stats i9": "i9", "notes": "i9", "ibx i9": "i9", "push": "i447", "teams": "i9",
     "slack github": "i9", "slack m5x2": "m5x2", "ibx m5x2": "m5x2", "m5x2 stats": "m5x2",
     "早餐": "hcb", "hiit": "hcb", "问学": "家", "xk20": "xk88", "xk22": "xk88",
-    "xk26": "xk88", "qft": "hcm", "xk88": "xk88", "nvc": "xk87", "nvc + e": "xk87", "ص": "hcm",
+    "xk26": "xk88", "qft": "hcm", "ontime": "xk87", "xk88": "xk88", "nvc": "xk87", "nvc + e": "xk87", "ص": "hcm",
     "o314": "hcm", "冥想": "hcm", "其他人": "hcm",
 }
 _HABIT_STRIP_SKIP = {
@@ -6010,7 +6010,8 @@ def _is_points_log_cmd(part: str) -> bool:
 # it now goes to did-fast, which writes the value into today's 0n cell. The
 # bare name with no number still starts a timer.
 # NVC (2026-12-03): its cell holds 分, so "nvc 5" is 5 points, not a 5-minute timer.
-DIRECT_0N_HABITS = {"其他人", "nvc", "NVC"}
+# ontime (2026-12-12): same, "ontime 20" = kids were ready on time.
+DIRECT_0N_HABITS = {"其他人", "nvc", "NVC", "ontime"}
 _DIRECT_0N_RE = re.compile(r"^(\S+)\s+\d+(?:\.\d+)?$")
 
 

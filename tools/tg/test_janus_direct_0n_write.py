@@ -47,3 +47,10 @@ def test_nvc_with_a_number_is_points_not_a_timer():
     j = _load()
     assert j._is_direct_0n_write("nvc 5") and j._is_direct_0n_write("NVC 3")
     assert not j._is_direct_0n_write("nvc")
+
+
+def test_ontime_with_a_number_is_points_not_a_timer():
+    """JM 2026-12-12: the ontime cell holds 分; "ontime 20" = kids ready on time."""
+    j = _load()
+    assert j._is_direct_0n_write("ontime 20") and j._is_direct_0n_write("ontime 15")
+    assert not j._is_direct_0n_write("ontime")

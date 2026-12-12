@@ -132,3 +132,8 @@ def test_did_points_prices_the_nvc_cell():
     """NVC's 0n cell holds 分 (JM 2026-12-03: done = 3, or what he types)."""
     assert jd.did_points({"step": "0n", "name": "NVC", "value": 3}) == 3
     assert jd.did_points({"step": "0n", "name": "nvc", "value": 5}) == 5
+
+
+def test_did_points_prices_the_ontime_cell():
+    """ontime (2026-12-12): the 0n cell holds 分, 20 on time or 15 late."""
+    assert jd.did_points({"step": "0n", "name": "ontime", "value": 20}) == 20

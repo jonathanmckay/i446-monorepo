@@ -138,7 +138,8 @@ NUMBERS = ("cpap", "i444", "hiit", "新闻")  # did-or-didn't columns that show 
 # fields, let's make it a different shade of orange"); a 0 or blank day stays
 # black ("if the val is 0 we can leave it as black"). xk20/22/26/88 are janus's
 # KID_TAG_COLORS and PROJECT_COLORS["xk88"].
-XK_FILL = {"xk20": "#ff9100", "xk22": "#ffab40", "xk26": "#ffcc80", "xk88": "#e65100", "NVC": "#bf360c"}
+XK_FILL = {"xk20": "#ff9100", "xk22": "#ffab40", "xk26": "#ffcc80", "xk88": "#e65100", "NVC": "#bf360c",
+           "ontime": "#ffb74d"}
 # No whitespace between the number columns (JM 2026-12-03: "tighten it further.
 # no whitespace, CPAP should be 1 char. no whitespace in the hcmp cats"): a
 # column is as wide as its widest recent value and no wider. What keeps two

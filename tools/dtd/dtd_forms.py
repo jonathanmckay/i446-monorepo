@@ -2,7 +2,7 @@
 """dtd_forms — survey forms on the phone (2026-10-22).
 
 Terminal dtd's Enter on a survey card (0l, 1s, 1 xk88/xk87, moral audit,
-1 hcme, 1 i9, 1 hcb, 1 f693, 😈 -1g, 0g) opens a prompt_toolkit form instead
+1 hcme, 1 i9, 1 hcb, 1 f693, 😈 -1g, 0g, ontime) opens a prompt_toolkit form instead
 of starting a timer (dtd.sh's PICKENTER `case "$_clean"`). This module gives
 dtd.py the same mapping plus a field spec per form for GET /api/form, and a
 runner for POST /api/form that writes through each form's OWN writer code:
@@ -50,6 +50,7 @@ SCRIPTS = {
     "1f693": TOOLS / "f693/1f693.py",
     "-1g": TOOLS / "-1g/-1g-form.py",
     "0g": TOOLS / "-1g/-1g-form.py",
+    "ontime": TOOLS / "ontime/ontime.py",
 }
 
 # dtd.sh's PICKENTER case, card (cleaned) -> form.
@@ -64,6 +65,7 @@ CARD_FORMS = {
     "1 f693": "1f693",
     "-1g": "-1g",
     "0g": "0g",
+    "ontime": "ontime",
 }
 
 
@@ -174,6 +176,13 @@ def spec(form: str, today: _dt.date | None = None) -> dict | None:
         q = _literals(path, "QUESTION").get("QUESTION", "What did I learn this week?")
         return {"form": form, "title": "1 hcme · emotional check-in",
                 "fields": [_f("answer", q, "multiline", help="one bullet per line")]}
+    if form == "ontime":
+        lit = _literals(path, "QUESTION", "POINTS")
+        pts = lit.get("POINTS", {"yes": 20, "no": 15})
+        return {"form": form, "title": "ontime · kids dressed and ready", "fields": [
+            _f("answer", lit.get("QUESTION", "Kids dressed and ready on time?"), "choice",
+               options=list(pts), help=" · ".join(f"{k} = +{v}" for k, v in pts.items())),
+        ]}
     if form == "1i9":
         ratings = _literals(path, "RATINGS").get("RATINGS", {})
         return {"form": form, "title": "1 i9 · weekly review (last completed week)", "fields": [
@@ -252,7 +261,7 @@ def validate(form: str, values: dict) -> str | None:
             return "weight must be a number in pounds"
         if not 80 <= w <= 400:
             return "weight must be a number in pounds"
-    if form == "1hcme" and not v["answer"]:
+    if form in ("1hcme", "ontime") and not v["answer"]:
         return "answer required"
     return None
 
@@ -289,6 +298,9 @@ def run_form(form: str, values: dict, tmpdir: Path) -> dict:
         ok, msg = _cli([path, "--from-json", jf, "--no-mark"])
     elif form == "1hcme":
         ok, msg = _cli([path, "--from-text", v.get("answer", "")])
+    elif form == "ontime":
+        # did-fast sets 0n!AM (20 on time, 15 late) and closes the card by name.
+        ok, msg = _cli([path, "--answer", v.get("answer", "")], timeout=150)
     elif form == "1f693":
         n = sum(1 for k in v if k.startswith("who"))
         slots = [{"initials": v.get(f"who{i}", ""), "task": v.get(f"what{i}", "")}

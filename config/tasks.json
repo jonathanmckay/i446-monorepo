@@ -672,6 +672,22 @@
         "1 hcm",
         "1 hcmc"
       ]
+    },
+    "ontime": {
+      "name": "ontime",
+      "category": "0n",
+      "neon_header": "ontime",
+      "domain": "xk87",
+      "todoist_label": "0neon",
+      "points_default": 15,
+      "minutes_default": 5,
+      "aliases": [
+        "on time",
+        "kids on time",
+        "kids ontime",
+        "kids ready",
+        "准时"
+      ]
     }
   }
 }

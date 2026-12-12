@@ -158,8 +158,9 @@ def split_args(a: str, b: str, value: str | None) -> tuple[str, str, str]:
             if re.fullmatch(r"[+=]?\d+", raw):
                 return habit, "today", raw
     habit, day = order_args(a, b)
-    # NVC's cell holds 分: marking it done is its 3 (did-fast POINT_0N_DEFAULT).
-    done = "3" if habit.strip().lower() == "nvc" else "1"
+    # A cell that holds 分: marking it done is its default (did-fast
+    # POINT_0N_DEFAULT): NVC 3, ontime 15.
+    done = {"nvc": "3", "ontime": "15"}.get(habit.strip().lower(), "1")
     return habit, day, done if value is None else value
 
 

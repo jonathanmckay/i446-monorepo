@@ -269,6 +269,18 @@
    ],
    "priority": 2,
    "project_id": "6Crfmq5QFg895Mcw"
+  },
+  "ontime": {
+   "match": "ontime",
+   "content": "ontime (5) [15]",
+   "due_string": "every day",
+   "labels": [
+    "0neon",
+    "xk87",
+    "🖐️"
+   ],
+   "priority": 2,
+   "project_id": "6Crfmq5QFg895Mcw"
   }
  }
 }
