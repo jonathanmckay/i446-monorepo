@@ -1066,6 +1066,28 @@ def test_hcbi_week_sum_is_thursday_to_wednesday_on_the_wednesday():
     assert nt._hcbi_week_sum(_hcbi()) is None                            # C holds no nets: no week
 
 
+def test_hcbi_panel_points_column_has_sum_delta_and_year():
+    """JM 2026-12-12: "in the weekly section, can you also show sum, delta and
+    2026 points (the column) which right now just has dates". Under the days'
+    nets: ∑ the week's hcb 分 (∑c + hcbp, the capped hcbp where the sheet has
+    it), Δ the header's K-W "week", the year row the sheet's hcb:io standing."""
+    sh = _hcbi_kw()
+    sh["cols"] += ["Z", "AA", "X"]
+    for row in sh["rows"]:
+        row += [["", 0], ["", 0], ["", 0]]
+    ci = sh["cols"].index
+    for r, (hcbp, capped, food) in ((9, ("62", "62", "50")), (10, ("400", "67", "48")), (11, ("0", "", "190"))):
+        sh["rows"][r][ci("Y")], sh["rows"][r][ci("Z")], sh["rows"][r][ci("AA")] = [hcbp, 0], [capped, 0], [food, 0]
+    sh["rows"] += [[["", 0] for _ in sh["cols"]] for _ in range(2)]
+    sh["rows"][-2][ci("B")], sh["rows"][-2][ci("X")] = ["2026", 0], ["-1,866", 0]
+    panel = nt.hcbi_panel(sh, 100)
+    line = lambda lead: next(ln for ln in panel if ln[0][1].startswith(lead))
+    assert line("∑")[1] == ("bold", "   417")                        # 112 + 115 (capped) + 190
+    assert line("Δ")[1] == (nt.HCBI_NET_FILL, "    69")
+    assert line("2026")[1] == ("bold", " -1866")
+    assert line("12/10")[1] == ("bold", "   -20")                    # the days pad to the same width
+
+
 def test_hcbi_tab_reads_hcb():
     """JM 2026-12-04: the hcbi tab is labelled hcb in the strip; the sheet keeps its name."""
     assert nt.TAB_LABEL["hcbi"] == "hcb"

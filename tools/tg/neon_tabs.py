@@ -1169,10 +1169,12 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     # the annual total targets below target but above the food area"): the
     # sheet's block under the first year label below today, which splits the
     # dozen across two rows (odd columns on the label row, even on the next)
-    year, annual = "", []
+    year, annual, year_pts = "", [], None
     for r in range(today + 1, len(rows) - 1):
         label = rows[r][b][0].strip()
         if len(label) == 4 and label.isdigit():
+            if HCBI_TOTAL[1] in sh["cols"]:
+                year_pts = _num(rows[r][ci(HCBI_TOTAL[1])][0])
             for col, _t, _k in plan:
                 cell = next((x for x in (rows[r][ci(col)], rows[r + 1][ci(col)]) if x[0].strip()), None)
                 annual.append((cell[0].strip().replace(",", ""),
@@ -1196,10 +1198,34 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         return _num(t[0]) if r <= today and len(t) == 2 and t[1].isalpha() else None
     vals = [day_net(r) for r in days]
     net, nw = None, 0
+    net_sum = net_delta = net_year = ("", "")
     if any(v is not None for v in vals):
         net = [("", "") if v is None else ("%d" % round(v), HCBI_NET_FILL if round(v) >= 0 else "bold")
                for v in vals]
-        nw = 1 + max(neon_grid.cwidth(t) for t, _ in net)
+        # the same column on the three rows under the days (JM 2026-12-12:
+        # "also show sum, delta and 2026 points (the column) which right now
+        # just has dates"). ∑: the week's hcb 分 as 0分 W credits them (∑c +
+        # hcbp, capped where the sheet caps it). Δ: those against the daily
+        # hurdle, the header's "week" and the 周 column's K-W figure. The
+        # year: the sheet's hcb:io standing on its year row.
+        signed = lambda v: ("%d" % round(v), HCBI_NET_FILL if round(v) > 0 else "bold")
+        cols_ = sh["cols"]
+        if HCBI_NET[0] in cols_:
+            capped = ci(HCBI_HCBP_CAPPED) if HCBI_HCBP_CAPPED in cols_ else None
+            pts = []
+            for r in week:
+                food = _num(rows[r][ci(HCBI_NET[0])][0])
+                hcbp = _num(rows[r][capped][0]) if capped is not None else None
+                hcbp = _num(rows[r][y][0]) if hcbp is None else hcbp
+                if food is not None or hcbp is not None:
+                    pts.append((food or 0) + (hcbp or 0))
+            if pts:
+                net_sum = ("%d" % round(sum(pts)), "bold")
+        if wk is not None:
+            net_delta = signed(wk)
+        if year_pts is not None:
+            net_year = signed(year_pts)
+        nw = 1 + max(neon_grid.cwidth(t) for t, _ in net + [net_sum, net_delta, net_year])
     fit, used = 0, gutter + nw                              # a pane too narrow drops the last columns
     while fit < len(plan) and used + widths[fit] <= cols:
         used += widths[fit]
@@ -1215,10 +1241,10 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
                                             else _cell_style(sh, rows[r][ci(plan[k][0])]))
                                            for k in range(len(plan))],
                               net[i] if net else ("", "")))
-    out.append(cells_line((_DIM, "∑".ljust(gutter)), sums))
-    out.append(cells_line((_DIM, "Δ".ljust(gutter)), goals))
+    out.append(cells_line((_DIM, "∑".ljust(gutter)), sums, net_sum))
+    out.append(cells_line((_DIM, "Δ".ljust(gutter)), goals, net_delta))
     if year:
-        out.append(cells_line((_DIM, year.ljust(gutter)), annual))
+        out.append(cells_line((_DIM, year.ljust(gutter)), annual, net_year))
     out.append([("", "\n")])
 
     # 4. the meals
