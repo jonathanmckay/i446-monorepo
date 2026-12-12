@@ -43,14 +43,76 @@ HABIT_YTD_NAMES = ("o314", "冥想", "其他人")
 HABIT_YTD_COLORS = {"o314": "#7c4dff", "冥想": "#aa00ff", "其他人": "#673ab7"}
 PRAYER = "ص"
 
-# hcbi Daily Dozen categories, E:O header order; the annual block
-# (hcbi!E384:P385) splits them across two rows, odd columns on the first.
+# hcbi Daily Dozen categories, E:O header order (one per day row; the
+# quarter/annual blocks below the days split them across two rows).
 DAILY_DOZEN_ORDER = ["bn", "br", "fr", "cr", "gr", "vg", "fx", "g", "nt", "sp", "wtr"]
 DAILY_DOZEN_COLORS = {
     "bn": "#880e4f", "br": "#ff1744", "fr": "#ff4136", "cr": "#1b5e20", "gr": "#00e676",
     "vg": "#ff6d00", "fx": "#fec4a4", "g": "#ffd600", "nt": "#8b3a00", "sp": "#e65100",
     "wtr": "#2979ff",
 }
+# Servings a day per category, the sheet's own: each quarter cell is
+# =SUM(E<q>)-(COUNT(E<q>)*target) (hcbi!E380:O381). A logged day counts; a
+# blank (unlogged) cell does not, as with Excel's COUNT.
+DAILY_DOZEN_TARGETS = {"bn": 2, "br": 1, "fr": 3, "cr": 1, "gr": 2, "vg": 2,
+                       "fx": 1, "g": 1, "nt": 1, "sp": 1, "wtr": 2}
+# hcb:io ledger constants, the sheet's own (hcbi!C<day>, X380:Y380): food 分
+# (AA) over par 86, an unlogged day's AA of -50 counts 0, and hcbp is charged
+# 45 a day once the day has passed (or today, once today has any hcbp).
+FOOD_PAR, UNLOGGED_FOOD, HCBP_PAR = 86, -50, 45
+# Day rows start at hcbi row 3 (row 2 holds sheet-level totals).
+FIRST_DAY_ROW = 3
+
+
+def week_start(day):
+    """The Sunday that opens the Sun-Sat week containing `day`."""
+    import datetime as _dt
+    return day - _dt.timedelta(days=(day.weekday() + 1) % 7)
+
+
+def week_days_from_e_aa(rows: list, last_day) -> list:
+    """hcbi E:AA read_range rows, oldest first and ending on `last_day`, ->
+    week_standing's (date, [E..O], Y, Z, AA) days."""
+    import datetime as _dt
+    out, n = [], len(rows)
+    for i, r in enumerate(rows):
+        r = list(r) + [""] * (23 - len(r))
+        out.append((last_day - _dt.timedelta(days=n - 1 - i), r[0:11], r[20], r[21], r[22]))
+    return out
+
+
+def week_standing(days: list, today) -> tuple[list[tuple[str, float]], float | None, float | None]:
+    """This week's nutrition bar (JM 2026-12-12: "should show the weekly sums
+    not annual sums") from the week's hcbi day rows: `days` = [(date, [E..O],
+    Y, Z, AA)], Sunday through the viewed day; `today` is the real date (the
+    sheet's TODAY()). Returns:
+      dozen: [(category, SUM - COUNT*target)] for every category with at
+             least one logged cell, the quarter cells' formula over the week;
+      hcb:   the week's hcb:io ledger movement, SUM of each day's hcbi!C
+             (food part + hcbp part), recomputed here rather than read
+             because C uses N(), which the Neon book cannot evaluate;
+      hcbp:  the hcbp part alone: Z (Y before Z existed) minus 45 a charged day.
+    hcb/hcbp are None for an empty week."""
+    sums = {k: 0.0 for k in DAILY_DOZEN_ORDER}
+    counts = {k: 0 for k in DAILY_DOZEN_ORDER}
+    food = hcbp = 0.0
+    for day, servings, y, z, aa in days:
+        for key, v in zip(DAILY_DOZEN_ORDER, list(servings) + [""] * 11):
+            f = _num("" if v is None else v)
+            if f is not None:
+                sums[key] += f
+                counts[key] += 1
+        a = _num("" if aa is None else aa)
+        food += -FOOD_PAR if a is None else (0.0 if a == UNLOGGED_FOOD else a - FOOD_PAR)
+        yv = _num("" if y is None else y) or 0.0
+        zv = _num("" if z is None else z)
+        charged = day < today or (day == today and yv != 0)
+        hcbp += (yv if zv is None else zv) - (HCBP_PAR if charged else 0)
+    dozen = [(k, sums[k] - counts[k] * DAILY_DOZEN_TARGETS[k])
+             for k in DAILY_DOZEN_ORDER if counts[k]]
+    if not days:
+        return dozen, None, None
+    return dozen, food + hcbp, hcbp
 
 
 def _num(s) -> float | None:
@@ -99,20 +161,6 @@ def kcal_int(raw) -> int | None:
     off rather than showing a 0 the sheet doesn't hold."""
     v = _num(raw)
     return int(round(v)) if v is not None else None
-
-
-def dozen_behind(row1: list, row2: list) -> list[tuple[str, float]]:
-    """[(category, value)] for every Daily Dozen category currently BEHIND
-    (negative) in the annual block's two rows (E:O, the value sits on
-    whichever row is non-blank for that column)."""
-    out = []
-    for i, key in enumerate(DAILY_DOZEN_ORDER):
-        v1 = str(row1[i]).strip() if i < len(row1) and row1[i] is not None else ""
-        v2 = str(row2[i]).strip() if i < len(row2) and row2[i] is not None else ""
-        v = _num(v1 or v2)
-        if v is not None and v < 0:
-            out.append((key, v))
-    return out
 
 
 def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,

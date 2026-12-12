@@ -73,6 +73,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path("~/i446-monorepo/lib").expanduser()))
 import gcal_client  # noqa: E402
 from neon import excel as neon_excel  # noqa: E402
+import habit_strip as _hs  # noqa: E402  weekly nutrition-bar math, shared with mobile.py
 from neon.rates import meeting_points, speedy_meeting_points  # noqa: E402  meetings: calendar length, 25m→30 / 50m→60
 import entry_points  # noqa: E402  分 per entry, shared across clients and hosts
 import janus_done  # noqa: E402  /done points paths, shared with mobile.py
@@ -482,6 +483,10 @@ DAILY_DOZEN_ORDER = ["bn", "br", "fr", "cr", "gr", "vg", "fx", "g", "nt", "sp", 
 # the window moves; the jm dashboard's hcbp+hcbc card is the same number).
 # janus used to derive Q<n-1>+Q<n> from the quarter rows itself, which
 # disagreed with the sheet (+264 vs -928) — per JM 2026-10-01, read X388.
+# 2026-12-12 (JM: "should show the weekly sums not annual sums"): the dozen,
+# hcb and hcbp chips are now this Sun-Sat week's sums, computed from the
+# week's day rows (_parse_dozen_segment's week_raw); the quarter rows and
+# X388 above are only the fallback when that read fails.
 HCBI_BEHIND_DOMAINS = {"hcb": "#f81d78", "hcbp": PROJECT_COLORS["hcbp"]}
 HCBI_ALWAYS_SHOWN = {"hcb"}
 # Chip text: the X388 ledger is calories in / out only (hcbc + hcbp), not every
@@ -2829,7 +2834,7 @@ def _ytd_applescript_lines() -> str:
     return "\n".join(lines)
 
 
-def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", year: int = 0) -> str:
+def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", week_dow: int = -1) -> str:
     """AppleScript appended to fetch_habits_today's script (after a third
     '||' marker): finds the hcbi sheet's row labeled q_label in column B —
     the current quarter's Daily Dozen summary row — and reads E:Y of that
@@ -2855,11 +2860,16 @@ def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", year: int = 0
     with no Q0) degrades to "just this quarter" instead of losing the
     whole segment.
 
-    If year is non-zero, a third search finds the ANNUAL Daily Dozen block,
-    the row labeled with that year in column B (hcbi!E384:P385 for 2026),
-    and appends its two-row E:Y block after a "~". The Daily Dozen chips
-    read from that block, not from any quarter (per JM 2026-10-23); hcbp
-    still comes from the quarter rows because the annual block has no Y.
+    If week_dow >= 0 (days since Sunday, 0-6), a third search finds the
+    viewed day's hcbi row (B2:B500 by month/day, same match as the kcal read)
+    and appends "^" + the week's day rows, Sunday (clamped to the first day
+    row, 3) through that row, each "E,..,O,Y,Z,AA," and joined by "/". The
+    nutrition bar's Daily Dozen, hcb:io and hcbp chips are this week's sums
+    computed from those rows (JM 2026-12-12: "should show the weekly sums
+    not annual sums"; see _parse_dozen_segment). It replaced the annual
+    E384:P385 block that the Daily Dozen read from 2026-10-23, which went
+    out after a "~"; a fresh marker so an old Ix publisher's "~annual" is
+    never read as week rows.
 
     A final try appends "#" + the value of HCBI_HCB_TOTAL_CELL (hcbi!X388,
     the sheet's own combined hcb total) — "hcb" is read from there, never
@@ -2903,45 +2913,42 @@ def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", year: int = 0
             end repeat
         end if
     end try'''
-    annual_block = ""
-    if year:
-        # Column B holds the year as a NUMBER (2026.0); quarter labels ("Q2")
-        # and dates fail the integer coercion and are skipped.
-        annual_block = f'''
+    week_block = ""
+    if week_dow >= 0:
+        # Day rows are contiguous, so Sunday is week_dow rows up. Only the
+        # columns week_standing needs go over the wire (E..O, Y, Z, AA), so a
+        # text cell elsewhere in the row can never shift them.
+        week_block = f'''
     try
-        set wsA to sheet "hcbi" of workbook "Neon分v12.2.xlsx"
-        set aRow to 0
-        set bValsA to value of range "B300:B450" of wsA
-        repeat with i from 1 to (count of bValsA)
-            try
-                set bvA to item 1 of (item i of bValsA)
-                if class of bvA is real or class of bvA is integer then
-                    if (bvA as integer) = {year} then
-                        set aRow to i + 299
+        set wsW to sheet "hcbi" of workbook "Neon分v12.2.xlsx"
+        set wDates to value of range "B2:B500" of wsW
+        set wRow to 0
+        repeat with i from 1 to (count of wDates)
+            set wc to item 1 of (item i of wDates)
+            if wc is not missing value then
+                try
+                    if (month of wc as integer) = targetMonth and (day of wc) = targetDay then
+                        set wRow to i + 1
                         exit repeat
                     end if
-                end if
-            end try
+                end try
+            end if
         end repeat
-        if aRow > 0 then
-            set tmpA to value of range ("E" & aRow & ":Y" & (aRow + 1)) of wsA
-            set aRow1 to item 1 of tmpA
-            set aRow2 to item 2 of tmpA
-            set out to out & "~"
-            repeat with i from 1 to (count of aRow1)
-                set dv to ""
-                try
-                    set dv to (item i of aRow1) as text
-                end try
-                set out to out & dv & ","
-            end repeat
-            set out to out & "|"
-            repeat with i from 1 to (count of aRow2)
-                set dv to ""
-                try
-                    set dv to (item i of aRow2) as text
-                end try
-                set out to out & dv & ","
+        if wRow > 0 then
+            set wStart to wRow - {week_dow}
+            if wStart < {_hs.FIRST_DAY_ROW} then set wStart to {_hs.FIRST_DAY_ROW}
+            set tmpW to value of range ("E" & wStart & ":AA" & wRow) of wsW
+            set out to out & "^"
+            repeat with r from 1 to (count of tmpW)
+                set wr to item r of tmpW
+                if r > 1 then set out to out & "/"
+                repeat with c in {{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 21, 22, 23}}
+                    set dv to ""
+                    try
+                        set dv to (item (contents of c) of wr) as text
+                    end try
+                    set out to out & dv & ","
+                end repeat
             end repeat
         end if
     end try'''
@@ -2984,7 +2991,7 @@ def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", year: int = 0
                 set out to out & dv & ","
             end repeat
         end if
-    end try{prev_block}{annual_block}
+    end try{prev_block}{week_block}
     try
         set wsT to sheet "hcbi" of workbook "Neon分v12.2.xlsx"
         set out to out & "#" & ((value of range "{HCBI_HCB_TOTAL_CELL}" of wsT) as text)
@@ -3020,41 +3027,59 @@ def _kcal_int(raw: str | None) -> int | None:
     return int(round(v)) if v is not None else None
 
 
-def _parse_dozen_segment(cur_raw: str, prev_raw: str = "", total_raw: str = "",
-                         annual_raw: str = "") -> tuple[list[tuple[str, float]], dict[str, float]]:
-    """(daily_dozen, hcbi_behind) from the hcbi segment: the current
-    quarter's "row1|row2" E:Y block plus, when present, the previous
-    quarter's block in the same shape. Every figure is the RUNNING
-    Q<n-1>+Q<n> value — a category/domain counts as present when either
-    quarter has a value. "hcbp" is column Y on either row. "hcb" is NOT
-    derived from the quarter rows at all: it is total_raw, the value of
-    HCBI_HCB_TOTAL_CELL (hcbi!X388) — absent when that read failed, so the
-    chip disappears rather than showing a number the sheet doesn't. A
-    legacy prev segment that is a bare number (pre-2026-10-01 scripts
-    emitted just the prior row-below X) is ignored.
+def _week_days(week_raw: str, day: dt.date) -> list:
+    """The "^" week segment ("E..O,Y,Z,AA," per day, "/" between days, oldest
+    first, ending on `day`) as habit_strip.week_standing's day tuples."""
+    rows = [r.split(",") for r in week_raw.split("/")] if week_raw.strip() else []
+    out = []
+    for i, r in enumerate(rows):
+        r = r + [""] * (14 - len(r))
+        out.append((day - dt.timedelta(days=len(rows) - 1 - i), r[0:11], r[11], r[12], r[13]))
+    return out
 
-    annual_raw (2026-10-23, per JM): the annual Daily Dozen block (hcbi
-    E384:P385 for 2026) in the same "row1|row2" shape. When present, the
-    Daily Dozen chips come from it ALONE, not from any quarter; hcbp still
-    comes from the quarter rows (the annual block has no hcbp column)."""
+
+def _parse_dozen_segment(cur_raw: str, prev_raw: str = "", total_raw: str = "",
+                         week_raw: str = "", day: dt.date | None = None,
+                         today: dt.date | None = None) -> tuple[list[tuple[str, float]], dict[str, float]]:
+    """(daily_dozen, hcbi_behind) from the hcbi segment.
+
+    week_raw (JM 2026-12-12: "the nutrition bar ... should show the weekly
+    sums not annual sums"): the "^" segment, this Sun-Sat week's day rows
+    through `day` (the viewed day; `today` is the real date, for the sheet's
+    TODAY()-based hcbp charge). When present, every chip on the bar is a
+    weekly figure from habit_strip.week_standing: each Daily Dozen category
+    is SUM - COUNT*target over the week (the quarter cells' own formula),
+    "hcb" is the week's hcb:io ledger movement (SUM of the days' hcbi!C) and
+    "hcbp" its hcbp part. The quarter rows and total_raw are then unused.
+
+    Without it (the week read failed, or an older reply) the bar falls back
+    to the pre-2026-12-12 sources: the current quarter's "row1|row2" E:Y
+    block plus, when present, the previous quarter's block in the same
+    shape, every figure the RUNNING Q<n-1>+Q<n> value — a category/domain
+    counts as present when either quarter has a value. "hcbp" is column Y
+    on either row. "hcb" is total_raw, the value of HCBI_HCB_TOTAL_CELL
+    (hcbi!X388) — absent when that read failed, so the chip disappears
+    rather than showing a number the sheet doesn't. A legacy prev segment
+    that is a bare number (pre-2026-10-01 scripts emitted just the prior
+    row-below X) is ignored."""
+    if week_raw.strip() and day is not None:
+        dozen, hcb, hcbp = _hs.week_standing(_week_days(week_raw, day), today or day)
+        behind: dict[str, float] = {}
+        if hcb is not None:
+            behind["hcb"], behind["hcbp"] = hcb, hcbp
+        return dozen, behind
     c1, c2 = _dozen_rows(cur_raw)
     if prev_raw and "|" not in prev_raw and "," not in prev_raw:
         p1, p2 = [], []
     else:
         p1, p2 = _dozen_rows(prev_raw) if prev_raw else ([], [])
     dozen: list[tuple[str, float]] = []
-    a1, a2 = _dozen_rows(annual_raw) if annual_raw else ([], [])
     for offset, key in enumerate(DAILY_DOZEN_ORDER, start=1):
-        if annual_raw:
-            annual = _num(_dozen_cell(a1, a2, offset))
-            if annual is not None:
-                dozen.append((key, annual))
-            continue
         cur, prev = _num(_dozen_cell(c1, c2, offset)), _num(_dozen_cell(p1, p2, offset))
         if cur is None and prev is None:
             continue
         dozen.append((key, (cur or 0.0) + (prev or 0.0)))
-    behind: dict[str, float] = {}
+    behind = {}
     hcb_total = _num(total_raw)
     if hcb_total is not None:
         behind["hcb"] = hcb_total
@@ -3129,7 +3154,7 @@ def fetch_habits_today():
     set out to out & "|"
 {_ytd_applescript_lines()}
     set out to out & "|"
-{_dozen_applescript_lines(q_label, prev_q_label, now.year)}
+{_dozen_applescript_lines(q_label, prev_q_label, (now.date() - _hs.week_start(now.date())).days)}
     -- Today's kcal (hcbi!U). Emitted as a TAGGED tail ("||kcal=N"), never
     -- a positional segment: the YTD cells above emit "v|" each, so one blank
     -- cell already yields "||" and shifts anything indexed by segment.
@@ -3187,15 +3212,17 @@ end tell'''
         raw = segs[0] if len(segs) > 0 else ""
         ytd_raw = segs[1] if len(segs) > 1 else ""
         dozen_raw = segs[2] if len(segs) > 2 else ""
-        # Segment shape: <cur rows>[;<prev-quarter rows>][#<hcbi!X388>] (see
+        # Segment shape: <cur rows>[;<prev-quarter rows>][^<week day rows>][#<hcbi!X388>] (see
         # _dozen_applescript_lines) — peel the "#" total and the ";" prev
         # block off before the "|"-delimited dRow1/dRow2 parsing below.
         hcb_total_raw = ""
         if "#" in dozen_raw:
             dozen_raw, hcb_total_raw = dozen_raw.split("#", 1)
-        annual_raw = ""
-        if "~" in dozen_raw:  # annual Daily Dozen block (2026-10-23)
-            dozen_raw, annual_raw = dozen_raw.split("~", 1)
+        week_raw = ""
+        if "^" in dozen_raw:  # this week's day rows (2026-12-12)
+            dozen_raw, week_raw = dozen_raw.split("^", 1)
+        if "~" in dozen_raw:  # retired annual block (2026-10-23..12-12): an old publisher's, dropped
+            dozen_raw = dozen_raw.split("~", 1)[0]
         prev_hcb_raw = ""
         if ";" in dozen_raw:
             dozen_raw, prev_hcb_raw = dozen_raw.split(";", 1)
@@ -3206,7 +3233,8 @@ end tell'''
             except ValueError:
                 pass
         STATE.habits_ytd = ytd
-        dozen, behind = _parse_dozen_segment(dozen_raw, prev_hcb_raw, hcb_total_raw, annual_raw)
+        dozen, behind = _parse_dozen_segment(dozen_raw, prev_hcb_raw, hcb_total_raw, week_raw,
+                                             now.date(), dt.datetime.now(_tz()).date())
         STATE.daily_dozen = dozen
         STATE.hcbi_behind = behind
         STATE.hcbi_kcal = _kcal_int(kcal_raw)
@@ -7241,6 +7269,69 @@ def _fullwidth_points(buf: Buffer) -> None:
 input_buffer = Buffer(multiline=False, on_text_changed=_fullwidth_points)
 
 
+# ↑ in the ❯ box recalls earlier commands, shell style (JM 2026-12-12). Only
+# plain typed commands are kept (not edit/split/points answers). `recalled`
+# is the line ↑/↓ last put in the box: while the box still holds exactly that,
+# the arrows walk history; any other text and they navigate rows as before.
+HISTORY_PATH = Path.home() / ".cache" / "janus-input-history.json"
+HISTORY_MAX = 200
+
+
+class _InputHistory:
+    def __init__(self) -> None:
+        self.items: list[str] = []
+        self.pos = 0
+        self.recalled: str | None = None
+        self.persist = False  # set by load(): tests never touch the real file
+
+    def load(self) -> None:
+        self.persist = True
+        try:
+            data = json.loads(HISTORY_PATH.read_text())
+            self.items = [x for x in data if isinstance(x, str) and x][-HISTORY_MAX:]
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def add(self, text: str) -> None:
+        self.recalled = None
+        if not text or (self.items and self.items[-1] == text):
+            return
+        self.items.append(text)
+        del self.items[:-HISTORY_MAX]
+        if not self.persist:
+            return
+        try:
+            HISTORY_PATH.parent.mkdir(parents=True, exist_ok=True)
+            tmp = HISTORY_PATH.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(self.items, ensure_ascii=False))
+            os.replace(tmp, HISTORY_PATH)
+        except OSError:
+            pass
+
+    def browsing(self) -> bool:
+        return self.recalled is not None and input_buffer.text == self.recalled
+
+    def _show(self, text: str | None) -> None:
+        self.recalled = text
+        input_buffer.text = text or ""
+        input_buffer.cursor_position = len(input_buffer.text)
+
+    def back(self) -> None:
+        if not self.items:
+            return
+        self.pos = max(self.pos - 1, 0) if self.browsing() else len(self.items) - 1
+        self._show(self.items[self.pos])
+
+    def forward(self) -> None:
+        if not self.browsing():
+            return
+        self.pos += 1
+        self._show(self.items[self.pos] if self.pos < len(self.items) else None)
+
+
+HIST = _InputHistory()
+
+
 # The input is always focused (Claude/dtd style): you just type a tg command —
 # a timer shortcode, "stop", etc. — and press Enter. Controls live on Ctrl-keys
 # so plain letters always type into the box. prompt_toolkit runs the terminal in
@@ -8448,6 +8539,11 @@ def _on_enter(event):
     if _boot_grace_active():
         flash(f"ignored startup input: {text[:30]}", 4.0)
         return
+    HIST.add(text)
+    # A typed command leaves no row selected, so the next ↑ recalls it rather
+    # than moving a cursor parked on some earlier row.
+    STATE.event_sel = None
+    STATE.sel_heal = None
 
     # /ate (JM 2026-11-26): a food entry for hcbi, not a timer. Routed before
     # the project-code guard and the comma split below, both of which would
@@ -9600,6 +9696,25 @@ def _(event):
     NEON.move(drow=-1, body_h=_neon_body_h())
 
 
+# Command history. Registered last so they win over row navigation when
+# their filter holds (prompt_toolkit runs the last matching binding).
+_hist_up = Condition(lambda: (
+    not NEON.tab and STATE.block_view is None and not _ask_armed()
+    and bool(HIST.items)
+    and (HIST.browsing() or (not input_buffer.text and STATE.event_sel is None))))
+_hist_down = Condition(lambda: not NEON.tab and not _ask_armed() and HIST.browsing())
+
+
+@kb.add("up", filter=_hist_up)
+def _(event):
+    HIST.back()
+
+
+@kb.add("down", filter=_hist_down)
+def _(event):
+    HIST.forward()
+
+
 @kb.add("right", filter=_neon_tab & _input_empty)
 def _(event):
     NEON.move(dcol=1, body_h=_neon_body_h())
@@ -9655,6 +9770,10 @@ def _(event):
         STATE.sel_heal = None
         input_buffer.reset()
         flash("cancelled")
+        return
+    if HIST.browsing():
+        HIST.recalled = None
+        input_buffer.reset()
         return
     STATE.scroll_min = 0
     if STATE.day_offset != 0:
@@ -10102,6 +10221,7 @@ async def main():
 
     # Arm the boot grace from the moment the app actually takes the tty
     STATE.boot_time = time.monotonic()
+    HIST.load()
     _cmux_resume_bind()
 
     app.create_background_task(_initial_slow_fetches(app))

@@ -941,8 +941,9 @@ def _habit_strip(today: _dt.date) -> dict | None:
     Rules live in lib/habit_strip.py (the terminal's own loop is
     test-pinned; lib/test_habit_strip.py keeps the two in parity).
 
-    Five excel-http round trips (0n row lookup, header once per process,
-    today's row, YTD cells, one hcbi block) plus the hcbi!U kcal read, all
+    Six excel-http round trips (0n row lookup, header once per process,
+    today's row, YTD cells, the hcbi row lookup and this week's hcbi E:AA
+    block) plus the hcbi!U kcal read, all
     on the non-lite today pass only. Any failure drops the whole strip
     (None) rather than a partial one. Divergence from the terminal, on
     purpose for v1: no deferred-card / block-snooze hiding of pending names
@@ -971,16 +972,19 @@ def _habit_strip(today: _dt.date) -> dict | None:
         if r.get("ok"):
             for name, v in zip(hs.HABIT_YTD_NAMES, (r.get("rows") or [[]])[0]):
                 ytd[name] = hs._num(v)
-        # One block: annual Daily Dozen rows (384-385, E:O) and the sheet's
-        # combined hcb standing at X388 (row index 4, col index 19).
+        # This week's (Sun..today) hcbi day rows, E:AA in one block: the Daily
+        # Dozen and the hcb:io chip are weekly sums (JM 2026-12-12), computed
+        # by hs.week_standing as the sheet's own formulas would over the
+        # week. Day rows are contiguous, so Sunday is `dow` rows up.
         dozen, hcb_total = [], None
-        r = excel.read_range("hcbi", "E384:X388")
-        if r.get("ok"):
-            rows = r.get("rows") or []
-            if len(rows) >= 2:
-                dozen = hs.dozen_behind(rows[0], rows[1])
-            if len(rows) >= 5 and len(rows[4]) >= 20:
-                hcb_total = hs._num(rows[4][19])
+        hrow = excel.lookup_row("hcbi", ds)
+        if hrow:
+            dow = (today - hs.week_start(today)).days
+            r = excel.read_range("hcbi", f"E{max(hs.FIRST_DAY_ROW, hrow - dow)}:AA{hrow}")
+            if r.get("ok"):
+                days = hs.week_days_from_e_aa(r.get("rows") or [], today)
+                wk, hcb_total, _ = hs.week_standing(days, _dt.datetime.now(_tz()).date())
+                dozen = [(k, v) for k, v in wk if v < 0]
         kcal = None
         r = excel.read("hcbi", "U", date=ds)
         if r.get("ok"):

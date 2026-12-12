@@ -134,7 +134,7 @@ def _label_row(book, test):
 
 def raw_habits(book, day: dt.date, ytd_cells, total_cell: str):
     """fetch_habits_today's reply:
-    <hdr>\\t<val>| ... || <ytd>| ... || <dozen>[;<prev>][~<annual>][#<total>] ||kcal=<N>"""
+    <hdr>\\t<val>| ... || <ytd>| ... || <dozen>[;<prev>][^<week days>][#<total>] ||kcal=<N>"""
     from neon import book as nb, calc
     ci = calc.col_index
     row = nb.row_for_date(book, "0n", day)
@@ -155,12 +155,18 @@ def raw_habits(book, day: dt.date, ytd_cells, total_cell: str):
         p_row = _label_row(book, lambda v: v == f"Q{qn - 1}")
         if p_row:
             out += ";" + _two_rows(book, p_row)
-    a_row = _label_row(book, lambda v: isinstance(v, float) and int(v) == day.year)
-    if a_row:
-        out += "~" + _two_rows(book, a_row)
+    k_row = nb.row_for_date(book, "hcbi", day)
+    if k_row:
+        # This week's day rows, Sunday (clamped to the first day row) through
+        # the day: "E..O,Y,Z,AA," each, "/" between (JM 2026-12-12, weekly
+        # nutrition bar; replaced the "~" annual E384:P385 block).
+        import habit_strip as hs
+        start = max(hs.FIRST_DAY_ROW, k_row - (day - hs.week_start(day)).days)
+        cols = list(range(ci("E"), ci("O") + 1)) + [ci("Y"), ci("Z"), ci("AA")]
+        out += "^" + "/".join("".join(_txt(book.value("hcbi", c, r)) + "," for c in cols)
+                              for r in range(start, k_row + 1))
     tcol = total_cell.rstrip("0123456789")
     out += "#" + _txt(book.value("hcbi", ci(tcol), int(total_cell[len(tcol):])))
-    k_row = nb.row_for_date(book, "hcbi", day)
     out += "||kcal=" + (_txt(book.value("hcbi", ci("U"), k_row)) if k_row else "")
     return out
 
