@@ -46,9 +46,11 @@ final class AppModel: ObservableObject {
     func settle() async {
         view = store.view()
         await Nudges.rebuild(status: view.status)
-        nudgeDiagnostics = await Nudges.diagnostics()
+        let report = await Nudges.diagnostics()
+        nudgeDiagnostics = report
         WidgetCenter.shared.reloadAllTimelines()
         Background.schedule()
+        _ = await api.diag(report.report, timeout: 4)   // last: never delays the re-plan
     }
 
     func checkReminders() async {

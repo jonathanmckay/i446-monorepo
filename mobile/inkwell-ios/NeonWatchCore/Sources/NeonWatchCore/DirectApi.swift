@@ -38,6 +38,12 @@ public struct DirectApi {
         await post("/api/neg1n/goal", ["text": text], timeout: timeout)
     }
 
+    /// Reminder self-report (POST /api/watch/diag, 2026-12-12): Ix logs it so
+    /// a silent wrist can be diagnosed without JM reading the Reminders screen.
+    public func diag(_ fields: [String: Any], timeout: TimeInterval = 6) async -> Outcome {
+        await post("/api/watch/diag", fields, timeout: timeout)
+    }
+
     func post(_ path: String, _ json: [String: Any], timeout: TimeInterval) async -> Outcome {
         guard enabled, let body = try? JSONSerialization.data(withJSONObject: json) else { return .failed }
         do {

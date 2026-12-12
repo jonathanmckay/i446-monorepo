@@ -494,6 +494,32 @@ def api_watch():
     return jsonify(watch_snapshot())
 
 
+WATCH_DIAG_LOG = Path.home() / "Library" / "Logs" / "neonwatch-diag.jsonl"
+
+
+@app.route("/api/watch/diag", methods=["POST"])
+def api_watch_diag():
+    """The Apple Watch's reminder self-report (2026-12-12, "nothing buzzed"):
+    notification permission, alert/sound/time-sensitive settings, -1n nudges
+    pending + next fire, delivered count, last error, build. Sent after every
+    re-plan, so Ix can see why the wrist is silent without JM reading it off."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"ok": False, "error": "json object required"}), 400
+    line = json.dumps({"at": datetime.now().isoformat(timespec="seconds"),
+                       **{str(k)[:40]: v for k, v in list(body.items())[:30]}},
+                      ensure_ascii=False)[:2000]
+    try:
+        if WATCH_DIAG_LOG.exists() and WATCH_DIAG_LOG.stat().st_size > 512_000:
+            keep = WATCH_DIAG_LOG.read_text().splitlines()[-500:]
+            WATCH_DIAG_LOG.write_text("\n".join(keep) + "\n")
+        with WATCH_DIAG_LOG.open("a") as f:
+            f.write(line + "\n")
+    except OSError as e:
+        return jsonify({"ok": False, "error": str(e)}), 500
+    return jsonify({"ok": True})
+
+
 @app.route("/api/cardio", methods=["POST"])
 def api_cardio():
     """VO2max + resting HR: janus's HealthKit CardioSync.swift (Apple

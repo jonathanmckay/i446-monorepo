@@ -38,6 +38,19 @@ enum Nudges {
             }
         }
 
+        /// What the watch sends to Ix after every re-plan.
+        var report: [String: Any] {
+            var r: [String: Any] = [
+                "permission": permission, "alerts": Self.setting(alerts), "sound": Self.setting(sounds),
+                "time_sensitive": Self.setting(timeSensitive), "pending": pending, "delivered": delivered,
+                "build": Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?",
+            ]
+            if let next { r["next"] = ISO8601DateFormatter().string(from: next) }
+            if let testDeliveredAt { r["test_delivered"] = ISO8601DateFormatter().string(from: testDeliveredAt) }
+            if let lastError { r["error"] = lastError }
+            return r
+        }
+
         static func setting(_ setting: UNNotificationSetting) -> String {
             switch setting {
             case .enabled: return "on"
