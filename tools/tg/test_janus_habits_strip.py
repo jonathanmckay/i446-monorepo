@@ -318,3 +318,21 @@ def test_fetch_peels_tagged_kcal_even_when_a_blank_ytd_cell_doubles_a_bar(monkey
     monkeypatch.setattr(mod.subprocess, "run", lambda *a, **k: _FakeProc("hiit\t|||"))
     mod.fetch_habits_today()
     assert mod.STATE.hcbi_kcal is None
+
+
+def test_year_hcb_io_chip_on_line_1_week_on_line_2():
+    """JM 2026-12-12: "show the week total on the second line, and the year
+    total on the first line (hcb:io)". The year chip follows the YTD
+    standings and leads the pending names; it shows whatever its sign."""
+    mod = _load_tui()
+    mod.STATE.habits_ytd = {"o314": -3.0}
+    mod.STATE.habits_today = [("hiit", None)]
+    mod.STATE.hcbi_behind = {"hcb": -57.0}
+    mod.STATE.hcbi_year = -1809.06
+    lines = "".join(t for _, t in mod.render_habits_today()).split("\n")
+    assert lines[0].index("o314 -3") < lines[0].index("hcb:io -1809") < lines[0].index("hiit")
+    assert "hcb:io -57" in lines[1] and "-1809" not in lines[1]
+    mod.STATE.hcbi_year = 212.4
+    assert "hcb:io +212" in "".join(t for _, t in mod.render_habits_today()).split("\n")[0]
+    mod.STATE.hcbi_year = None
+    assert "hcb:io" not in "".join(t for _, t in mod.render_habits_today()).split("\n")[0]

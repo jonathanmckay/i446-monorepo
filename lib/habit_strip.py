@@ -166,9 +166,11 @@ def kcal_int(raw) -> int | None:
 
 
 def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,
-                dozen: list | None = None, hcb_total=None, kcal=None) -> dict:
+                dozen: list | None = None, hcb_total=None, kcal=None,
+                hcb_year=None) -> dict:
     """The two lines as [{"text", "bg"}] chips, the terminal's order:
-    line 1 = YTD standings at or below zero, pending names (domain fill),
+    line 1 = YTD standings at or below zero, the year's "hcb:io ±N"
+    (`hcb_year`, hcbi!X388; JM 2026-12-12), pending names (domain fill),
     "ص N"; line 2 = Daily Dozen categories behind, "hcb ±N" (always, signed),
     "kcal N". `colors` is the client's PROJECT_COLORS."""
     def dom(name):
@@ -176,6 +178,8 @@ def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,
     # YTD standings lead line 1, as in the terminal (JM 2026-12-05).
     line1 = [{"text": f"{name} {v:+g}", "bg": HABIT_YTD_COLORS.get(name, "#7c4dff")}
              for name, v in (ytd or {}).items() if v is not None and v <= 0]
+    if hcb_year is not None:
+        line1.append({"text": f"hcb:io {int(round(hcb_year)):+d}", "bg": colors.get("hcb", "#f81d78")})
     line1 += [{"text": n, "bg": dom(n)} for n in parsed.get("pending", [])]
     if parsed.get("prayer") is not None:
         line1.append({"text": f"{PRAYER} {parsed['prayer']:g}", "bg": dom(PRAYER)})

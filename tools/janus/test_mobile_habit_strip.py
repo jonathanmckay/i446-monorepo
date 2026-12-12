@@ -50,6 +50,21 @@ def _stub_excel(jm, monkeypatch, *, row=315, kcal="650.0", today=None):
     return seen
 
 
+def test_strip_line_1_carries_the_year_hcb_io_standing(jm, monkeypatch):
+    """JM 2026-12-12: the year total (hcbi!X388) on line 1, after the YTD
+    standings; line 2 keeps the week."""
+    from neon import excel
+    today = dt.datetime.now(jm._tz()).date()
+    _stub_excel(jm, monkeypatch, today=today)
+    inner = excel.read_range
+    monkeypatch.setattr(excel, "read_range", lambda sheet, rng: (
+        {"ok": True, "rows": [["-1809.057"]]} if (sheet, rng) == ("hcbi", "X388:X388") else inner(sheet, rng)))
+    jm._HABIT_HEADER_CACHE.clear()
+    h = jm._habit_strip(today)
+    assert _texts(h["line1"]) == ["o314 -107", "其他人 -3", "hcb:io -1809", "hiit", "xk26", "ص 8"]
+    assert not any("1809" in t for t in _texts(h["line2"]))
+
+
 def _texts(line):
     return [c["text"] for c in line]
 

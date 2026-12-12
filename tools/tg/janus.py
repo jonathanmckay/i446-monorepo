@@ -493,6 +493,10 @@ HCBI_ALWAYS_SHOWN = {"hcb"}
 # Chip text: the X388 ledger is calories in / out only (hcbc + hcbp), not every
 # hcb 分, so it reads "hcb:io" (JM 2026-12-05).
 HCBI_CHIP_LABEL = {"hcb": "hcb:io"}
+# JM 2026-12-12: "show the week total on the second line, and the year total
+# on the first line (hcb:io)". Line 2's chip is the week (above); line 1 gets
+# a second hcb:io chip, the sheet's year standing (HCBI_HCB_TOTAL_CELL), after
+# the YTD standings. Same label and fill: the line tells them apart.
 HCBI_HCB_TOTAL_CELL = "X388"
 
 # Radioactive — the palette's one unassigned signature neon. The ₦ accent:
@@ -657,6 +661,10 @@ class State:
         # {"hcb": v, "hcbp": v} Q<n> running totals (hcbi!X row2/Y), rendered as
         # a "behind" chip only when negative — see HCBI_BEHIND_DOMAINS.
         self.hcbi_behind: dict[str, float] = {}
+        # The year's hcb:io standing (hcbi!X388) for the line 1 chip. None
+        # when that read failed, or when the week read failed and line 2 is
+        # already showing X388 (one year figure, not two).
+        self.hcbi_year: float | None = None
         # Today's calories so far (hcbi!U, the sheet's live =SUM over the
         # seven 地支 band kcal cells), a labeled "kcal N" chip closing the hcb
         # line (JM 2026-11-10). None until a successful fetch.
@@ -3248,6 +3256,7 @@ end tell'''
                                              now.date(), dt.datetime.now(_tz()).date())
         STATE.daily_dozen = dozen
         STATE.hcbi_behind = behind
+        STATE.hcbi_year = _num(hcb_total_raw) if week_raw.strip() else None
         STATE.hcbi_kcal = _kcal_int(kcal_raw)
         habits = []
         prayer: float | None = 0.0  # blank cell = 0 prayers so far, not "unknown"
@@ -3528,6 +3537,8 @@ def render_habits_today(bo_emojis: dict[str, str] | None = None) -> list[tuple[s
       immediately followed (same line, no separator) by every habit WITHOUT
       a value yet, as the bare habit NAME in its domain-colored chip style
       ("still open").
+      2026-12-12: the year's "hcb:io ±N" standing (hcbi!X388) sits between
+      the YTD standings and the pending names.
     - line 2: this quarter's Daily Dozen (hcbi sheet) — a bare-number chip
       for each category that's currently BEHIND (negative; neutral/positive
       categories are omitted), packed the same way, followed by the labeled
@@ -3540,7 +3551,8 @@ def render_habits_today(bo_emojis: dict[str, str] | None = None) -> list[tuple[s
     counter, and hides habits whose card is delayed in dtd on any host.
     Each line independently drops whatever doesn't fit in WIDTH_HINT."""
     if not (STATE.habits_today or STATE.habits_ytd or STATE.daily_dozen
-            or STATE.hcbi_behind or STATE.domain_points):
+            or STATE.hcbi_behind or STATE.hcbi_year is not None
+            or STATE.domain_points):
         return []
     # An explicit zero is already filtered out at fetch time -- here it's
     # just "has a value" (done) vs. "blank" (v is None, pending) that split
@@ -3564,6 +3576,10 @@ def render_habits_today(bo_emojis: dict[str, str] | None = None) -> list[tuple[s
     pending_chips = [(f"bold bg:{HABIT_YTD_COLORS.get(name, '#7c4dff')} #ffffff",
                       f"{name} {v:+g} ")
                      for name, v in STATE.habits_ytd.items() if v <= 0]
+    # The year's hcb:io standing, always and signed, as line 2's week chip is.
+    if STATE.hcbi_year is not None:
+        pending_chips.append((f"bold bg:{HCBI_BEHIND_DOMAINS['hcb']} #ffffff",
+                              f"{HCBI_CHIP_LABEL['hcb']} {int(round(STATE.hcbi_year)):+d} "))
     pending_chips += [(_habit_chip_style(name), f"{name} ")
                       for name, v in STATE.habits_today
                       if v is None and not _habit_deferred(name)

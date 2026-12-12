@@ -936,14 +936,15 @@ def _habit_strip(today: _dt.date) -> dict | None:
     and iOS ... only show the -1n tasks that are not done, as well as ...
     the total number of calories eaten today on the hcb line"), as two
     lines of {"text","bg"} chips the web page and the iOS app draw as-is:
-    line 1 = still-pending 0₦ habit names, YTD standings owed, "ص N";
+    line 1 = YTD standings owed, the year's hcb:io standing, still-pending
+    0₦ habit names, "ص N";
     line 2 = Daily Dozen categories behind, the hcb standing, "kcal N".
     Rules live in lib/habit_strip.py (the terminal's own loop is
     test-pinned; lib/test_habit_strip.py keeps the two in parity).
 
-    Six excel-http round trips (0n row lookup, header once per process,
-    today's row, YTD cells, the hcbi row lookup and this week's hcbi E:AA
-    block) plus the hcbi!U kcal read, all
+    Seven excel-http round trips (0n row lookup, header once per process,
+    today's row, YTD cells, the hcbi row lookup, this week's hcbi E:AA
+    block and hcbi!X388) plus the hcbi!U kcal read, all
     on the non-lite today pass only. Any failure drops the whole strip
     (None) rather than a partial one. Divergence from the terminal, on
     purpose for v1: no deferred-card / block-snooze hiding of pending names
@@ -976,7 +977,7 @@ def _habit_strip(today: _dt.date) -> dict | None:
         # Dozen and the hcb:io chip are weekly sums (JM 2026-12-12), computed
         # by hs.week_standing as the sheet's own formulas would over the
         # week. Day rows are contiguous, so Thursday is `dow` rows up.
-        dozen, hcb_total = [], None
+        dozen, hcb_total, hcb_year = [], None, None
         hrow = excel.lookup_row("hcbi", ds)
         if hrow:
             dow = (today - hs.week_start(today)).days
@@ -985,12 +986,17 @@ def _habit_strip(today: _dt.date) -> dict | None:
                 days = hs.week_days_from_e_aa(r.get("rows") or [], today)
                 wk, hcb_total, _ = hs.week_standing(days, _dt.datetime.now(_tz()).date())
                 dozen = [(k, v) for k, v in wk if v < 0]
+                # The year's hcb:io standing for line 1 (JM 2026-12-12), only
+                # beside a week figure, as in the terminal.
+                r = excel.read_range("hcbi", "X388:X388")
+                if r.get("ok") and hcb_total is not None:
+                    hcb_year = hs._num(((r.get("rows") or [[]])[0] or [""])[0])
         kcal = None
         r = excel.read("hcbi", "U", date=ds)
         if r.get("ok"):
             kcal = hs.kcal_int(r.get("value"))
         strip = hs.strip_chips(parsed, colors=COLORS, ytd=ytd, dozen=dozen,
-                               hcb_total=hcb_total, kcal=kcal)
+                               hcb_total=hcb_total, kcal=kcal, hcb_year=hcb_year)
         # One-line plain-text digest for the iOS second line (2026-11-12: JM
         # "the second line of janus should show the status of neon habits"):
         # "0₦ done/total · pending names" from the same parsed row, pending in

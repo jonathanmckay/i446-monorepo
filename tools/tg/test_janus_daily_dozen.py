@@ -344,12 +344,14 @@ def test_fetch_peels_the_week_segment_and_drops_a_legacy_annual_one(monkeypatch)
     m.fetch_habits_today()
     assert dict(m.STATE.daily_dozen)["br"] == -7
     assert round(m.STATE.hcbi_behind["hcb"], 6) == -57.0
+    assert m.STATE.hcbi_year == -1974.9                          # X388, the line 1 chip
     # an old publisher's "~annual" with no "^": the annual figures never show
     reply = "||" + "||" + Q4_ROWS + ";" + Q3_ROWS + "~" + ANNUAL_2026 + "#-1974.9"
     monkeypatch.setattr(m.subprocess, "run", lambda *a, **k: _Proc(reply))
     m.fetch_habits_today()
     assert dict(m.STATE.daily_dozen)["bn"] == -87                # quarter fallback, not -256
     assert m.STATE.hcbi_behind["hcb"] == -1974.9
+    assert m.STATE.hcbi_year is None                             # line 2 already shows X388
 
 
 def test_week_applescript_reads_sunday_through_the_day_row():
