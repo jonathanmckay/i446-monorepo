@@ -168,12 +168,72 @@ def test_queue_keeps_a_ledger_failure_pending_and_drains_it(bk, monkeypatch):
     assert jsonl(bk)[-1]["intent"]
 
 
-def test_ack_reads_the_book_and_reconcile_is_off(bk):
+def test_ack_reads_the_book(bk):
     bk._run_write("/write", {"sheet": "0分", "col": "P", "row": ROW, "value": "7"})
     r = bk._run_write("/ack", {"sheet": "0分", "col": "P", "row": ROW, "note": "checked"})
     assert r["ok"] and r["formula"] == "7" and r["value"] == "7.0"
     assert bk._run_write("/ack", {"sheet": "0分", "col": "P", "row": ROW})["error"] == "ack_requires_note"
-    assert bk._run_write("/reconcile", {"sheet": "0分", "date": bk.md, "cols": ["P"]})["error"] == "book_primary"
+
+
+def _kinds(m):
+    return [(e["kind"], e["col"]) for e in jsonl(m) if e["kind"] in ("baseline", "snapshot", "reconcile")]
+
+
+def test_reconcile_gives_the_day_its_baseline_from_the_book(bk):
+    """2026-12-12: /reconcile answered `book_primary`, so no day after the
+    flip would have had a baseline: ledger.has_baseline false → no G:O
+    freeze, no ledger value for the readers. It reads the book now (the
+    fixture's osascript raises if Excel is touched)."""
+    from neon import ledger
+    iso = dt.date.today().isoformat()
+    assert not ledger.has_baseline(iso)
+    r = bk._run_write("/reconcile", {"sheet": "0分", "date": bk.md, "cols": ["D", "R", "P"], "snapshot": True})
+    assert r["ok"] and r["row"] == ROW and "mismatch" not in r
+    assert [(c["col"], c["kind"]) for c in r["changes"]] == [("D", "baseline"), ("R", "baseline"), ("P", "baseline")]
+    by = {e["col"]: e for e in jsonl(bk)}
+    assert by["R"]["after"] == "='0n'!BK324" and by["R"]["after_value"] == "40.0"
+    assert by["R"]["backend"] == "book" and by["R"]["src"] == "baseline" and by["R"]["before"] is None
+    assert ledger.has_baseline(iso)
+    # a second run journals nothing: every cell is known and nothing moved
+    r = bk._run_write("/reconcile", {"sheet": "0分", "date": bk.md, "cols": ["D", "R", "P"], "snapshot": True})
+    assert r["ok"] and r["changes"] == []
+    assert len(_kinds(bk)) == 3
+
+
+def test_reconcile_snapshots_a_value_that_moved_under_the_same_formula(bk):
+    req = {"sheet": "0分", "date": bk.md, "cols": ["D", "R"], "snapshot": True}
+    bk._run_write("/reconcile", req)
+    bk._run_write("/write", {"sheet": "0n", "col": "BK", "row": 324, "value": "55"})
+    assert bk._run_write("/reconcile", {**req, "snapshot": False})["changes"] == []     # formulas only
+    r = bk._run_write("/reconcile", req)
+    assert r["changes"] == [{"col": "D", "kind": "snapshot", "before_value": "40.0", "after_value": "55.0"},
+                            {"col": "R", "kind": "snapshot", "before_value": "40.0", "after_value": "55.0"}]
+    snap = [e for e in jsonl(bk) if e["kind"] == "snapshot"][-1]
+    assert snap["before"] == snap["after"] == "='0n'!BK324" and snap["backend"] == "book"
+    # row-addressed (0n row 2, 1n+ row 5) works the same way
+    r = bk._run_write("/reconcile", {"sheet": "1n+", "row": 50, "cols": ["C"], "snapshot": True})
+    assert r["ok"] and r["changes"][0]["kind"] == "baseline"
+
+
+def test_reconcile_never_journals_a_book_that_differs_from_the_chain(bk, monkeypatch):
+    """Nothing but the daemon writes the book, so a difference is not an
+    outside edit (it used to become a `reconcile` line, which JM Dash scores
+    as hand-typed points): report and alert, journal nothing."""
+    alerts = []
+    monkeypatch.setattr(bk, "alert", lambda reason, detail: alerts.append((reason, detail)))
+    bk._run_write("/write", {"sheet": "0分", "col": "P", "row": ROW, "value": "7"})
+    # the chain's newest line for the cell says something the book does not hold
+    bk.journal({"ts": "2026-12-12T00:00:00", "kind": "ack", "sheet": "0分", "col": "P", "row": ROW,
+                "date": None, "after": "=1+1", "after_value": "2.0"})
+    n = len(jsonl(bk))
+    r = bk._run_write("/reconcile", {"sheet": "0分", "date": bk.md, "cols": ["P"], "snapshot": True})
+    assert r["ok"] and r["changes"] == []
+    assert r["mismatch"] == [{"col": "P", "ledger": "=1+1", "book": "7"}]
+    assert len(jsonl(bk)) == n and "reconcile" not in [e["kind"] for e in jsonl(bk)]
+    assert alerts and alerts[0][0] == "reconcile_mismatch"
+    assert bk._run_write("/reconcile", {"sheet": "0分", "cols": ["P"], "date": "1/1/99"})["error"] == \
+        "date_not_found_or_missing_target"
+    assert bk._run_write("/reconcile", {"sheet": "0分", "date": bk.md})["error"] == "missing_sheet_or_cols"
 
 
 # ── mirror ───────────────────────────────────────────────────────────────────

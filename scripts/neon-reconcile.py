@@ -10,6 +10,13 @@ parallel run (lib/neon/rules.py, tools/neon-ledger/neon.py diff) gets Excel's
 truth for the formula cells (0分 D, G:O, P..Z) and for every 0n / hcbi
 constant it must derive from. Cron on ix: 03:50 and 23:55 (config/ix.crontab).
 
+Book primary (NEON_WRITE_BACKEND=book, 2026-12-12): the daemon answers from
+the book, not Excel. `baseline` and `snapshot` are journaled as before (the
+day's 0分 baseline is what ledger.has_baseline tests: block freeze, readers,
+shadow apply); a cell whose book content differs from the ledger chain is
+never journaled as an edit, it is logged here as `mismatch=COLS`, alerted by
+the daemon, and the run exits 1 (/ack blesses the book's content).
+
 Sheets / ranges:
   0分  D..Z   (Σ, E/F, blocks, points)       for yesterday + today
   0n   D..BK  (habits, media AU..AX, Σ cells) for yesterday + today, + row 2 (weights)
@@ -69,6 +76,14 @@ def queue_pending() -> int:
 
 
 def main() -> int:
+    # Retired 2026-12-12: the book is primary (Neon off Excel), so there is no
+    # Excel state to reconcile and the daemon refuses /reconcile. The cron
+    # lines stay until JM removes them (crontab hangs on a TCC prompt from an
+    # agent); this makes them a no-op.
+    import os
+    if os.path.exists(os.path.expanduser("~/.local/share/neon/book-primary")):
+        print("neon-reconcile: book is primary, nothing to do")
+        return 0
     today = datetime.date.today()
     rc = 0
     # A snapshot taken while writes are queued would journal their absence, and
@@ -91,9 +106,10 @@ def main() -> int:
         out = post(body)
         stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
         n = len(out.get("changes", [])) if out.get("ok") else out.get("error")
+        bad = ",".join(m.get("col", "?") for m in out.get("mismatch") or [])
         print(f"{stamp} {body['sheet']} {body.get('date') or 'r' + str(body.get('row'))} "
-              f"changes={n}", flush=True)
-        rc |= 0 if out.get("ok") else 1
+              f"changes={n}" + (f" mismatch={bad}" if bad else ""), flush=True)
+        rc |= 0 if out.get("ok") and not bad else 1
     return rc
 
 

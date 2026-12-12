@@ -12,6 +12,8 @@ The excel-http daemon on ix journals every /append and /write to
   2. Live check — for cells touched in the last 48h, read the CURRENT formula
      from Excel and compare to the ledger's last after-formula. A mismatch is
      an unjournaled edit that happened since the last daemon write.
+     Book primary (2026-12-12): Excel is the book's mirror, so the check
+     becomes mirror_check (Excel vs the book, warnings only).
   3. Mirror — RETIRED 2026-11-29. The 分ledger sheet was rewritten here with
      raw AppleScript, outside the daemon; nothing regenerates it any more.
      --mirror-only / --no-mirror are still accepted.
@@ -36,6 +38,7 @@ from neon import excel  # noqa: E402
 
 LEDGER_DIR = os.path.expanduser("~/vault/g245/neon-ledger")
 REPORT = os.path.expanduser("~/vault/g245/neon-ledger-audit.md")
+PRIMARY_MARKER = os.path.expanduser("~/.local/share/neon/book-primary")
 MAX_ITEMS = 200  # per report section; the ledger JSONL is the full record
 BRANCHES = "卯辰巳午未申酉戌亥"
 
@@ -142,6 +145,38 @@ def live_check(last, hours=48):
     return errors
 
 
+def book_primary() -> bool:
+    """The book is the store (lib/neon/book.py PRIMARY_MARKER); Excel is its mirror."""
+    return os.path.exists(PRIMARY_MARKER)
+
+
+def mirror_check(last, hours=48):
+    """Book primary (2026-12-12): Excel is a best-effort copy of the book, so
+    the live question is no longer "did someone edit Excel behind the ledger"
+    but "does the mirror hold what the book holds". Compares v12.2's formula
+    with the BOOK's for the cells written in the last `hours`, never with the
+    ledger's last after-formula: a structural reseed (a column inserted in
+    1n+, 12-11) leaves row-anchored chains one letter off, and those read as
+    unjournaled edits for 48 h. → warnings: lag is reported, never adopted,
+    and there is nothing to ack."""
+    warns = []
+    cutoff = (datetime.datetime.now() - datetime.timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S")
+    for (sheet, col, anchor), (e, _after) in sorted(last.items()):
+        if (e.get("ts") or "") < cutoff:
+            continue
+        kw = {"date": anchor} if not anchor.startswith("r") else {"row": int(anchor[1:])}
+        want = excel.read(sheet, col, **kw)                      # the book
+        cur = excel.read(sheet, col, source="excel", **kw)       # the mirror
+        if not want.get("ok") or not cur.get("ok"):
+            warns.append(f"{sheet}!{col} @{anchor}: mirror not compared "
+                         f"(book {want.get('error') or 'ok'}, Excel {cur.get('error') or 'ok'})")
+            continue
+        if cur.get("formula", "") != want.get("formula", ""):
+            warns.append(f"{sheet}!{col} @{anchor}: MIRROR `{cur.get('formula')}` != book "
+                         f"`{want.get('formula')}` (v12.2 lags or was typed into; the book is the store)")
+    return warns
+
+
 def refresh_mirror(entries):
     """No-op since 2026-11-29: the 分ledger mirror sheet is retired (it was
     the one raw AppleScript write of Neon cells on a primary path)."""
@@ -217,7 +252,10 @@ def main():
     errors, warns = [], []
     if not args.mirror_only:
         errors, warns, last = replay(entries)
-        errors += live_check(last)
+        if book_primary():
+            warns += mirror_check(last)
+        else:
+            errors += live_check(last)
         write_report(errors, warns, len(entries))
         for e in errors:
             print(f"ERROR: {e}", file=sys.stderr)

@@ -2657,6 +2657,35 @@ def api_projects():
     return jsonify({"ok": True, "codes": sorted(PROJECT_MAP.keys())})
 
 
+# Neon tabs (2026-12-12): the TUI's ^T sheets, laid out by tools/tg/neon_tabs
+# for the asking phone's width. All of it is in neon_mobile.py; read-only.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import neon_mobile  # noqa: E402
+
+
+@app.route("/api/neon")
+def api_neon():
+    try:
+        return jsonify(neon_mobile.payload(request.args.get("tab", ""),
+                                           request.args.get("cols", 58),
+                                           request.args.get("page", 0)))
+    except Exception as e:  # noqa: BLE001 -- the page shows the reason, not a 500
+        return jsonify({"ok": False, "error": f"{type(e).__name__}: {e}"}), 500
+
+
+@app.route("/api/neon/tabs")
+def api_neon_tabs():
+    try:
+        return jsonify(neon_mobile.tab_list())
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"ok": False, "error": f"{type(e).__name__}: {e}"}), 500
+
+
+@app.route("/neon")
+def neon_page():
+    return neon_mobile.PAGE
+
+
 @app.route("/")
 def index():
     return render_template_string(PAGE)

@@ -122,7 +122,9 @@ reply shape with Excel's text forms. Store order: `book_commit` records the requ
 in the semantic SQLite ledger in ONE transaction first (what `book.load()` replays); any failure
 raises `LedgerDown`, nothing is recorded (no JSONL, no chain/idem/applied index), and with the
 queue on the intent stays pending and is replayed. Then the JSONL lines through `journal()`.
-`/reconcile` answers `book_primary` (off); `/ack` blesses the book's content. Excel is not
+`/reconcile` reads the book (1.18.1): `baseline` for a cell the ledger has never seen, `snapshot`
+for a moved value, and a cell whose book content differs from the chain is reported under
+`mismatch` and alerted, never journaled as an edit; `/ack` blesses the book's content. Excel is not
 touched on the request path.
 
 `NEON_EXCEL_MIRROR=1` (book mode only): a thread copies each `backend: "book"` journal line's

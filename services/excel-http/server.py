@@ -49,7 +49,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.18.0"
+VERSION = "1.18.1"
 ADDR = ("127.0.0.1", 9876)
 EXCEL_LOCK = threading.Lock()  # serialize actual Excel/osascript calls across threads
 TIMEOUT = 15  # osascript hard timeout
@@ -1634,10 +1634,61 @@ def book_ack(req: dict) -> dict:
 
 
 def book_reconcile(req: dict) -> dict:
-    """/reconcile journals Excel edits as hand edits; with the book primary,
-    Excel is a mirror that may lag, and its lag would be journaled as edits
-    that win. Off."""
-    return {"ok": False, "error": "book_primary", "detail": "reconcile is off while the book is primary"}
+    """/reconcile with the book primary: {sheet, date|row, cols, snapshot?},
+    answered from the BOOK, never from Excel (a mirror that may lag; its lag
+    would be journaled as edits that win).
+
+    What is left of the job is the observations the rule engine and the
+    readers live on (2026-12-12: with /reconcile simply off, no day after the
+    flip would have had a baseline, so ledger.has_baseline stayed false: no
+    G:O freeze, no ledger value for dtd / janus / the watch, nothing judged
+    by the shadow apply):
+      - a cell the ledger has never seen → `baseline` (the day's opening state)
+      - same formula, value moved, "snapshot": true → `snapshot`
+      - the book's content differs from the chain → NOT journaled. Nothing
+        writes the book but this daemon, so it is not an outside edit: either
+        a structural reseed moved the columns under the chain or a JSONL line
+        was lost after its SQLite commit. Listed under `mismatch`, alerted;
+        /ack blesses what the book holds.
+    One ledger transaction per request (book_commit)."""
+    cols = [str(c).upper() for c in (req.get("cols") or [])]
+    sheet = req.get("sheet")
+    if not sheet or not cols:
+        return {"ok": False, "error": "missing_sheet_or_cols"}
+    b = _book_load()
+    row = _book_row(b, req)
+    if not row or sheet not in b._extent:
+        return {"ok": False, "error": "date_not_found_or_missing_target"}
+    lasts = latest_entries(sheet, [{"col": c, "row": row, "date": req.get("date")} for c in cols])
+    ts = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    entries, changes, mismatch = [], [], []
+    for col in cols:
+        value, formula = neon_bookops.read(b, sheet, col, row)
+        last = lasts.get((col, row))
+        if last is None:
+            entries.append({"ts": ts, "kind": "baseline", "sheet": sheet, "col": col, "row": row,
+                            "date": req.get("date"), "value": None, "before": None, "before_value": None,
+                            "after": formula, "after_value": value,
+                            "src": req.get("src") or "baseline", "backend": "book"})
+            changes.append({"col": col, "kind": "baseline", "before_value": None, "after_value": value})
+        elif last.get("after") != formula:
+            mismatch.append({"col": col, "ledger": last.get("after"), "book": formula})
+        elif req.get("snapshot") and (last.get("after_value") or "") != (value or ""):
+            entries.append({"ts": ts, "kind": "snapshot", "sheet": sheet, "col": col, "row": row,
+                            "date": last.get("date") or req.get("date"), "value": None,
+                            "before": formula, "before_value": last.get("after_value"),
+                            "after": formula, "after_value": value,
+                            "src": req.get("src") or "snapshot", "backend": "book"})
+            changes.append({"col": col, "kind": "snapshot",
+                            "before_value": last.get("after_value"), "after_value": value})
+    book_commit(entries)
+    resp = {"ok": True, "row": row, "changes": changes}
+    if mismatch:
+        resp["mismatch"] = mismatch
+        alert("reconcile_mismatch",
+              f"{sheet} r{row} {','.join(m['col'] for m in mismatch)}: the book differs from the "
+              "ledger chain (structural reseed or a lost journal line); /ack to bless the book")
+    return resp
 
 
 BOOK_ROUTES = {"/append": book_append, "/write": book_write, "/batch": book_batch,
@@ -1696,6 +1747,14 @@ def _mirror_pending(pos: dict, limit: int = MIRROR_BATCH) -> tuple[list, dict]:
     return out, cur
 
 
+def _mirror_error(what: str) -> None:
+    """last_error is never cleared (a pass that later succeeds says so through
+    `behind` and `through`), so it carries its own time: on 2026-12-12 a
+    timeout from before the flip read as a current fault."""
+    MIRROR_STATE["last_error"] = str(what)[:200]
+    MIRROR_STATE["last_error_ts"] = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+
+
 def mirror_cell(e: dict) -> bool:
     """Set one cell's whole content in Excel to the book's result. Idempotent.
     Events off (osascript's quiet_excel), so the audit macro ignores it."""
@@ -1711,7 +1770,7 @@ tell application "Microsoft Excel"
 end tell
 ''')
     if rc != 0:
-        MIRROR_STATE["last_error"] = err[:200]
+        _mirror_error(err)
     return rc == 0
 
 
@@ -1732,7 +1791,7 @@ def mirror_pass() -> int:
             with EXCEL_LOCK:
                 ok = mirror_cell(e)
         except Exception as ex:  # noqa: BLE001 — timeouts included: retry next pass
-            MIRROR_STATE["last_error"] = f"{type(ex).__name__}: {ex}"[:200]
+            _mirror_error(f"{type(ex).__name__}: {ex}")
             ok = False
         if not ok:
             MIRROR_STATE["behind"] = len(todo) - n
@@ -1752,7 +1811,7 @@ def mirror_loop() -> None:
         try:
             mirror_pass()
         except Exception as e:  # noqa: BLE001 — never let the thread die
-            MIRROR_STATE["last_error"] = f"{type(e).__name__}: {e}"[:200]
+            _mirror_error(f"{type(e).__name__}: {e}")
 
 
 def _run_write(path: str, body: dict) -> dict:

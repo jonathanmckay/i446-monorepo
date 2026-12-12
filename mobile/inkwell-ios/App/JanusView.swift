@@ -16,6 +16,8 @@ struct JanusView: View {
         let gap: TimelineRow?
     }
 
+    /// The Neon tabs (2026-12-12): nil selection = this timeline.
+    @StateObject private var neon = NeonTabsStore()
     @State private var cmd = ""
     @FocusState private var cmdFocused: Bool
     @Environment(\.scenePhase) private var phase
@@ -52,6 +54,13 @@ struct JanusView: View {
         VStack(spacing: 0) {
             HeaderView(title: store.title, status: store.status, onLongPress: onSettings,
                        onRetry: { store.reload() })
+            // Neon tabs (2026-12-12): janus, then every Neon sheet, like the
+            // terminal's ^T strip. A sheet replaces everything below with the
+            // server's page for it; the bottom bar hides with the timeline.
+            if !neon.tabs.isEmpty { NeonStripView(store: neon) }
+            if let sheet = neon.selected, let url = neon.url(for: sheet) {
+                NeonWebView(url: url).id(neon.reloads)
+            } else {
             // Back/forward day navigation (2026-10-22): ‹ steps to earlier days
             // (the CLI's ctrl+/), › returns toward today (ctrl+=), disabled on
             // today. A past day shows its date + a "today" jump; its rows swipe
@@ -161,6 +170,7 @@ struct JanusView: View {
             .onAppear { scrollToDefault(proxy, animated: false) }
             .onChange(of: store.scrollTick) { _, _ in scrollToDefault(proxy, animated: true) }
             }
+            }
         }
         .background(Theme.bg)
         .safeAreaInset(edge: .bottom) {
@@ -168,7 +178,7 @@ struct JanusView: View {
             // down from the header). Shown only while something is running. The
             // whole bottom bar (timer + command bar) hides on a past-day view —
             // both act on today, so there is nothing to do here.
-            if store.viewingToday {
+            if store.viewingToday && neon.selected == nil {
                 VStack(spacing: 0) {
                     if let r = store.running {
                         CurrentTimerCard(row: r, busy: store.busy || r.isPending,
@@ -190,8 +200,11 @@ struct JanusView: View {
             store.startPolling()
             // "open with the text box" (2026-10-19): the command bar takes focus on launch.
             try? await Task.sleep(for: .milliseconds(350))
-            cmdFocused = true
+            if neon.selected == nil { cmdFocused = true }
         }
+        .task { await neon.load() }
+        // A sheet has no command bar: drop the keyboard with it.
+        .onChange(of: neon.selected) { _, s in if s != nil { cmdFocused = false } }
         .onDisappear { store.stopPolling() }
         .onChange(of: phase) { _, p in store.sceneActive = (p == .active) }
         .onChange(of: interacting) { _, v in store.interacting = v }

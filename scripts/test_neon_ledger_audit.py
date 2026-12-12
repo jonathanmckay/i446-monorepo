@@ -147,3 +147,28 @@ def test_mirror_is_retired_and_writes_nothing(capsys):
         src = f.read()
     assert "osascript" not in src.split('"""', 2)[2]
     assert "--mirror-only" in src and "--no-mirror" in src
+
+
+def test_book_primary_compares_the_mirror_with_the_book_not_the_chain(monkeypatch):
+    """2026-12-12: a column inserted in 1n+ and adopted by the reseed left the
+    row-anchored chains one letter off; the live check called each such cell
+    an unjournaled edit. With the book primary the mirror is judged against
+    the book, and a difference is a warning (lag), never an error to ack."""
+    import datetime
+    now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    last = {("1n+", "V", "r54"): (E(ts=now), "=20+19"),        # chain: stale letter
+            ("1n+", "W", "r54"): (E(ts=now), "1"),
+            ("0分", "R", "7/28"): (E(ts="2026-07-28T10:00:00"), "=1")}   # older than 48 h
+    book = {"V": "1", "W": "=20+19"}
+    mirror = {"V": "1", "W": "=20"}                              # W lags
+
+    def read(sheet, col, source=None, **kw):
+        assert kw == {"row": 54}
+        return {"ok": True, "formula": (mirror if source == "excel" else book)[col]}
+    monkeypatch.setattr(audit.excel, "read", read)
+    warns = audit.mirror_check(last)
+    assert len(warns) == 1 and "1n+!W @r54: MIRROR `=20` != book `=20+19`" in warns[0]
+    monkeypatch.setattr(audit.excel, "read",
+                        lambda sheet, col, source=None, **kw: {"ok": False, "error": "osascript_timeout"}
+                        if source == "excel" else {"ok": True, "formula": "1"})
+    assert all("not compared" in w and "osascript_timeout" in w for w in audit.mirror_check(last))
