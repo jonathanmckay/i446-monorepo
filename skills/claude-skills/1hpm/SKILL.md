@@ -12,6 +12,13 @@ topics with evidence from Xbox Slack `#data` and supporting SharePoint slides,
 insert requested original images in place, credit contributors, and add an
 overall TL;DR plus a short TL;DR for each project.
 
+**Read `~/vault/h335/i9/xbox/hpm/hpm-style-guide.md` before drafting.** It records
+how JM edited the last update: shape, headlines, voice, credit, and what stays
+out of the update. Where it conflicts with the draft template or wording rules
+in this skill (per-project `TL;DR:` labels, `Contributors:` lines, status
+header, in-draft caveats and placeholders), the style guide wins. Evidence
+capture and the sources file still follow this skill.
+
 Slack API access is not available. Use existing authenticated integrations,
 already-authenticated UI access, synced Office files or material supplied by JM.
 
