@@ -97,3 +97,19 @@ book cannot answer (no seed, unknown sheet, date not found, an exception). `/hea
 `~/.cache/neon-rules/read-book-counts.json`. A cell typed into Excel is no longer visible to any
 reader until it is adopted; `range_probe.py` (every block) and the 22:30 `sameday.py` card are what
 notice it.
+
+## Writes judged against the book (1.17.0, write backend stage 1)
+
+`NEON_WRITE_BACKEND=shadow` in the installed plist's environment (PlistBuddy, as for the read
+keys; installed 2026-12-12 06:58, backup
+`~/.cache/neon-rules/com.mckay.excel-http.plist.before-writeshadow-20261212.bak`; delete the key
+and reload to reverse). Excel stays primary and no reply changes. Every `/append /write /batch
+/batch_write` goes through `_run_write` (direct, or via `_attempt` with the queue on, drain
+replays included): inside `EXCEL_LOCK` the book is loaded *before* the handler, `journal()`
+collects the entries the handler writes (thread-local capture), and `write_backend.Shadow.judge`
+applies each to the book with `bookops` and compares formula and value before, value and formula
+after, and the row. `/health` → `writes: {mode: "shadow", today: {requests, judged, clean,
+backend, format, value, lookup, drift, reapply, blind, dup, rejected, excel_fail, ms_max}}`;
+counts by day `~/.cache/neon-rules/write-shadow-counts.json`; each distinct difference once in
+`~/.cache/neon-rules/write-shadow.jsonl`. Causes are listed in `write_backend.py`. Any other
+value of the key is ignored with a stderr line: the book-primary backend is not built yet.

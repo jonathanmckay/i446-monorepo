@@ -49,7 +49,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.16.0"
+VERSION = "1.17.0"
 ADDR = ("127.0.0.1", 9876)
 EXCEL_LOCK = threading.Lock()  # serialize actual Excel/osascript calls across threads
 TIMEOUT = 15  # osascript hard timeout
@@ -116,6 +116,25 @@ if READ_BACKEND in ("shadow", "book"):
             READ_SERVED = read_backend.Served()
     except Exception as _e:  # pragma: no cover - import environment
         sys.stderr.write(f"read backend {READ_BACKEND} unavailable: {_e}\n")
+
+# ── Writes judged against the book (Neon off Excel, write backend, 2026-12-12) ─
+# NEON_WRITE_BACKEND=shadow: Excel stays primary and every reply is unchanged.
+# Each write request is also answered by the book (write_backend.py: the book
+# loaded before the handler runs, the handler's journaled entries applied to
+# it with bookops) and the four echoes + row compared. Unset = nothing changes.
+WRITE_BACKEND = (os.environ.get("NEON_WRITE_BACKEND") or "").strip().lower()
+WRITE_SHADOW = None
+if WRITE_BACKEND == "shadow":
+    try:
+        import write_backend  # noqa: E402
+        WRITE_SHADOW = write_backend.Shadow()
+    except Exception as _e:  # pragma: no cover - import environment
+        sys.stderr.write(f"write backend {WRITE_BACKEND} unavailable: {_e}\n")
+elif WRITE_BACKEND:
+    sys.stderr.write(f"NEON_WRITE_BACKEND={WRITE_BACKEND!r} is not built; Excel stays primary\n")
+# Entries journal() writes on this thread while a write shadow is collecting
+# them. Thread-local: /observe journals outside EXCEL_LOCK on other threads.
+_CAPTURE = threading.local()
 
 # ── Write queue (Neon off Excel step 4b, 2026-11-19) ─────────────────────────
 # With NEON_WRITE_QUEUE=1 every write request is recorded durably BEFORE Excel
@@ -241,6 +260,9 @@ def journal(entry: dict) -> None:
             APPLIED.add((entry["intent"], int(entry.get("item") or 0)))
     except Exception as e:
         sys.stderr.write(f"ledger journal failed: {e}\n")
+    cap = getattr(_CAPTURE, "entries", None)
+    if cap is not None:
+        cap.append(dict(entry))
     double_write(entry)
 
 
@@ -1280,7 +1302,7 @@ def _attempt(intent: dict, replay: bool = False) -> tuple[int, dict]:
         body["_reapply"] = True
     global EXCEL_DOWN_AT
     try:
-        result = ROUTES[intent["path"]](body)
+        result = _run_write(intent["path"], body)
     except subprocess.TimeoutExpired:
         EXCEL_DOWN_AT = time.monotonic()
         return 504, _queued(intent, "osascript_timeout")
@@ -1302,6 +1324,30 @@ def _attempt(intent: dict, replay: bool = False) -> tuple[int, dict]:
     # a batch that did land are journaled and stay applied.
     INTENTS.finish(iid, "rejected", "; ".join(errs)[:300], result)
     return 400, result
+
+
+def _run_write(path: str, body: dict) -> dict:
+    """Run a request's handler. Caller holds EXCEL_LOCK. With the write
+    shadow on, a write request is also judged against the book: loaded
+    before the handler, compared with what the handler journaled after it.
+    The handler's reply and exceptions pass through untouched."""
+    handler = ROUTES[path]
+    if WRITE_SHADOW is None or path not in WRITE_PATHS:
+        return handler(body)
+    ctx = WRITE_SHADOW.begin()
+    _CAPTURE.entries = []
+    try:
+        result = handler(body)
+    except BaseException as e:
+        _CAPTURE.entries = None
+        WRITE_SHADOW.failed(path, body, e)
+        raise
+    entries, _CAPTURE.entries = _CAPTURE.entries, None
+    seen = result
+    if isinstance(result, dict) and not result.get("ok") and any(_TRANSIENT.search(e) for e in _errors(result)):
+        seen = {**result, "queued": True}      # Excel did not answer: the shadow counts excel_fail
+    WRITE_SHADOW.judge(path, body, seen, entries, ctx)
+    return result
 
 
 def excel_probe() -> bool:
@@ -1599,7 +1645,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "version": VERSION, "macro": MACRO_STATE,
                                     "ledger": LEDGER_DB_STATE, "queue": queue_state(),
                                     **({"reads": (READ_SHADOW or READ_SERVED).state()}
-                                       if (READ_SHADOW or READ_SERVED) is not None else {})})
+                                       if (READ_SHADOW or READ_SERVED) is not None else {}),
+                                    **({"writes": WRITE_SHADOW.state()} if WRITE_SHADOW is not None else {})})
         return self._send(404, {"ok": False, "error": "not_found"})
 
     def do_POST(self):  # noqa: N802
@@ -1640,7 +1687,7 @@ class Handler(BaseHTTPRequestHandler):
                         else:
                             result = READ_SERVED.answer(self.path, body)
                     if result is None:
-                        result = handler(body)
+                        result = _run_write(self.path, body)
                         if READ_SHADOW is not None and self.path in read_backend.PATHS:
                             # Still inside EXCEL_LOCK: every write Excel holds is
                             # journaled, so the book is at the same point.
