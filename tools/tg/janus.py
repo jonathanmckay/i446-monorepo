@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import socket
 import difflib
 import hashlib
 import json
@@ -9978,10 +9979,10 @@ app.output.enable_mouse_support = _enable_mouse_support_no_motion
 
 
 # Mouse trace (2026-12-12, "clicking doesn't work"): every mouse report janus
-# receives goes to ~/.cache/janus-mouse.log, and _row_click logs its hits.
+# receives goes to ~/files/i447/janus-mouse-<host>.log, and _row_click logs its hits.
 # Reports present but no hits = rows lack handlers; no reports at all = the
 # terminal chain (cmux → mosh → tmux) is eating them. Capped at 256 KB.
-MOUSE_LOG = Path.home() / ".cache" / "janus-mouse.log"
+MOUSE_LOG = Path.home() / "files" / "i447" / f"janus-mouse-{socket.gethostname().split('.')[0]}.log"  # Syncthing: readable from Ix
 
 
 def _mouse_log(line: str) -> None:
