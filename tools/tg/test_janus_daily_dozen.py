@@ -134,10 +134,10 @@ def test_fetch_reads_hcbi_sheet_for_the_current_quarter():
     src = (HERE / "janus.py").read_text()
     i_def = src.index("def fetch_habits_today():")
     body = src[i_def:src.index("\n\n\n", i_def)]
-    assert "_dozen_applescript_lines(q_label, prev_q_label, now.year)" in body, (
+    assert "_dozen_applescript_lines(q_label, prev_q_label, (now.date() - _hs.week_start(now.date())).days)" in body, (
         "must splice in the hcbi Daily Dozen AppleScript, keyed by the "
-        "current quarter (and the previous one, for the running hcbp total) "
-        "and the year (the annual block the dozen reads, 2026-10-23), "
+        "current quarter (and the previous one, the fallback) and the "
+        "viewed day's offset from Sunday (the weekly bar, 2026-12-12), "
         "not a hardcoded row")
     i_helper = src.index("def _dozen_applescript_lines(")
     helper_body = src[i_helper:src.index("\n\n\n", i_helper)]
@@ -287,37 +287,81 @@ def test_prev_quarter_applescript_reads_the_full_row_pair():
     assert '("X" & (pRow + 1))' not in prev, "the old single-cell X read must be gone"
 
 
-# ── annual block (2026-10-23, per JM): the Daily Dozen reads hcbi E384:P385
-# (the row labeled with the year), not any quarter. Values as read 2026-10-23.
+# ── weekly bar (JM 2026-12-12: "the nutrition bar both in iOS and CLI on the
+# main screen should show the weekly sums not annual sums"). The "^" segment
+# carries this Sun-Sat week's hcbi day rows, "E..O,Y,Z,AA," each, "/" between.
+# Values as read 2026-12-12 (Sun 12/6 .. Sat 12/12, Saturday unlogged); the
+# sheet's hcbi!C over the same rows sums to -57.
+import datetime as _dt  # noqa: E402
+
+WEEK_RAW = "/".join([
+    "0.0,0.0,4.0,3.0,3.0,3.0,1.0,0.0,2.0,0.0,2.0,172.0,,86.285714285714,",
+    "1.0,0.0,2.0,1.0,1.0,5.0,1.0,1.0,1.0,1.0,3.0,0.0,,34.214285714286,",
+    "1.0,0.0,4.0,0.0,0.0,2.0,2.0,1.0,2.0,1.0,2.0,15.0,,23.071428571429,",
+    "1.0,0.0,4.0,2.0,3.0,1.0,1.0,1.0,2.0,0.0,2.0,68.0,,108.214285714286,",
+    "5.0,0.0,4.0,0.0,0.0,1.0,0.0,1.0,0.0,1.0,2.0,62.0,62.0,49.5,",
+    "3.0,0.0,0.0,0.0,0.0,2.0,3.0,0.0,0.0,1.0,1.0,67.0,67.0,43.714285714286,",
+    ",,,,,,,,,,,0.0,0.0,-50.0,",
+])
+SAT = _dt.date(2026, 12, 12)
+# The retired annual block, as an old Ix publisher would still send it.
 ANNUAL_2026 = _pair(dict(E=-256, G=-644, I=-130, K=-16, M=-10, O=-4.5, X=-1589.33),
                     dict(F=11, H=13, J=-17, L=304, N=22))
 
 
-def test_dozen_comes_from_the_annual_block_not_the_quarters():
+def test_bar_comes_from_this_weeks_day_rows():
     m = _load_tui()
-    dozen, behind = m._parse_dozen_segment(Q4_ROWS, Q3_ROWS, "-1589.33", ANNUAL_2026)
+    dozen, behind = m._parse_dozen_segment(Q4_ROWS, Q3_ROWS, "-1974.9", WEEK_RAW, SAT, SAT)
     d = dict(dozen)
-    assert d["bn"] == -256 and d["fr"] == -644 and d["g"] == 304 and d["wtr"] == -4.5   # annual, verbatim
-    assert d["bn"] != -87                       # not Q3+Q4
-    assert len(dozen) == 11
-    assert behind["hcb"] == -1589.33            # hcbi!X388, unchanged
-    assert behind["hcbp"] == 1323 - 86          # still the quarter rows: the annual block has no Y
+    assert [k for k, _ in dozen] == m.DAILY_DOZEN_ORDER          # order unchanged
+    assert d["bn"] == -1 and d["br"] == -6 and d["gr"] == -5 and d["g"] == -2 and d["sp"] == -2
+    assert d["fr"] == 0 and d["vg"] == 2                          # SUM - COUNT*target over 6 logged days
+    assert round(behind["hcb"], 6) == -57.0                       # week's hcbi!C, not X388's -1974.9
+    assert behind["hcbp"] == 172 + 15 + 68 + 62 + 67 - 6 * 45     # Y, then Z from 12/10; today uncharged
 
 
-def test_no_annual_block_falls_back_to_the_quarters():
+def test_week_rows_end_on_the_viewed_day():
+    """A past-day view sends Sunday..that day; the last row is that day, so
+    every row is in the past and charged 45 hcbp."""
     m = _load_tui()
-    dozen, _ = m._parse_dozen_segment(Q4_ROWS, Q3_ROWS, "", "")
-    assert dict(dozen)["bn"] == -87
+    two = "/".join(WEEK_RAW.split("/")[:2])
+    _, behind = m._parse_dozen_segment("", "", "", two, _dt.date(2026, 12, 7), SAT)
+    assert behind["hcbp"] == 172 + 0 - 2 * 45
 
 
-def test_annual_applescript_finds_the_year_row_and_fetch_peels_it_first():
+def test_no_week_rows_falls_back_to_the_quarters_and_x388():
     m = _load_tui()
-    script = m._dozen_applescript_lines("Q4", "Q3", 2026)
-    a = script[script.index("set aRow to 0"):]
-    assert "(bvA as integer) = 2026" in a and '("E" & aRow & ":Y" & (aRow + 1))' in a
-    assert script.index('"~"') < script.index('"#"')      # annual before the hcb total
-    assert "set aRow to 0" not in m._dozen_applescript_lines("Q4", "Q3")   # off without a year
+    dozen, behind = m._parse_dozen_segment(Q4_ROWS, Q3_ROWS, "-928", "", SAT, SAT)
+    assert dict(dozen)["bn"] == -87 and behind["hcb"] == -928 and behind["hcbp"] == 1323 - 86
+
+
+def test_fetch_peels_the_week_segment_and_drops_a_legacy_annual_one(monkeypatch):
+    m = _load_tui()
+    monkeypatch.setattr(m, "view_now", lambda: _dt.datetime(2026, 12, 12, 9, 0, tzinfo=m._tz()))
+    monkeypatch.setattr(m.neon_book_reads, "habits", lambda *a, **k: None)
+    reply = "||" + "||" + Q4_ROWS + ";" + Q3_ROWS + "^" + WEEK_RAW + "#-1974.9"
+    monkeypatch.setattr(m.subprocess, "run", lambda *a, **k: _Proc(reply))
+    m.fetch_habits_today()
+    assert dict(m.STATE.daily_dozen)["br"] == -6
+    assert round(m.STATE.hcbi_behind["hcb"], 6) == -57.0
+    # an old publisher's "~annual" with no "^": the annual figures never show
+    reply = "||" + "||" + Q4_ROWS + ";" + Q3_ROWS + "~" + ANNUAL_2026 + "#-1974.9"
+    monkeypatch.setattr(m.subprocess, "run", lambda *a, **k: _Proc(reply))
+    m.fetch_habits_today()
+    assert dict(m.STATE.daily_dozen)["bn"] == -87                # quarter fallback, not -256
+    assert m.STATE.hcbi_behind["hcb"] == -1974.9
+
+
+def test_week_applescript_reads_sunday_through_the_day_row():
+    m = _load_tui()
+    script = m._dozen_applescript_lines("Q4", "Q3", 6)
+    w = script[script.index("set wRow to 0"):]
+    assert "set wStart to wRow - 6" in w and "if wStart < 3 then set wStart to 3" in w
+    assert '("E" & wStart & ":AA" & wRow)' in w
+    assert "{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 21, 22, 23}" in w   # E..O, Y, Z, AA
+    assert script.index('"^"') < script.index('"#"')       # week before the hcb total
+    assert "set aRow to 0" not in script                    # the annual search is gone
+    assert "set wRow to 0" not in m._dozen_applescript_lines("Q4", "Q3")   # off without a day
     src = (HERE / "janus.py").read_text()
     body = src[src.index("def fetch_habits_today"):]
-    assert "_dozen_applescript_lines(q_label, prev_q_label, now.year)" in body
-    assert body.index('split("~", 1)') < body.index('split(";", 1)')     # peel annual before prev quarter
+    assert body.index('split("#", 1)') < body.index('split("^", 1)') < body.index('split(";", 1)')

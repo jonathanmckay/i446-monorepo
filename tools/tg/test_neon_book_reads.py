@@ -25,6 +25,9 @@ def _book(extra=None):
              ("hcbi", ci("Y"), 380): 755.0,
              ("hcbi", ci("B"), 376): "Q3", ("hcbi", ci("E"), 376): -112.0,
              ("hcbi", ci("B"), 384): 2026.0, ("hcbi", ci("E"), 384): -301.0,
+             # Sun 11/22 is the week's first day, so the week segment is row 328 alone
+             ("hcbi", ci("E"), 328): 2.0, ("hcbi", ci("O"), 328): 3.0,
+             ("hcbi", ci("Y"), 328): 40.0, ("hcbi", ci("AA"), 328): 90.5,
              ("hcbi", ci("X"), 388): -1552.7}
     cells.update(extra or {})
     return calc.Book(cells)
@@ -48,11 +51,26 @@ def test_habits_reply_segments():
     assert ytd.split("|")[:3] == ["156.0", "299.0", "89.0"]
     dozen, total = dozen.split("#")
     assert float(total) == -1552.7
-    dozen, annual = dozen.split("~")
+    assert "~" not in dozen                       # the annual block is retired (2026-12-12)
+    dozen, week = dozen.split("^")
     cur, prev = dozen.split(";")
     r1, r2 = cur.split("|")
     assert r1.split(",")[0] == "-56.0" and r1.split(",")[20] == "755.0" and r2.split(",")[1] == "-21.0"
-    assert prev.split("|")[0].split(",")[0] == "-112.0" and annual.split("|")[0].split(",")[0] == "-301.0"
+    assert prev.split("|")[0].split(",")[0] == "-112.0"
+    # this week's day rows, "E..O,Y,Z,AA," each: Sunday 11/22 is day one
+    assert week.split("/") == ["2.0,,,,,,,,,,3.0,40.0,,90.5,"]
+
+
+def test_habits_week_segment_spans_sunday_to_the_day():
+    """Mid-week (Tue 11/24): rows 326..328 are Sun..Tue."""
+    tue = dt.date(2026, 11, 24)
+    b = _book({("hcbi", ci("B"), 328): calc.serial(tue), ("hcbi", ci("B"), 327): calc.serial(tue) - 1,
+               ("hcbi", ci("B"), 326): calc.serial(tue) - 2, ("hcbi", ci("E"), 326): 1.0,
+               ("0n", ci("C"), 327): calc.serial(tue)})
+    raw = nbr.raw_habits(b, tue, ["AQ375", "AR375", "AS375"], "X388")
+    week = raw.split("||")[2].split("#")[0].split("^")[1]
+    rows = week.split("/")
+    assert len(rows) == 3 and rows[0].startswith("1.0,") and rows[2].startswith("2.0,")
 
 
 def test_blanks_and_errors_read_empty():

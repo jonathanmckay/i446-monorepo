@@ -49,7 +49,6 @@ def ranges(b: calc.Book, today: dt.date) -> list:
         ("task-checksum", "hcbi", "B3:R400"),
         ("janus-mobile", "0n", "D1:AS1"),
         ("janus-mobile", "0n", "AQ375:AS375"),
-        ("janus-mobile", "hcbi", "E384:X388"),
         ("allcolors", "1n+", "C1:AL3"),
         ("allcolors", "1n+", "B1:B80"),
     ]
@@ -63,6 +62,8 @@ def ranges(b: calc.Book, today: dt.date) -> list:
     r = book.row_for_date(b, "hcbi", today)
     if r:
         out.append(("1hcb", "hcbi", f"B{max(3, r - 7)}:AA{max(400, r + 30)}"))
+        dow = (today.weekday() + 1) % 7      # janus-mobile's week block, Sunday..today
+        out.append(("janus-mobile", "hcbi", f"E{max(3, r - dow)}:AA{r}"))
     return out
 
 

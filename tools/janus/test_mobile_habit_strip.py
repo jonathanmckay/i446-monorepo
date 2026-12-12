@@ -10,20 +10,36 @@ HDR = ["睡觉", "cpap", "hiit", "ص", "teams", "词汇", "o314", "xk26"]
 ROW = ["449.0", "0.0", "", "8.0", "1.0", "", "-3", ""]
 
 
-def _stub_excel(jm, monkeypatch, *, row=315, kcal="650.0", hcb="-1183.2"):
+HCBI_ROW = 348
+
+
+def _week_rows(n):
+    """n hcbi E:AA day rows, Sunday first. Day 0 carries the servings that
+    put bn -1, fr -1, vg -1, nt -1 and wtr -1 behind for the week (targets
+    bn2 fr3 vg2 nt1 wtr2); every later day is unlogged (blank servings).
+    AA = 86 + 0 each day (food at par); Y/Z hcbp 45 on day 0."""
+    day0 = ["1", "1", "2", "1", "2", "1", "1", "3", "0", "1", "1"] + [""] * 9 + ["45", "45", "86"]
+    blank = [""] * 20 + ["0", "0", "-50"]
+    return [day0] + [blank] * (n - 1)
+
+
+def _stub_excel(jm, monkeypatch, *, row=315, kcal="650.0", today=None):
     from neon import excel
-    monkeypatch.setattr(excel, "lookup_row", lambda sheet, ds: row if sheet == "0n" else None)
+    today = today or dt.date.today()
+    dow = (today.weekday() + 1) % 7
+    monkeypatch.setattr(excel, "lookup_row",
+                        lambda sheet, ds: row if sheet == "0n" else HCBI_ROW if sheet == "hcbi" else None)
+    seen = []
     def read_range(sheet, rng):
+        seen.append((sheet, rng))
         if sheet == "0n" and rng == "D1:AS1":
             return {"ok": True, "rows": [HDR]}
         if sheet == "0n" and rng == f"D{row}:AS{row}":
             return {"ok": True, "rows": [ROW]}
         if sheet == "0n" and rng == "AQ375:AS375":
             return {"ok": True, "rows": [["-107.0", "12.0", "-3.0"]]}
-        if sheet == "hcbi" and rng == "E384:X388":
-            r1 = ["-288.0", "", "-687.0", "", "4.0", "", "", "", "-2.0", "", "", ""] + [""] * 8
-            r2 = ["", "3.0", "", "8.0", "", "-1.0", "", "0.0", "", "5.0", "-9.0", ""] + [""] * 8
-            return {"ok": True, "rows": [r1, r2, [""] * 20, [""] * 20, [""] * 19 + [hcb]]}
+        if sheet == "hcbi" and rng == f"E{HCBI_ROW - dow}:AA{HCBI_ROW}":
+            return {"ok": True, "rows": _week_rows(dow + 1)}
         return {"ok": False}
     monkeypatch.setattr(excel, "read_range", read_range)
     def read(sheet, col, **kw):
@@ -31,6 +47,7 @@ def _stub_excel(jm, monkeypatch, *, row=315, kcal="650.0", hcb="-1183.2"):
             return {"ok": True, "value": kcal}
         return {"ok": False}
     monkeypatch.setattr(excel, "read", read)
+    return seen
 
 
 def _texts(line):
@@ -49,11 +66,22 @@ def test_strip_lists_ytd_owed_then_pending_habits_then_prayer(jm, monkeypatch):
     assert hiit["bg"] == jm.COLORS["hcb"]       # domain fill, like the terminal
 
 
-def test_strip_hcb_line_has_dozen_behind_hcb_standing_then_kcal(jm, monkeypatch):
-    _stub_excel(jm, monkeypatch)
+def test_strip_hcb_line_has_weekly_dozen_behind_hcb_week_then_kcal(jm, monkeypatch):
+    """JM 2026-12-12: the nutrition bar shows this week's (Sun-Sat) sums, not
+    the annual block: dozen and hcb:io come from this week's hcbi day rows."""
+    today = dt.datetime.now(jm._tz()).date()
+    seen = _stub_excel(jm, monkeypatch, today=today)
     jm._HABIT_HEADER_CACHE.clear()
-    h = jm._habit_strip(dt.date.today())
-    assert _texts(h["line2"]) == ["-288", "-687", "-1", "-2", "-9", "hcb -1183", "kcal 650"]
+    h = jm._habit_strip(today)
+    dow = (today.weekday() + 1) % 7
+    assert ("hcbi", f"E{HCBI_ROW - dow}:AA{HCBI_ROW}") in seen
+    assert not any(rng.startswith("E384") for _, rng in seen)
+    # hcb: day 0 is food at par (0) + hcbp 45 - 45 charged = 0; later days
+    # are unlogged (-50 food -> 0) and charged 45 once past, today not.
+    hcb = -45 * max(0, dow - 1)
+    assert _texts(h["line2"]) == ["-1", "-1", "-1", "-1", "-1", f"hcb {hcb:+d}", "kcal 650"]
+    assert [c["bg"] for c in h["line2"][:5]] == [
+        "#880e4f", "#ff4136", "#ff6d00", "#8b3a00", "#2979ff"]    # bn fr vg nt wtr, colours kept
     assert h["line2"][-1]["bg"] == jm.COLORS["hcb"]
 
 
@@ -83,4 +111,4 @@ def test_blank_kcal_means_no_kcal_chip(jm, monkeypatch):
     jm._HABIT_HEADER_CACHE.clear()
     h = jm._habit_strip(dt.date.today())
     assert not any(c["text"].startswith("kcal") for c in h["line2"])
-    assert h["line2"][-1]["text"] == "hcb -1183"
+    assert h["line2"][-1]["text"].startswith("hcb ")
