@@ -964,15 +964,52 @@ def _hcbi_dow(sh: dict, r: int) -> str:
     return _DOW[best.weekday()] if best else ""
 
 
-def _hcbi_week_sum(sh: dict):
-    """The sheet's 周 sum for today's Sunday week: column A on the row under the
-    latest "12.2"-style label at or above today. None when there is none."""
-    if "A" not in sh["cols"] or sh.get("today_row") is None:
+def _hcbi_day_net(sh: dict, r: int):
+    """Row r's net in column C ("-20 Th" -> -20.0); None when C holds no net."""
+    t = sh["rows"][r][sh["cols"].index("C")][0].split()
+    return _num(t[0]) if len(t) == 2 and t[1].isalpha() else None
+
+
+def _hcbi_kw_sum(sh: dict, wed: int):
+    """The hcb week's sum (Thursday through Wednesday, /1hcb's frame) that the
+    Wednesday on row `wed` closes: the days' nets in column C. None when `wed`
+    is not a Wednesday, has no Thursday six day rows above it, or no day of
+    the week holds a net. The week in progress reads the sheet's own "wk +69"
+    (C under the header) when it is there: the nets on screen are rounded and
+    their sum can sit a point off it. One helper for the 周 column and the
+    panel's "week", so the two agree (JM 2026-12-12: "show on day W of the
+    week, and represent the K-W sum, not the Su-Sa sum")."""
+    if any(x not in sh["cols"] for x in ("B", "C")):
         return None
-    a, rows = sh["cols"].index("A"), sh["rows"]
-    for r in range(sh["today_row"], sh["header_rows"] - 1, -1):
-        if _WEEK_LABEL.match(rows[r][a][0].strip()):
-            return _num(rows[r + 1][a][0]) if r + 1 < len(rows) else None
+    rows, hdr = sh["rows"], sh["header_rows"]
+    b, c = sh["cols"].index("B"), sh["cols"].index("C")
+    start = wed - (HCBI_WEEK - 1)
+    if start < hdr or wed >= len(rows) or any("/" not in rows[r][b][0] for r in range(start, wed + 1)):
+        return None
+    if _hcbi_dow(sh, wed) != "W" or _hcbi_dow(sh, start) != HCBI_WEEK_STARTS:
+        return None
+    today = sh.get("today_row")
+    if today is not None and start <= today <= wed and "/" not in rows[hdr][b][0]:
+        m = re.match(r"wk\s*([+-]?[\d,.]+)$", rows[hdr][c][0].strip())
+        if m and _num(m.group(1)) is not None:
+            return _num(m.group(1))
+    nets = [n for n in (_hcbi_day_net(sh, r) for r in range(start, wed + 1)) if n is not None]
+    return sum(nets) if nets else None
+
+
+def _hcbi_week_sum(sh: dict):
+    """The panel's "week": the K-W sum of the hcb week the panel shows. A
+    Thursday reads the week it closed yesterday (as _hcbi_window sums it); any
+    other day the week in progress, the figure on the coming Wednesday's 周
+    cell. None when there is none."""
+    today = sh.get("today_row")
+    if today is None or "C" not in sh["cols"]:
+        return None
+    if _hcbi_dow(sh, today) == HCBI_WEEK_STARTS:
+        return _hcbi_kw_sum(sh, today - 1)
+    for r in range(today, min(len(sh["rows"]), today + HCBI_WEEK)):
+        if _hcbi_dow(sh, r) == "W":
+            return _hcbi_kw_sum(sh, r)
     return None
 
 
@@ -987,6 +1024,14 @@ def _tidy_hcbi(snap: dict) -> None:
             sh["widths"][c] = max(1, sh["widths"][c] - 2)
             if sh.get("header_rows") and sh["rows"]:
                 sh["rows"][0][c][0] = "Σ"
+        if sh.get("name") == "hcbi" and "A" in sh.get("cols", []):
+            # the sheet's own Sun-Sat sum (A, under each "12.2" label) is not
+            # shown: the 周 column carries the K-W sum on Wednesdays instead
+            # (_hcbi_net_cell, JM 2026-12-12)
+            a, rows = sh["cols"].index("A"), sh["rows"]
+            for r in range(sh.get("header_rows", 0) + 1, len(rows)):
+                if _WEEK_LABEL.match(rows[r - 1][a][0].strip()) and _num(rows[r][a][0]) is not None:
+                    rows[r][a] = [""] + list(rows[r][a][1:])
 
 
 def _hcbi_window(sh: dict) -> tuple:
@@ -1067,8 +1112,9 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
             if v is not None:
                 bits.append("hcbp %s %+d" % (quarter, round(v)))
             break
-    # "week" is the sheet's own 周 sum for this Sunday week (column A under its
-    # "12.2" label), so the header agrees with the log below it (JM 2026-12-07:
+    # "week" is the K-W sum the 周 column shows on the week's Wednesday (was
+    # the sheet's Sun-Sat sum until 2026-12-12), so the header agrees with the
+    # log below it (JM 2026-12-07:
     # "the week line at the top does not agree with what is in the 12.2 on the
     # 周 column"); no sign, pink above 0. The separate "net N" line is gone
     # (JM 2026-12-07: "that should not be on its own line").
@@ -1561,15 +1607,15 @@ def _hcbi_net_cell(sh: dict, r: int, c: int, text: str):
       today; tail = the weekday, Th spelled K (JM 2026-12-07: "should follow
       the week summary (black or pink, not grey and green), and K for
       thursday", "the highlight shouldn't cover the day").
-    - the week's sum in A, the row under its "12.1" label: pink if positive,
-      bold black at 0 or below (JM 2026-12-07)."""
+    - the hcb week's K-W sum in A, on its Wednesday (computed here, not the
+      sheet's Sun-Sat cell; JM 2026-12-12): pink if positive, bold black at 0
+      or below (JM 2026-12-07)."""
     if sh["name"] != "hcbi" or r < sh["header_rows"]:
         return None
     col = sh["cols"][c]
     if col == "A":
-        v = _num(text)
-        above = sh["rows"][r - 1][c][0].strip() if r > sh["header_rows"] else ""
-        if v is None or not _WEEK_LABEL.match(above):
+        v = None if text.strip() else _hcbi_kw_sum(sh, r)
+        if v is None:
             return None
         return "%d" % round(v), "", HCBI_NET_FILL if round(v) > 0 else "bold"
     if col != "C":

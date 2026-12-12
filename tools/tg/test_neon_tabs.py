@@ -1017,26 +1017,53 @@ def test_hcbi_week_shows_the_days_net_between_weekday_and_beans():
     assert nt.hcbi_panel(_hcbi(), 80)[2][1][1].startswith("   3")   # C holds no net: no column
 
 
-def test_hcbi_header_week_is_the_sheets_week_sum():
-    """JM 2026-12-07: "the week line at the top does not agree with what is in
-    the 12.2 on the 周 column. They should agree", and the "net N" line is gone
-    ("that should not be on its own line"). The week is A under the latest
-    "12.2"-style label at or above today; no sign, pink above 0, bold at or below."""
-    sh = _hcbi()
-    a = sh["cols"].index("A")
-    sh["rows"][2][a], sh["rows"][3][a] = ["11.4", 0], ["111.4", 0]
-    frags = [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
-    lines = "".join(f[1] for f in frags).split("\n")
-    assert lines[0] == " hcb:io -1334 · hcbp Q4 +928 · week 111"
-    assert (nt.HCBI_NET_FILL, "111") in frags and lines[1] == ""
-    assert not [ln for ln in lines if "net" in ln]
-    sh["rows"][3][a] = ["-4", 0]
-    assert ("bold", "-4") in [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
-    assert nt._hcbi_week_sum(_hcbi()) is None                  # no label: no week
-    snap = {"sheets": [sh]}
-    w = sh["widths"][sh["cols"].index("C")]
-    nt._tidy_hcbi(snap)                                        # the log's d: Σ, two narrower
-    assert sh["rows"][0][sh["cols"].index("C")][0] == "Σ" and sh["widths"][sh["cols"].index("C")] == max(1, w - 2)
+def _hcbi_kw(today=11, wk="wk +69"):
+    """Two hcb weeks of day rows under a summary row: 12/3 (K) .. 12/16 (W), the
+    sheet's Sun-Sat sums in A under their labels, merged down the week."""
+    cols = ["A", "B", "C"] + list(nt.HCBI_DOZEN) + ["Y"]
+    days = [("12/3", "-71 Th"), ("12/4", "+102 F"), ("12/5", "+9 S"), ("12/6", "+127 S"), ("12/7", "-97 M"),
+            ("12/8", "-93 T"), ("12/9", "+45 W"), ("12/10", "-20 Th"), ("12/11", "-16 F"), ("12/12", "+104 S"),
+            ("12/13", "0 S"), ("12/14", "0 M"), ("12/15", "0 T"), ("12/16", "0 W")]
+    blank = lambda: [["", 0] for _ in cols[3:]]
+    rows = [[[c, 0] for c in cols], [["Q -295", 0], ["", 0], [wk, 0]] + blank()]
+    rows += [[["", 0], [d, 0], [net, 0]] + blank() for d, net in days]
+    rows[5][0], rows[6][0], rows[7][0] = ["12.2", 0], ["+52", 0], ["", 0, 1]
+    rows[12][0], rows[13][0] = ["12.3", 0], ["0", 0]
+    return {"name": "hcbi", "tab": None, "header_rows": 1, "frozen_cols": 2, "today_row": today,
+            "cols": cols, "row_nums": list(range(1, len(rows) + 1)), "widths": [5, 6, 6] + [3] * (len(cols) - 3),
+            "styles": [[None, None, 0, "r"]], "rows": rows, "skipped_rules": 0}
+
+
+def test_hcbi_week_sum_is_thursday_to_wednesday_on_the_wednesday():
+    """JM 2026-12-12: "change the weekly sums to show on day W of the week, and
+    represent the K-W sum, not the Su-Sa sum". The 周 column drops the sheet's
+    Sun-Sat sum under each label and carries the K-W sum of the days' nets on
+    the week's Wednesday; the panel's "week" is the same figure (JM 2026-12-07:
+    "They should agree"), no sign, pink above 0, bold at or below. The week in
+    progress reads the sheet's own "wk" cell; a Thursday reads the week it closed."""
+    sh = _hcbi_kw()
+    a, c = sh["cols"].index("A"), sh["cols"].index("C")
+    w = sh["widths"][c]
+    nt._tidy_hcbi({"sheets": [sh]})
+    assert sh["rows"][0][c][0] == "Σ" and sh["widths"][c] == w - 2      # the log's d: Σ, two narrower
+    assert [sh["rows"][r][a][0] for r in (5, 6, 12, 13)] == ["12.2", "", "12.3", ""]   # Sun-Sat sums gone, labels stay
+    week = lambda r: nt._row(sh, r, [a], 80, 1)[:-1]
+    assert week(8) == [("", "   "), (nt.HCBI_NET_FILL, "22")]            # 12/9 W: 12/3 .. 12/9
+    assert week(15) == [("", "   "), (nt.HCBI_NET_FILL, "69")]           # 12/16 W: in progress, the sheet's wk
+    assert all(nt._hcbi_net_cell(sh, r, a, sh["rows"][r][a][0]) is None for r in range(2, 16) if r not in (8, 15))
+    assert nt._hcbi_week_sum(sh) == 69
+    lines = "".join(f[1] for ln in nt.hcbi_panel(sh, 80) for f in ln).split("\n")
+    assert lines[0] == " week 69"
+    assert nt._hcbi_week_sum(_hcbi_kw(wk="")) == 68                      # no wk cell: the nets on screen
+    assert nt._hcbi_week_sum(_hcbi_kw(today=9)) == 22                    # a Thursday: the week closed yesterday
+    assert nt._hcbi_week_sum(_hcbi_kw(today=8, wk="")) == 22             # a Wednesday: the week it closes today
+    neg = _hcbi_kw()
+    neg["rows"][8][c] = ["-55 W", 0]
+    assert nt._row(neg, 8, [a], 80, 1)[:-1] == [("", "  "), ("bold", "-78")]
+    short = _hcbi_kw()
+    del short["rows"][2]                                                 # no Thursday behind the first Wednesday
+    assert nt._hcbi_kw_sum(short, 7) is None and nt._hcbi_kw_sum(short, 14) == 69
+    assert nt._hcbi_week_sum(_hcbi()) is None                            # C holds no nets: no week
 
 
 def test_hcbi_tab_reads_hcb():
@@ -1149,8 +1176,8 @@ def test_hcbi_log_net_column_follows_the_panel():
     """JM 2026-12-07: the log's "d" column (hcbi C, "-71 Th" by number format)
     reads K for Thursday; only its number is highlighted, pink (hit the 131
     target) or bold black, never the sheet's grey / green, and with no sign;
-    days after today stay unstyled. The week's sum under its label in A is
-    pink above 0, bold black at 0 or below."""
+    days after today stay unstyled. (The week's sum in A: see
+    test_hcbi_week_sum_is_thursday_to_wednesday_on_the_wednesday.)"""
     sh = _hcbi(today=6)
     sh["styles"].append(["#c6efce", "#006100", 0, "r"])          # the sheet's green
     green = len(sh["styles"]) - 1
@@ -1165,11 +1192,7 @@ def test_hcbi_log_net_column_follows_the_panel():
     assert frags(6) == [("", "   "), (nt.HCBI_NET_FILL, "0"), ("", " S")]   # met exactly: pink, like the panel
     assert frags(7) == [("", "   "), ("", "2"), ("", " K")]                 # tomorrow: no fill
     a = sh["cols"].index("A")
-    sh["rows"][1][a], sh["rows"][2][a], sh["rows"][4][a], sh["rows"][5][a] = (
-        ["12.1", 0], ["+104", 0], ["12.2", 0], ["0", 0])
-    week = lambda r: nt._row(sh, r, [a], 80, 1)[:-1]
-    assert week(2) == [("", "  "), (nt.HCBI_NET_FILL, "104")]
-    assert week(5) == [("", "    "), ("bold", "0")]
+    sh["rows"][4][a] = ["12.2", 0]
     assert nt._hcbi_net_cell(sh, 4, a, "12.2") is None              # the label itself
     assert nt._hcbi_net_cell(sh, 4, sh["cols"].index("B"), "11/22") is None
 
