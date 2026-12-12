@@ -972,10 +972,10 @@ def _habit_strip(today: _dt.date) -> dict | None:
         if r.get("ok"):
             for name, v in zip(hs.HABIT_YTD_NAMES, (r.get("rows") or [[]])[0]):
                 ytd[name] = hs._num(v)
-        # This week's (Sun..today) hcbi day rows, E:AA in one block: the Daily
+        # This hcb week's (Thu..today) hcbi day rows, E:AA in one block: the Daily
         # Dozen and the hcb:io chip are weekly sums (JM 2026-12-12), computed
         # by hs.week_standing as the sheet's own formulas would over the
-        # week. Day rows are contiguous, so Sunday is `dow` rows up.
+        # week. Day rows are contiguous, so Thursday is `dow` rows up.
         dozen, hcb_total = [], None
         hrow = excel.lookup_row("hcbi", ds)
         if hrow:

@@ -65,9 +65,12 @@ FIRST_DAY_ROW = 3
 
 
 def week_start(day):
-    """The Sunday that opens the Sun-Sat week containing `day`."""
+    """The Thursday that opens the hcb week (Thu-Wed, the /1hcb week)
+    containing `day`. Was Sun-Sat for a few hours on 2026-12-12; JM the same
+    day: "the current week delta ... -3 for berries, -4 for fruit", which is
+    the Thursday week with today counted."""
     import datetime as _dt
-    return day - _dt.timedelta(days=(day.weekday() + 1) % 7)
+    return day - _dt.timedelta(days=(day.weekday() - 3) % 7)
 
 
 def week_days_from_e_aa(rows: list, last_day) -> list:
@@ -86,32 +89,31 @@ def week_standing(days: list, today) -> tuple[list[tuple[str, float]], float | N
     not annual sums") from the week's hcbi day rows: `days` = [(date, [E..O],
     Y, Z, AA)], Sunday through the viewed day; `today` is the real date (the
     sheet's TODAY()). Returns:
-      dozen: [(category, SUM - COUNT*target)] for every category with at
-             least one logged cell, the quarter cells' formula over the week;
+      dozen: [(category, SUM - DAYS*target)] for every category: the week's
+             delta against target for each day so far, the viewed day
+             included and a blank cell counting 0 (JM 2026-12-12: Thu-Sat
+             with fruit 4, 1, blank reads -4, not the logged days' -1);
       hcb:   the week's hcb:io ledger movement, SUM of each day's hcbi!C
              (food part + hcbp part), recomputed here rather than read
              because C uses N(), which the Neon book cannot evaluate;
       hcbp:  the hcbp part alone: Z (Y before Z existed) minus 45 a charged day.
     hcb/hcbp are None for an empty week."""
     sums = {k: 0.0 for k in DAILY_DOZEN_ORDER}
-    counts = {k: 0 for k in DAILY_DOZEN_ORDER}
     food = hcbp = 0.0
     for day, servings, y, z, aa in days:
         for key, v in zip(DAILY_DOZEN_ORDER, list(servings) + [""] * 11):
             f = _num("" if v is None else v)
             if f is not None:
                 sums[key] += f
-                counts[key] += 1
         a = _num("" if aa is None else aa)
         food += -FOOD_PAR if a is None else (0.0 if a == UNLOGGED_FOOD else a - FOOD_PAR)
         yv = _num("" if y is None else y) or 0.0
         zv = _num("" if z is None else z)
         charged = day < today or (day == today and yv != 0)
         hcbp += (yv if zv is None else zv) - (HCBP_PAR if charged else 0)
-    dozen = [(k, sums[k] - counts[k] * DAILY_DOZEN_TARGETS[k])
-             for k in DAILY_DOZEN_ORDER if counts[k]]
     if not days:
-        return dozen, None, None
+        return [], None, None
+    dozen = [(k, sums[k] - len(days) * DAILY_DOZEN_TARGETS[k]) for k in DAILY_DOZEN_ORDER]
     return dozen, food + hcbp, hcbp
 
 

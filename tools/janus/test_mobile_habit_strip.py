@@ -14,9 +14,9 @@ HCBI_ROW = 348
 
 
 def _week_rows(n):
-    """n hcbi E:AA day rows, Sunday first. Day 0 carries the servings that
-    put bn -1, fr -1, vg -1, nt -1 and wtr -1 behind for the week (targets
-    bn2 fr3 vg2 nt1 wtr2); every later day is unlogged (blank servings).
+    """n hcbi E:AA day rows, Thursday first. Day 0 carries servings that
+    leave bn, fr, vg, nt and wtr one short of a day's target (bn2 fr3 vg2
+    nt1 wtr2); every later day is unlogged and counts 0 against the target.
     AA = 86 + 0 each day (food at par); Y/Z hcbp 45 on day 0."""
     day0 = ["1", "1", "2", "1", "2", "1", "1", "3", "0", "1", "1"] + [""] * 9 + ["45", "45", "86"]
     blank = [""] * 20 + ["0", "0", "-50"]
@@ -26,7 +26,7 @@ def _week_rows(n):
 def _stub_excel(jm, monkeypatch, *, row=315, kcal="650.0", today=None):
     from neon import excel
     today = today or dt.date.today()
-    dow = (today.weekday() + 1) % 7
+    dow = (today.weekday() - 3) % 7   # days since the hcb week's Thursday
     monkeypatch.setattr(excel, "lookup_row",
                         lambda sheet, ds: row if sheet == "0n" else HCBI_ROW if sheet == "hcbi" else None)
     seen = []
@@ -67,21 +67,29 @@ def test_strip_lists_ytd_owed_then_pending_habits_then_prayer(jm, monkeypatch):
 
 
 def test_strip_hcb_line_has_weekly_dozen_behind_hcb_week_then_kcal(jm, monkeypatch):
-    """JM 2026-12-12: the nutrition bar shows this week's (Sun-Sat) sums, not
+    """JM 2026-12-12: the nutrition bar shows this hcb week's (Thu-Wed) delta, not
     the annual block: dozen and hcb:io come from this week's hcbi day rows."""
     today = dt.datetime.now(jm._tz()).date()
     seen = _stub_excel(jm, monkeypatch, today=today)
     jm._HABIT_HEADER_CACHE.clear()
     h = jm._habit_strip(today)
-    dow = (today.weekday() + 1) % 7
+    dow = (today.weekday() - 3) % 7   # days since the hcb week's Thursday
     assert ("hcbi", f"E{HCBI_ROW - dow}:AA{HCBI_ROW}") in seen
     assert not any(rng.startswith("E384") for _, rng in seen)
     # hcb: day 0 is food at par (0) + hcbp 45 - 45 charged = 0; later days
     # are unlogged (-50 food -> 0) and charged 45 once past, today not.
     hcb = -45 * max(0, dow - 1)
-    assert _texts(h["line2"]) == ["-1", "-1", "-1", "-1", "-1", f"hcb {hcb:+d}", "kcal 650"]
-    assert [c["bg"] for c in h["line2"][:5]] == [
-        "#880e4f", "#ff4136", "#ff6d00", "#8b3a00", "#2979ff"]    # bn fr vg nt wtr, colours kept
+    # every day so far counts against the target, the blank ones as 0
+    import habit_strip as hs   # lib/ is on the path once mobile.py has loaded
+    day0 = dict(zip(hs.DAILY_DOZEN_ORDER, [1, 1, 2, 1, 2, 1, 1, 3, 0, 1, 1]))
+    owed = [(k, day0[k] - (dow + 1) * hs.DAILY_DOZEN_TARGETS[k]) for k in hs.DAILY_DOZEN_ORDER]
+    owed = [(k, v) for k, v in owed if v < 0]
+    assert {"bn", "fr", "vg", "nt", "wtr"} <= {k for k, _ in owed}
+    assert _texts(h["line2"]) == [f"{v:g}" for _, v in owed] + [f"hcb {hcb:+d}", "kcal 650"]
+    colour = {"bn": "#880e4f", "fr": "#ff4136", "vg": "#ff6d00", "nt": "#8b3a00", "wtr": "#2979ff"}
+    for (k, _), chip in zip(owed, h["line2"]):
+        if k in colour:
+            assert chip["bg"] == colour[k]                        # colours kept
     assert h["line2"][-1]["bg"] == jm.COLORS["hcb"]
 
 

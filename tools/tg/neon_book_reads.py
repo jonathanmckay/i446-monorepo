@@ -170,7 +170,7 @@ def raw_habits(book, day: dt.date, ytd_cells, total_cell: str):
             out += ";" + _two_rows(book, p_row)
     k_row = nb.row_for_date(book, "hcbi", day)
     if k_row:
-        # This week's day rows, Sunday (clamped to the first day row) through
+        # This hcb week's day rows, Thursday (clamped to the first day row) through
         # the day: "E..O,Y,Z,AA," each, "/" between (JM 2026-12-12, weekly
         # nutrition bar; replaced the "~" annual E384:P385 block).
         import habit_strip as hs

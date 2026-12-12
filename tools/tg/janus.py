@@ -484,7 +484,7 @@ DAILY_DOZEN_ORDER = ["bn", "br", "fr", "cr", "gr", "vg", "fx", "g", "nt", "sp", 
 # janus used to derive Q<n-1>+Q<n> from the quarter rows itself, which
 # disagreed with the sheet (+264 vs -928) — per JM 2026-10-01, read X388.
 # 2026-12-12 (JM: "should show the weekly sums not annual sums"): the dozen,
-# hcb and hcbp chips are now this Sun-Sat week's sums, computed from the
+# hcb and hcbp chips are now this hcb week's (Thu-Wed) deltas, computed from the
 # week's day rows (_parse_dozen_segment's week_raw); the quarter rows and
 # X388 above are only the fallback when that read fails.
 HCBI_BEHIND_DOMAINS = {"hcb": "#f81d78", "hcbp": PROJECT_COLORS["hcbp"]}
@@ -2867,9 +2867,9 @@ def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", week_dow: int
     with no Q0) degrades to "just this quarter" instead of losing the
     whole segment.
 
-    If week_dow >= 0 (days since Sunday, 0-6), a third search finds the
+    If week_dow >= 0 (days since the hcb week's Thursday, 0-6), a third search finds the
     viewed day's hcbi row (B2:B500 by month/day, same match as the kcal read)
-    and appends "^" + the week's day rows, Sunday (clamped to the first day
+    and appends "^" + the week's day rows, Thursday (clamped to the first day
     row, 3) through that row, each "E,..,O,Y,Z,AA," and joined by "/". The
     nutrition bar's Daily Dozen, hcb:io and hcbp chips are this week's sums
     computed from those rows (JM 2026-12-12: "should show the weekly sums
@@ -2922,7 +2922,7 @@ def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", week_dow: int
     end try'''
     week_block = ""
     if week_dow >= 0:
-        # Day rows are contiguous, so Sunday is week_dow rows up. Only the
+        # Day rows are contiguous, so Thursday is week_dow rows up. Only the
         # columns week_standing needs go over the wire (E..O, Y, Z, AA), so a
         # text cell elsewhere in the row can never shift them.
         week_block = f'''
@@ -3051,11 +3051,11 @@ def _parse_dozen_segment(cur_raw: str, prev_raw: str = "", total_raw: str = "",
     """(daily_dozen, hcbi_behind) from the hcbi segment.
 
     week_raw (JM 2026-12-12: "the nutrition bar ... should show the weekly
-    sums not annual sums"): the "^" segment, this Sun-Sat week's day rows
+    sums not annual sums"): the "^" segment, this Thu-Wed hcb week's day rows
     through `day` (the viewed day; `today` is the real date, for the sheet's
     TODAY()-based hcbp charge). When present, every chip on the bar is a
     weekly figure from habit_strip.week_standing: each Daily Dozen category
-    is SUM - COUNT*target over the week (the quarter cells' own formula),
+    is SUM - DAYS*target over the week so far, blanks counting 0,
     "hcb" is the week's hcb:io ledger movement (SUM of the days' hcbi!C) and
     "hcbp" its hcbp part. The quarter rows and total_raw are then unused.
 

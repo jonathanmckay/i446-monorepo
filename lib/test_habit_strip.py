@@ -76,22 +76,31 @@ def _week_rows():
     return out
 
 
-def test_week_start_is_sunday():
-    assert hs.week_start(SAT) == _dt.date(2026, 12, 6)
-    assert hs.week_start(_dt.date(2026, 12, 6)) == _dt.date(2026, 12, 6)
-    assert hs.week_start(_dt.date(2026, 12, 7)) == _dt.date(2026, 12, 6)
+def test_week_start_is_the_hcb_weeks_thursday():
+    assert hs.week_start(SAT) == _dt.date(2026, 12, 10)
+    assert hs.week_start(_dt.date(2026, 12, 10)) == _dt.date(2026, 12, 10)
+    assert hs.week_start(_dt.date(2026, 12, 9)) == _dt.date(2026, 12, 3)
+
+
+def test_week_delta_counts_every_day_so_far():
+    """JM 2026-12-12 (Saturday): "current week delta ... -3 for berries, -4
+    for fruit". Thu-Sat with berries 0, 0, blank and fruit 4, 1, blank: the
+    unlogged Saturday counts as 0 against the target."""
+    rows = [["5", "0", "4"] + [""] * 20, ["4", "0", "1"] + [""] * 20, [""] * 23]
+    d = dict(hs.week_standing(hs.week_days_from_e_aa(rows, SAT), SAT)[0])
+    assert d["br"] == -3 and d["fr"] == -4 and d["bn"] == 9 - 3 * 2
 
 
 def test_week_standing_matches_the_sheet():
-    """JM 2026-12-12: the nutrition bar shows this week's sums. Each category
-    is SUM - COUNT*target (the quarter cells' formula over the week); an
-    unlogged day (blank) does not count against the target."""
+    """JM 2026-12-12: the nutrition bar shows this week's delta. Each
+    category is SUM - DAYS*target over the rows given (seven here); an
+    unlogged day (blank) counts 0 against the target."""
     days = hs.week_days_from_e_aa(_week_rows(), SAT)
     assert days[0][0] == _dt.date(2026, 12, 6) and days[-1][0] == SAT
     dozen, hcb, hcbp = hs.week_standing(days, SAT)
     d = dict(dozen)
-    assert d["bn"] == 11 - 6 * 2 and d["br"] == -6 and d["gr"] == -5 and d["vg"] == 2
-    assert d["fr"] == 18 - 6 * 3 and d["wtr"] == 12 - 6 * 2
+    assert d["bn"] == 11 - 7 * 2 and d["br"] == -7 and d["gr"] == -7 and d["vg"] == 0
+    assert d["fr"] == 18 - 7 * 3 and d["wtr"] == 12 - 7 * 2
     assert [k for k, _ in dozen] == hs.DAILY_DOZEN_ORDER        # chip order kept
     assert round(hcb, 6) == -57.0                                 # = SUM(hcbi!C) for the week
     # hcbp: Y before Z existed, Z after; six past days charged 45, Saturday

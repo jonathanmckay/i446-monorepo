@@ -314,8 +314,8 @@ def test_bar_comes_from_this_weeks_day_rows():
     dozen, behind = m._parse_dozen_segment(Q4_ROWS, Q3_ROWS, "-1974.9", WEEK_RAW, SAT, SAT)
     d = dict(dozen)
     assert [k for k, _ in dozen] == m.DAILY_DOZEN_ORDER          # order unchanged
-    assert d["bn"] == -1 and d["br"] == -6 and d["gr"] == -5 and d["g"] == -2 and d["sp"] == -2
-    assert d["fr"] == 0 and d["vg"] == 2                          # SUM - COUNT*target over 6 logged days
+    assert d["bn"] == -3 and d["br"] == -7 and d["gr"] == -7 and d["g"] == -3 and d["sp"] == -3
+    assert d["fr"] == -3 and d["vg"] == 0                         # SUM - DAYS*target, the blank 7th day counted
     assert round(behind["hcb"], 6) == -57.0                       # week's hcbi!C, not X388's -1974.9
     assert behind["hcbp"] == 172 + 15 + 68 + 62 + 67 - 6 * 45     # Y, then Z from 12/10; today uncharged
 
@@ -342,7 +342,7 @@ def test_fetch_peels_the_week_segment_and_drops_a_legacy_annual_one(monkeypatch)
     reply = "||" + "||" + Q4_ROWS + ";" + Q3_ROWS + "^" + WEEK_RAW + "#-1974.9"
     monkeypatch.setattr(m.subprocess, "run", lambda *a, **k: _Proc(reply))
     m.fetch_habits_today()
-    assert dict(m.STATE.daily_dozen)["br"] == -6
+    assert dict(m.STATE.daily_dozen)["br"] == -7
     assert round(m.STATE.hcbi_behind["hcb"], 6) == -57.0
     # an old publisher's "~annual" with no "^": the annual figures never show
     reply = "||" + "||" + Q4_ROWS + ";" + Q3_ROWS + "~" + ANNUAL_2026 + "#-1974.9"
