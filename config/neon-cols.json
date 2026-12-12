@@ -2,7 +2,7 @@
   "_meta": {
     "source_of_truth": "row 1 of each sheet in ~/OneDrive/vault-excel/Neon分v12.2.xlsx",
     "regenerated_by": "~/i446-monorepo/scripts/regen-neon-cols.py",
-    "last_regen": "2026-12-10",
+    "last_regen": "2026-12-12",
     "note": "Skills MUST read this file at runtime — never hard-code column letters."
   },
   "sheets": {
@@ -106,7 +106,7 @@
         "xk20": "AJ",
         "xk22": "AK",
         "xk26": "AL",
-        "qft": "AM",
+        "ontime": "AM",
         "xk88": "AN",
         "NVC": "AO",
         "ص": "AP",

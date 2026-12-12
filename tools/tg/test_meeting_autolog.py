@@ -374,3 +374,28 @@ def test_did_fast_never_stops_a_running_timer(monkeypatch):
                         or subprocess.CompletedProcess(args, 0, "", ""))
     M.run_did("x 1000-1030 @i9 [30] #auto")
     assert "--no-stop" in seen[0] and "--points-only" in seen[0]
+
+
+def test_stale_outlook_cache_off_hours_is_a_clean_noop(monkeypatch):
+    """2026-12-12 (/1-i446): Straylight pushes the Outlook cache; asleep, the
+    cache goes stale and every run exited 1, all night and all weekend, so
+    launchd showed the agent stopped on a failed exit. Outside M-F 08-18 a
+    stale cache is the Mac asleep: exit 0. In working hours it is still a
+    failure, and any other calendar error always is."""
+    sat = dtm.datetime(2026, 12, 12, 7, 40, tzinfo=TZ)
+    fri_night, fri_noon = sat.replace(day=11, hour=22), sat.replace(day=11, hour=12)
+    assert M.asleep_is_expected(sat) and M.asleep_is_expected(fri_night) and not M.asleep_is_expected(fri_noon)
+
+    def stale(_day_start):
+        raise M.OutlookAsleep("outlook cache stale or missing: x")
+    monkeypatch.setattr(M, "fetch_events", stale)
+    monkeypatch.setattr(M, "asleep_is_expected", lambda now: True)
+    assert M.run() == 0
+    monkeypatch.setattr(M, "asleep_is_expected", lambda now: False)
+    assert M.run() == 1
+
+    def broken(_day_start):
+        raise RuntimeError("gcal down")
+    monkeypatch.setattr(M, "fetch_events", broken)
+    monkeypatch.setattr(M, "asleep_is_expected", lambda now: True)
+    assert M.run() == 1

@@ -269,6 +269,7 @@ def sync(rows: list[dict], events: list[dict], year: int, dry: bool = False,
             continue
         res = monthly.credit_monthly_cell(c["name"], c["month"], src=f"2neon sync: {c['content']} done {c['date']}")
         out.append({**c, "value": res.get("value"), "ok": res.get("ok"), "skipped": res.get("skipped"),
+                    "error": res.get("error") or (res.get("raw") or {}).get("error"),
                     "cell": f"{res.get('col')}{res.get('row')}"})
     return out
 
@@ -314,7 +315,7 @@ def cmd_sync(since: date, dry: bool, today: date, skip: tuple[str, ...] = ()) ->
     rows = monthly.block_rows()
     res = sync(rows, fetch_completions(since), today.year, dry, skip)
     for c in res:
-        state = "would credit" if c.get("dry") else ("credited" if c.get("ok") and not c.get("skipped") else f"NOT credited ({c.get('skipped') or 'write failed'})")
+        state = "would credit" if c.get("dry") else ("credited" if c.get("ok") and not c.get("skipped") else f"NOT credited ({c.get('skipped') or c.get('error') or 'write failed'})")
         print(f"{state}: {c['name']} month {c['month']} = {c['value']} (done {c['date']})")
     print(f"{len(res)} cell(s)")
     return 0 if all(c.get("dry") or c.get("ok") for c in res) else 1

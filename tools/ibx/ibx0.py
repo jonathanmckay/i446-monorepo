@@ -1419,10 +1419,18 @@ def check_resolved_now(items_snapshot, resolved):
     return newly
 
 
-def _fetch_cycle(skip_triage=True, timeout=30):
+def _fetch_cycle(skip_triage=True, timeout=30, wait=True):
     """Run every available fetcher once, in parallel. Returns (items, returned)
     where returned is the set of source names whose future finished inside
-    the timeout — the only sources whose channel flags this cycle may trust."""
+    the timeout — the only sources whose channel flags this cycle may trust.
+
+    `wait` False returns as soon as every source has answered or timed out,
+    leaving a stuck fetcher's thread behind (the caller must then leave with
+    os._exit: the interpreter joins worker threads on a normal exit). With
+    `wait` the pool is joined, so one hung source holds the cycle for as long
+    as it hangs: that is what ran --counts into its 150 s alarm about once an
+    hour and raised ibxm5x2-auto step_failed 31 times in the week to
+    2026-12-12, each time with Slack missing from the neighbouring cycles."""
     from concurrent.futures import ThreadPoolExecutor
     fetchers = [
         ("email", lambda: fetch_emails(skip_triage=skip_triage)),
@@ -1434,15 +1442,20 @@ def _fetch_cycle(skip_triage=True, timeout=30):
     if _teams_active():
         fetchers.append(("teams", fetch_teams))
     new_items, returned = [], set()
-    with ThreadPoolExecutor(max_workers=len(fetchers)) as pool:
+    import time as _time
+    pool = ThreadPoolExecutor(max_workers=len(fetchers))
+    try:
         futs = {pool.submit(fn): name for name, fn in fetchers}
+        deadline = _time.monotonic() + timeout          # one budget for the cycle, not one per source
         for fut, name in futs.items():
             try:
-                r = fut.result(timeout=timeout)
+                r = fut.result(timeout=max(0.0, deadline - _time.monotonic()))
             except Exception:
                 continue
             new_items.extend(r[0] if isinstance(r, tuple) else r)
             returned.add(name)
+    finally:
+        pool.shutdown(wait=wait)
     return new_items, returned
 
 
@@ -2255,7 +2268,7 @@ def headless_counts(timeout=60, if_older=0):
             mod.console = quiet
     global console
     console = quiet
-    items, returned = _fetch_cycle(skip_triage=True, timeout=timeout)
+    items, returned = _fetch_cycle(skip_triage=True, timeout=timeout, wait=False)
     raw = items                                 # the trigger sees the whole inbox, day-skips included
     items = _drop_day_skipped(_drop_outside_block(items))
     snap = _ic.carry_forward(_ic.build_snapshot(items, _cycle_channel_ok(returned)), prev)
@@ -2297,5 +2310,10 @@ def _flag_int(name, default=0):
 if __name__ == "__main__":
     if "--counts" in sys.argv[1:]:
         headless_counts(if_older=_flag_int("--if-older"))
+        # Not a normal exit: that would join a fetcher thread still stuck on
+        # its source (see _fetch_cycle) and hold the launchd slot.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(0)
     else:
         main()

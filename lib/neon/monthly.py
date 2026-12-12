@@ -1,8 +1,10 @@
 """monthly.py — the 2₦ monthly block of Neon's 1n+ sheet.
 
-Block layout (A61:P90): the header row carries '₹' in D and the month numbers
-1..12 in E:P; below it one row per monthly habit: A = due day of month,
-B = habit name, D = target 分, E:P = Jan..Dec actuals. The Σ row and the
+Block layout (A61:T90): the header row carries '₹' in D and the month numbers
+1..12 right of it (E on; a column that is not a month may sit among them,
+e.g. the blank O between 10 and 11 since 2026-12); below it one row per
+monthly habit: A = due day of month, B = habit name, D = target 分, then the
+months' actuals under their header numbers. The Σ row and the
 rolling 3-month efficiency row under it feed /3s and /4gneon-s.
 C = expected minutes (2026-11-17). Every row has one recurring Todoist card,
 label 5^2₦, named as col B (or MONTHLY_ALIASES); tools/2neon audits the cards
@@ -16,7 +18,10 @@ from __future__ import annotations
 
 SHEET = "1n+"
 MONTHLY_HEADER_ROW = 61
-MONTHLY_RANGE = "A61:P90"
+# Read past December's column: when a column was inserted at O, 11 and 12 moved
+# to P and Q, the old A61:P90 lost December, and 2neon sync failed every night
+# re-crediting rows whose December cell it could no longer see (2026-12-12).
+MONTHLY_RANGE = "A61:T90"
 
 
 def _norm(s) -> str:
@@ -106,7 +111,7 @@ def block_rows() -> list[dict]:
     out = []
     for i, r in enumerate(rows):
         n = first + i
-        r = list(r) + [""] * (16 - len(r))
+        r = list(r) + [""] * (max(16, len(hdr)) - len(r))
         if not (FIRST_ROW <= n <= LAST_ROW) or not str(r[1]).strip():
             continue
         out.append({"row": n, "day": _num(r[0]), "name": str(r[1]).replace("\xa0", " ").strip(),

@@ -675,7 +675,7 @@ def test_cycle_trusts_only_sources_that_returned_in_time():
     src = IBX_ALL_PY.read_text()
     i = src.index("def _fetch_cycle(")
     body = src[i:src.index("\ndef ", i + 1)]
-    assert "returned.add(name)" in body and "fut.result(timeout=timeout)" in body
+    assert "returned.add(name)" in body and "fut.result(timeout=max(0.0, deadline - _time.monotonic()))" in body
     j = src.index("def _cycle_channel_ok(")
     cb = src[j:src.index("\ndef ", j + 1)]
     assert "for src in returned_sources:" in cb and "_chan_flags.get(ch)" in cb
@@ -908,3 +908,31 @@ def test_drop_outside_block_no_window_is_noop():
     import ibx0
     items = [{"received_at": 1.0}, {"received_at": 0.0}]
     assert ibx0._drop_outside_block(items, 0.0) == items
+
+
+def test_fetch_cycle_does_not_wait_for_a_hung_source(monkeypatch):
+    """2026-12-12: `with ThreadPoolExecutor` joined every fetcher on the way
+    out, so a Slack fetch that hung past the timeout held --counts until its
+    150 s alarm killed it (exit 3, no snapshot, ibxm5x2-auto step_failed 31
+    times in a week). Headless cycles pass wait=False: the cycle returns at
+    the timeout with the sources that answered, and --counts leaves through
+    os._exit so the stuck thread is never joined."""
+    import threading, time
+    import ibx0
+    release = threading.Event()
+    monkeypatch.setattr(ibx0, "fetch_emails", lambda skip_triage=True: ["mail"])
+    monkeypatch.setattr(ibx0, "fetch_imsgs", lambda: [])
+    monkeypatch.setattr(ibx0, "fetch_slack", lambda: release.wait(30) and [])
+    monkeypatch.setattr(ibx0, "_outlook_active", lambda: False)
+    monkeypatch.setattr(ibx0, "_teams_active", lambda: False)
+    t0 = time.monotonic()
+    try:
+        items, returned = ibx0._fetch_cycle(timeout=0.3, wait=False)
+    finally:
+        took = time.monotonic() - t0
+        release.set()
+    assert took < 5 and returned == {"email", "imsg"} and items == ["mail"]
+    src = IBX_ALL_PY.read_text()
+    assert "_fetch_cycle(skip_triage=True, timeout=timeout, wait=False)" in src
+    main = src[src.index('if "--counts" in sys.argv[1:]:'):]
+    assert "os._exit(0)" in main[:500]

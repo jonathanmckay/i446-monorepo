@@ -60,6 +60,18 @@ SKIP_TITLE = re.compile(
     r"|\bout of office\b|\bcommute\b|\bblock(?:ed)?\s*$", re.I)
 
 
+class OutlookAsleep(RuntimeError):
+    """The Outlook cache is stale: its pusher (Straylight) is asleep or off."""
+
+
+def asleep_is_expected(now: dt.datetime) -> bool:
+    """A stale Outlook cache outside M-F 08:00-18:00 is the work Mac asleep,
+    not a fault: nothing to log against, so the run is a clean no-op. It used
+    to exit 1 every minute all night and all weekend, which left the agent
+    "stopped on a failed exit" for /1-i446 (2026-12-12)."""
+    return now.weekday() >= 5 or not 8 <= now.hour < 18
+
+
 def log(msg: str) -> None:
     print(f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} {msg}", flush=True)
 
@@ -81,7 +93,7 @@ def fetch_events(day_start: dt.datetime) -> list[dict]:
     day_end = day_start + dt.timedelta(days=1)
     cache = outlook_client.CACHE_DIR / f"outlook-{day_start:%Y-%m-%d}.json"
     if not cache.exists() or time.time() - cache.stat().st_mtime > OUTLOOK_MAX_AGE_MIN * 60:
-        raise RuntimeError(f"outlook cache stale or missing: {cache}")
+        raise OutlookAsleep(f"outlook cache stale or missing: {cache}")
     combined = (gcal_client.list_events(day_start, day_end)
                 + outlook_client.list_events(day_start, day_end))
     combined.sort(key=lambda e: e["start_dt"])
@@ -407,6 +419,13 @@ def run(dry: bool = False) -> int:
     ledger = L.load(day)
     try:
         events = fetch_events(day_start)
+    except OutlookAsleep as e:
+        if asleep_is_expected(now):
+            if now.minute == 0:                 # one line an hour, not one a minute
+                log(f"idle: {e}")
+            return 0
+        log(f"skip: calendar read failed: {e}")
+        return 1
     except Exception as e:  # noqa: BLE001
         log(f"skip: calendar read failed: {e}")
         return 1

@@ -167,3 +167,22 @@ def test_block_rows_reads_definitions_and_actuals(monkeypatch):
     monkeypatch.setitem(sys.modules, "neon.excel", fake)
     assert monthly.block_rows() == [{"row": 62, "day": 7, "name": "more hair", "minutes": 5,
                                      "points": 10, "actuals": {1: 10, 2: None}}]
+
+
+def test_block_reads_december_past_an_inserted_column(monkeypatch):
+    """2026-12-12: a blank column inserted at O moved 11 and 12 to P and Q. The
+    block was read as A61:P90, so December was invisible: sync retried rows
+    already credited there and failed every night ("month 12 = None"). The
+    range now reaches past December and months are found by header alone."""
+    import sys, types
+    from neon import monthly
+    assert monthly.MONTHLY_RANGE == "A61:T90"
+    hdr = ["", "", "()", "₹"] + ["%d.0" % m for m in range(1, 11)] + ["", "11.0", "12.0", "", "", ""]
+    row = ["6.0", "Rent roll prelim check", "10.0", "15.0"] + [""] * 10 + ["", "", "15.0", "", "", ""]
+    fake = types.SimpleNamespace(read_range=lambda sheet, rng: {"ok": True, "row": 61, "rows": [hdr, row]})
+    monkeypatch.setattr(sys.modules["neon"], "excel", fake, raising=False)
+    monkeypatch.setitem(sys.modules, "neon.excel", fake)
+    (r,) = monthly.block_rows()
+    assert r["actuals"][12] == 15 and r["actuals"][11] is None
+    res = monthly.credit_monthly_cell("Rent roll prelim check", 12)
+    assert res == {"ok": True, "row": 62, "col": "Q", "value": "15.0", "skipped": "already credited"}

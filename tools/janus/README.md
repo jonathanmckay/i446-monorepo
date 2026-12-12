@@ -31,6 +31,15 @@ block dividers. Shows today's Toggl entries and the untracked gaps between them.
   `?lite=1` is the fast first-paint pass: Toggl entries + gaps only — no
   calendar subprocesses, no Neon/Excel reads. The page fires lite + full
   concurrently and paints lite first (TTFT, 2026-10-18).
+- `GET /neon?tab=<sheet>` — the Neon tabs (2026-12-12): the TUI's ^T sheets
+  (hcb, 0分, 0n, 0s897, i9+m5x2, 1n, 2n, 3n, 1分+1s, 4n) laid out by
+  `tools/tg/neon_tabs.py` for the phone's width; pinned header, opens on
+  today, ‹ › or a sideways swipe pages the columns, refreshes every 60 s.
+  `&embed=1` drops the page's own tab strip (the iOS app draws it natively).
+  `GET /api/neon?tab=&cols=&page=` is the JSON behind it, `GET /api/neon/tabs`
+  the sheet list. Code: `neon_mobile.py`. Read-only. A stale snapshot is
+  rebuilt in the background, through `ssh localhost` because launchd's python
+  may not open the workbook in OneDrive (TCC).
 - `POST /api/fill {desc, start, end}` — create a Toggl entry for a gap
 - `POST /api/log {id, desc, minutes, project}` — /did the entry's minutes
 

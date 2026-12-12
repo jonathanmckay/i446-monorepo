@@ -339,11 +339,11 @@ PAGE = r"""<!doctype html>
   .l span { display:inline-block; height:100%; vertical-align:top; overflow:hidden; }
   #bar { flex:none; display:flex; align-items:center; gap:8px; color:#8a8a8a;
     padding:5px 8px calc(env(safe-area-inset-bottom) + 5px); border-top:1px solid #222; }
-  #status { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #status { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #bar button { background:none; border:1px solid #333; color:#9a9a9a; border-radius:6px;
     font:inherit; font-size:15px; padding:4px 12px; }
   #bar button:disabled { opacity:.3; }
-  #pager { display:none; align-items:center; gap:6px; }
+  #pager { display:none; flex:none; align-items:center; gap:6px; }
   #probe { position:absolute; visibility:hidden; width:100ch; height:0; }
   #msg { padding:24px 14px; color:#8a8a8a; font-size:13px; }
 </style>

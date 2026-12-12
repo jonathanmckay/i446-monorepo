@@ -133,7 +133,10 @@ def write_snapshot(snap: dict, z_ibx: Path | None = None) -> Path:
     """Atomic write (rename) so a reader never sees a torn file."""
     p = snapshot_path(snap.get("host"), z_ibx)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".json.tmp")
+    # One tmp per writer: the 60 s counts tick and ibxm5x2-auto's recount can
+    # overlap, and with a shared name one renamed the other's file away
+    # (FileNotFoundError, 2026-12-05).
+    tmp = p.with_suffix(".json.%d.tmp" % os.getpid())
     tmp.write_text(json.dumps(snap, ensure_ascii=False, separators=(",", ":")))
     os.replace(tmp, p)
     return p

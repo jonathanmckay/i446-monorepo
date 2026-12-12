@@ -66,6 +66,12 @@ desc/time/project + split ▲/▼) · delete (confirmed; not running/logged).
 Already-logged rows are inert on the right. A started timer shows in the timer
 card at once (placeholder until the reload). Rows show 分 only when recorded. Header **+** starts something "now".
 
+**janus Neon tabs (2026-12-12)** — a chip strip under the header: janus, then
+every Neon sheet (the TUI's ^T tabs). A sheet replaces the timeline with a web
+view on the server's `/neon?embed=1&tab=<sheet>` page (`NeonTabs.swift`;
+layout lives in `tools/janus/neon_mobile.py`, so it changes without a rebuild).
+Tap the chosen chip again to reload. Tailnet-only, like the rest of janus.
+
 Header: 分 total for the tab, then the endpoint or the last error on the
 second line (a wedged tailnet must not look like an empty day).
 
