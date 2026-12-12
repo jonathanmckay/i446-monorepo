@@ -1467,6 +1467,7 @@ def _row_click(key) -> object | None:
 
     def handler(mouse_event):
         if mouse_event.event_type == MouseEventType.MOUSE_UP:
+            _mouse_log(f"row hit {key!r}")
             STATE.event_sel = key
             STATE.sel_heal = None
             get_app().invalidate()
@@ -5639,7 +5640,7 @@ def render_current_bottom() -> list[tuple[str, str]]:
     ]
 
 
-HINT_LINE = " type to run · Tab/↓↑ select · ↵ edit/fill · ⌥↵ did · ^O block · ^P split · ^X del event/entry · esc cancel · ^_/^= day · ^S stop · ^R refresh · ^J/^K scroll · ^Q quit"
+HINT_LINE = " type to run · Tab/↓↑ select · ⌥↓ calendar ⌥↑ input · ↵ edit/fill · ⌥↵ did · ^O block · ^P split · ^X del event/entry · esc cancel · ^_/^= day · ^S stop · ^R refresh · ^J/^K scroll · ^Q quit"
 
 
 def render_footer() -> list[tuple[str, str]]:
@@ -9687,6 +9688,39 @@ def _(event):
     STATE.scroll_to_selection_until = time.monotonic() + 0.3
 
 
+@kb.add("escape", "down")  # ⌥↓ = into the calendar (JM 2026-12-12)
+def _(event):
+    """Focus the calendar: put the cursor on a row (the one nearest now if
+    none is selected) so ↑/↓ walk events instead of command history. From a
+    Neon tab it returns to the timeline first. Typed text stays in the box."""
+    if NEON.tab:
+        _neon_switch(event.app, 0)
+    _cancel_armed_edit_for_nav()
+    if HIST.browsing():
+        HIST.recalled = None
+        input_buffer.reset()
+    items = STATE.visible_events
+    if not items:
+        return
+    keys = [_sel_key(it) for it in items]
+    if _cursor_index(keys) is None:
+        now = view_now()
+        past = [j for j, it in enumerate(items)
+                if it.get("start_dt") and it["start_dt"] <= now]
+        STATE.event_sel = keys[past[-1] if past else 0]
+    STATE.sel_heal = None
+    STATE.scroll_to_selection_until = time.monotonic() + 0.3
+
+
+@kb.add("escape", "up")  # ⌥↑ = back to the text input (JM 2026-12-12)
+def _(event):
+    """Leave the calendar: drop the row cursor (and any armed edit) so ↑/↓
+    are command history again. Typed text stays."""
+    _cancel_armed_edit_for_nav()
+    STATE.event_sel = None
+    STATE.sel_heal = None
+
+
 # Neon grid scrolling. Registered AFTER the timeline's own ↑/↓ so those stay
 # the first `up`/`down` bindings in kb (their tests look them up by position).
 def _neon_body_h() -> int:
@@ -9941,6 +9975,37 @@ def _enable_mouse_support_no_motion() -> None:
 
 
 app.output.enable_mouse_support = _enable_mouse_support_no_motion
+
+
+# Mouse trace (2026-12-12, "clicking doesn't work"): every mouse report janus
+# receives goes to ~/.cache/janus-mouse.log, and _row_click logs its hits.
+# Reports present but no hits = rows lack handlers; no reports at all = the
+# terminal chain (cmux → mosh → tmux) is eating them. Capped at 256 KB.
+MOUSE_LOG = Path.home() / ".cache" / "janus-mouse.log"
+
+
+def _mouse_log(line: str) -> None:
+    try:
+        if MOUSE_LOG.exists() and MOUSE_LOG.stat().st_size > 256_000:
+            MOUSE_LOG.write_text("")
+        with MOUSE_LOG.open("a") as f:
+            f.write(f"{dt.datetime.now():%H:%M:%S} {line}\n")
+    except OSError:
+        pass
+
+
+_orig_read_keys = app.input.read_keys
+
+
+def _read_keys_traced():
+    keys = _orig_read_keys()
+    for k in keys:
+        if k.key == Keys.Vt100MouseEvent:
+            _mouse_log(f"report {k.data!r}")
+    return keys
+
+
+app.input.read_keys = _read_keys_traced
 
 
 PID_FILE = Path.home() / ".cache" / "janus.pid"
