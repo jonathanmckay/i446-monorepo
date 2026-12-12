@@ -750,7 +750,7 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
             "title": title,
             "est": est,
             "badge": badge,
-            "ctx": "" if _tc.context_of(t) == _tc.DESK else _tc.context_of(t),
+            "ctx": _tc.glyphs(t),
             # Task group block (lib/dtd_groups.py): an input listed under its
             # outcome, drawn indented with a corner.
             "groupChild": bool(t.get("group_child")),

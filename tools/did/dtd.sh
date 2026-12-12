@@ -3036,8 +3036,8 @@ for t in unique:
         repeat = repeat + '\U0001F514 '
     # Task context glyph (2026-12-05), appended after the group markers so
     # they never overwrite it. 💻 is the default and shows nothing.
-    if _tc is not None and _tc.context_of(t) != _tc.DESK:
-        repeat = repeat + _tc.context_of(t) + ' '
+    if _tc is not None and _tc.glyphs(t):
+        repeat = repeat + _tc.glyphs(t) + ' '
     # Project/time views group by color alone — no project-name prefix (the user
     # knows the domain from the color; the names just add clutter).
     dom_tag = ''

@@ -13,7 +13,7 @@ dtd reorders by it, it never hides: within a priority tier, tasks that fit the
 current state (see CAN; 📱 fits everywhere) sort before those that don't.
 
 A task's context is its label (📱/🖐️/🚶, or 💻 to overrule a guess), else
-infer() on its text, else 💻.
+infer() on its text, else 💻. Two labels = it fits either state.
 
 State = a manual override (`ctx home`, Syncthing-shared so every host's dtd
 sees it) while unexpired, else the surface's default: the terminal dtd means
@@ -85,14 +85,27 @@ _LABEL_BY_NORM = {_norm(l): l for l in LABELS + (DESK,)}
 _URL = re.compile(r"\]\([^)]*\)|https?://\S+")
 
 
-def context_of(task: dict) -> str:
-    for lbl in task.get("labels") or []:
-        hit = _LABEL_BY_NORM.get(_norm(str(lbl)))
-        if hit:
-            return hit
+def contexts_of(task: dict) -> tuple[str, ...]:
+    """Every context a task carries, in CONTEXTS order. A task may hold two
+    labels (JM 2026-12-12: "1 kids nature" is both 🖐️ and 🚶) and then fits
+    either state. No label: guess from the text, else 💻."""
+    hits = {_LABEL_BY_NORM.get(_norm(str(lbl))) for lbl in task.get("labels") or []}
+    found = tuple(c for c in CONTEXTS if c in hits)
+    if found:
+        return found
     # No label: guess from the text (2026-12-05, JM saw no glyphs because
     # nothing set labels). Links stripped so a URL can't trigger "buy"/"call".
-    return infer(_URL.sub(" ", str(task.get("content") or ""))) or DESK
+    return (infer(_URL.sub(" ", str(task.get("content") or ""))) or DESK,)
+
+
+def context_of(task: dict) -> str:
+    """The task's first context; contexts_of() when it may have several."""
+    return contexts_of(task)[0]
+
+
+def glyphs(task: dict) -> str:
+    """What dtd draws beside the task: every non-💻 context, joined."""
+    return "".join(c for c in contexts_of(task) if c != DESK)
 
 
 def _read_state() -> dict:
@@ -117,7 +130,8 @@ CAN = {DESK: {DESK, PHONE}, HANDS: {HANDS, PHONE}, OUT: {OUT, PHONE}, PHONE: {PH
 
 
 def fits(task: dict, state: str) -> bool:
-    return context_of(task) in CAN.get(state, {DESK, PHONE})
+    can = CAN.get(state, {DESK, PHONE})
+    return any(c in can for c in contexts_of(task))
 
 
 def unfit(task: dict, state: str) -> bool:

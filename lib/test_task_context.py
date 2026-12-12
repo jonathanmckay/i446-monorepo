@@ -71,3 +71,17 @@ def test_urls_never_trigger_inference():
 
 def test_ping_is_not_phone():
     assert tc.infer("ingest china docs then ping on next steps") is None
+
+
+def test_two_labels_fit_either_state():
+    t = {"labels": ["1neon", tc.OUT, "\U0001F590"], "content": "1 kids nature"}
+    assert tc.contexts_of(t) == (tc.HANDS, tc.OUT)
+    assert tc.fits(t, tc.HANDS) and tc.fits(t, tc.OUT)
+    assert not tc.fits(t, tc.DESK)
+    assert tc.glyphs(t) == tc.HANDS + tc.OUT
+
+
+def test_glyphs_hide_desk():
+    assert tc.glyphs({"labels": [], "content": "fix the bug"}) == ""
+    assert tc.glyphs({"labels": [tc.OUT, tc.DESK]}) == tc.OUT
+    assert tc.fits({"labels": [tc.OUT, tc.DESK]}, tc.DESK)
