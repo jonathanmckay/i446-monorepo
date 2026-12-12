@@ -178,3 +178,51 @@ def test_the_export_does_not_replace_a_file_open_in_excel(env):
     (env["tmp"] / "~$Neon分v14-export.xlsx").write_text("owner")
     res = ex.export(env["src"], env["out"], db_path=env["db"], base_path=env["base"])
     assert not res["published"] and res["open"]
+
+
+# ── auto (2026-12-12) ────────────────────────────────────────────────────────
+
+def _auto(env, **kw):
+    cards = []
+    kw.setdefault("post", lambda p, b: {"ok": True})
+    kw.setdefault("now", env["out"].stat().st_mtime + bp.SETTLE_S + 1)
+    res = bp.cmd_auto(env["out"], env["base"], env["db"], create=lambda c, **k: cards.append((c, k)),
+                      marker=env["tmp"] / "book-primary", state_path=env["tmp"] / "auto.json", **kw)
+    return res, cards
+
+
+def test_auto_waits_until_the_book_is_primary_and_the_save_settles(env):
+    _edit(env["out"], Q6=5)
+    res, cards = _auto(env)
+    assert "not primary" in res["skip"] and not cards
+    (env["tmp"] / "book-primary").touch()
+    res, cards = _auto(env, now=env["out"].stat().st_mtime + 30)
+    assert "settling" in res["skip"] and not cards
+
+
+def test_auto_applies_clean_edits_without_a_card(env):
+    (env["tmp"] / "book-primary").touch()
+    _edit(env["out"], Q6=5)
+    res, cards = _auto(env)
+    assert res["applied"] == 1 and res["released"] and not cards
+    res, cards = _auto(env)
+    assert "not edited" in res["skip"]
+
+
+def test_auto_cards_a_conflict_once_per_saved_version(env):
+    (env["tmp"] / "book-primary").touch()
+    _edit(env["out"], Q6=9, R6=8)
+    _w(env["db"], "2026-11-22T10:00:00", "R", 6, "=7+1")
+    res, cards = _auto(env)
+    assert res["applied"] == 1 and len(cards) == 1 and "1 conflict" in cards[0][0]
+    assert "CONFLICT 0分!R6" in cards[0][1]["description"]
+    res, cards = _auto(env)
+    assert "already carded" in res["skip"] and not cards
+
+
+def test_auto_cards_a_file_it_cannot_place(env, monkeypatch):
+    (env["tmp"] / "book-primary").touch()
+    _edit(env["out"], Q6=5)
+    monkeypatch.setattr(ex, "stamp_of", lambda p: "")
+    res, cards = _auto(env)
+    assert res["error"] and len(cards) == 1 and "Nothing applied" in cards[0][1]["description"]

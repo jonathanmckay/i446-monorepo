@@ -274,9 +274,89 @@ def cmd_reseed(xlsx: Path, base_path: Path, db_path=None, seed_path: Path = None
     return res
 
 
+# ── auto (2026-12-12): JM saves v14, Ix brings it back on its own ───────────
+# JM: "I'll definitely forget that." So launchd (com.jm.neon-v14-backport,
+# every 5 min) runs `auto`: once the book is primary and v14 has been saved
+# since its export, Excel no longer has it open and the save has settled,
+# apply the clean edits. A conflict, a structural edit, a missing export id
+# or a failed write is never guessed at: it becomes ONE dtd card per saved
+# version of the file, and nothing else is written.
+PRIMARY_MARKER = Path.home() / ".local/share/neon/book-primary"
+AUTO_STATE = Path(os.environ.get("NEON_BACKPORT_STATE") or Path.home() / ".local/share/neon/v14-backport-auto.json")
+SETTLE_S = 10 * 60      # a save on Straylight reaches Ix through OneDrive; JM may still be mid-edit
+
+
+def _card(title: str, detail: str, create=None) -> None:
+    try:
+        if create is None:
+            from todoist import create_task as create
+        create("Neon v14 backport: %s (10) [5]" % title, labels=["i447"], due_string="today",
+               description=detail + "\n\nOn Ix: `python3 ~/i446-monorepo/tools/neon-ledger/backport.py diff` "
+               "to see every cell; `apply` for the clean ones, `release` to drop the rest, `reseed` for "
+               "structural edits. Log: ~/.cache/neon-rules/export-v14.jsonl")
+    except Exception as e:                                   # noqa: BLE001
+        print("backport auto: card failed: %s" % e, file=sys.stderr)
+
+
+def cmd_auto(xlsx: Path, base_path: Path, db_path=None, post=_post, create=None, now=None,
+             marker: Path = None, state_path: Path = None) -> dict:
+    now = time_now() if now is None else now
+    marker = PRIMARY_MARKER if marker is None else marker
+    state_path = AUTO_STATE if state_path is None else state_path
+    if not marker.exists():
+        return {"cmd": "auto", "skip": "book not primary (v14 is replaced whole at each export)"}
+    base = ex.read_base(base_path)
+    if base is None or not xlsx.exists():
+        return {"cmd": "auto", "skip": "no export yet"}
+    mtime = xlsx.stat().st_mtime
+    if mtime <= float(base.get("out_mtime") or 0) + ex.EDIT_SLACK_S:
+        return {"cmd": "auto", "skip": "not edited since the export"}
+    if ex.excel_has_it_open(xlsx):
+        return {"cmd": "auto", "skip": "open in Excel"}
+    if now - mtime < SETTLE_S:
+        return {"cmd": "auto", "skip": "saved %ds ago, settling" % int(now - mtime)}
+    try:
+        state = json.loads(state_path.read_text())
+    except (OSError, ValueError):
+        state = {}
+    if state.get("carded_mtime") == mtime:
+        return {"cmd": "auto", "skip": "already carded this version"}
+    try:
+        res = cmd_apply(xlsx, base_path, db_path, post)
+    except SystemExit as e:                     # no export id, no base, no book
+        res = {"cmd": "apply", "error": str(e)}
+    res["cmd"] = "auto"
+    conflicts = [e for e in res.get("edits", []) if e.get("verdict") == "conflict"]
+    problem = res.get("error") or res.get("failed") or conflicts
+    if problem:
+        lines = []
+        if res.get("error"):
+            lines.append("Nothing applied: %s" % res["error"])
+        else:
+            lines.append("Applied %d clean edit(s)." % res.get("applied", 0))
+        for f in res.get("failed") or []:
+            lines.append("FAILED %s: %s" % (f["cell"], f["error"]))
+        for e in conflicts[:20]:
+            lines.append("CONFLICT %s: you typed %s, the book has %s since the export" % (e.get("cell"), e.get("new"), e.get("book")))
+        _card("needs a look (%s)" % ("structural" if res.get("structural") else
+                                     "%d conflict(s)" % len(conflicts) if conflicts else "error"),
+              "\n".join(lines), create)
+        try:
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(json.dumps({"carded_mtime": mtime, "at": now}))
+        except OSError:
+            pass
+    return res
+
+
+def time_now() -> float:
+    import time
+    return time.time()
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("cmd", nargs="?", default="diff", choices=["diff", "apply", "release", "reseed"])
+    ap.add_argument("cmd", nargs="?", default="diff", choices=["diff", "apply", "release", "reseed", "auto"])
     ap.add_argument("--xlsx", default=str(ex.OUT))
     ap.add_argument("--base", default=str(ex.BASE))
     a = ap.parse_args(argv)
@@ -285,6 +365,12 @@ def main(argv=None) -> int:
         res = cmd_diff(xlsx, base_path)[0]
     elif a.cmd == "apply":
         res = cmd_apply(xlsx, base_path)
+    elif a.cmd == "auto":
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+        res = cmd_auto(xlsx, base_path)
+        if res.get("skip"):
+            print(json.dumps(res, ensure_ascii=False))
+            return 0
     elif a.cmd == "release":
         release(base_path, xlsx)
         res = {"cmd": "release", "released": True}
