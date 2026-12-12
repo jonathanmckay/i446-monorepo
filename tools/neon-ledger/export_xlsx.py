@@ -62,6 +62,32 @@ OUT = book.SRC.with_name("Neon分v14-export.xlsx")
 # xlsx: OneDrive would sync it.
 BASE = Path(os.environ.get("NEON_V14_BASE") or Path.home() / ".local/share/neon/v14-export-base.pickle")
 EDIT_SLACK_S = 2
+BASES_KEPT = 30          # one base per published export, by export id
+ID_PREFIX = "neon-export:"
+
+
+def bases_dir(base_path: Path) -> Path:
+    return Path(base_path).parent / "v14-bases"
+
+
+def stamp_of(xlsx: Path) -> str:
+    """The export id a file carries (document Keywords / Identifier), or ""."""
+    import openpyxl
+    wb = openpyxl.load_workbook(xlsx, read_only=True)
+    try:
+        for v in (wb.properties.keywords, wb.properties.identifier):
+            if v and str(v).startswith(ID_PREFIX):
+                return str(v)[len(ID_PREFIX):]
+        return ""
+    finally:
+        wb.close()
+
+
+def excel_has_it_open(out: Path) -> bool:
+    """Excel keeps a `~$<name>` owner file beside a workbook it has open."""
+    out = Path(out)
+    return any(p.name.startswith("~$") and out.name.endswith(p.name[2:].lstrip("$"))
+               for p in out.parent.glob("~$*"))
 LOG = Path(os.environ.get("NEON_EXPORT_LOG") or Path.home() / ".cache/neon-rules/export-v14.jsonl")
 
 
@@ -104,11 +130,15 @@ def journaled_since(since_iso: str, db_path=None) -> int:
         conn.close()
 
 
-def apply_changes(xlsx: Path, changes: dict, out: Path) -> None:
-    """Set `changes` on a copy of the workbook and save it as `out`."""
+def apply_changes(xlsx: Path, changes: dict, out: Path, export_id: str = "") -> None:
+    """Set `changes` on a copy of the workbook and save it as `out`, stamped
+    with `export_id` so a backport finds the base it was exported from."""
     import openpyxl
     from openpyxl.worksheet.formula import ArrayFormula
     wb = openpyxl.load_workbook(xlsx)
+    if export_id:
+        wb.properties.keywords = ID_PREFIX + export_id
+        wb.properties.identifier = ID_PREFIX + export_id
     for (sheet, col, row), content in changes.items():
         if sheet not in wb.sheetnames:
             continue
@@ -161,15 +191,28 @@ def edited_since_export(out: Path, base_path: Path) -> bool:
     return Path(out).stat().st_mtime > float(base.get("out_mtime") or 0) + EDIT_SLACK_S
 
 
-def save_base(path: Path, live, out: Path, event_id: int) -> None:
+def save_base(path: Path, live, out: Path, event_id: int, export_id: str = "") -> None:
+    """The latest base at `path`, and the same under v14-bases/<export id>
+    (the last BASES_KEPT), so a file JM kept open across later exports still
+    finds the base it was exported from."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_suffix(".part")
-    with open(part, "wb") as f:
-        pickle.dump({"cells": live.cells, "through": live.through, "max_event_id": event_id,
-                     "exported": dt.datetime.now().isoformat(timespec="seconds"), "out": str(out),
-                     "out_mtime": Path(out).stat().st_mtime}, f, protocol=pickle.HIGHEST_PROTOCOL)
-    os.replace(part, path)
+    data = {"cells": live.cells, "through": live.through, "max_event_id": event_id, "export_id": export_id,
+            "exported": dt.datetime.now().isoformat(timespec="seconds"), "out": str(out),
+            "out_mtime": Path(out).stat().st_mtime}
+    targets = [path]
+    if export_id:
+        d = bases_dir(path)
+        d.mkdir(parents=True, exist_ok=True)
+        targets.append(d / ("%s.pickle" % export_id))
+    for t in targets:
+        part = t.with_suffix(".part")
+        with open(part, "wb") as f:
+            pickle.dump(data, f, protocol=pickle.HIGHEST_PROTOCOL)
+        os.replace(part, t)
+    if export_id:
+        for old in sorted(bases_dir(path).glob("*.pickle"))[:-BASES_KEPT]:
+            old.unlink(missing_ok=True)
 
 
 def export(src: Path = book.SRC, out: Path = OUT, db_path=None, base_path: Path = None) -> dict:
@@ -182,6 +225,10 @@ def export(src: Path = book.SRC, out: Path = OUT, db_path=None, base_path: Path 
         base_path = BASE
     # Only once the book is primary: until then v12.2 is where JM edits and
     # v14 is a pure backup, replaced whole as before.
+    if base_path is not None and book.book_primary() and excel_has_it_open(Path(out)):
+        res["error"] = "the export is open in Excel; not replacing it under JM"
+        res["open"] = True
+        return res
     if base_path is not None and book.book_primary() and edited_since_export(Path(out), Path(base_path)):
         # JM saved the export in Excel: overwriting it would destroy his edits.
         res["error"] = "the export was edited since it was published; run backport.py diff, then apply or release"
@@ -223,7 +270,8 @@ def export(src: Path = book.SRC, out: Path = OUT, db_path=None, base_path: Path 
         # the saved workbook usually has it already. Reported, not fatal: this
         # is a backup, and yesterday's file is a worse one.
         built = tmp / "out.xlsx"
-        apply_changes(copy, changes, built)
+        export_id = dt.datetime.now().strftime("%Y%m%dT%H%M%S")
+        apply_changes(copy, changes, built, export_id)
         diff = differences(live, built)
         if diff:
             res.update(error="exported file differs from the book", differ=diff)
@@ -234,8 +282,8 @@ def export(src: Path = book.SRC, out: Path = OUT, db_path=None, base_path: Path 
         os.replace(part, out)
         res.update(published=True, bytes=out.stat().st_size)
         if base_path is not None:
-            save_base(Path(base_path), live, out, event_id)
-            res["base"] = {"max_event_id": event_id, "through": live.through}
+            save_base(Path(base_path), live, out, event_id, export_id)
+            res["base"] = {"max_event_id": event_id, "through": live.through, "export_id": export_id}
         return res
     except Exception as e:  # noqa: BLE001  a failed backup must say why, never half-publish
         res["error"] = "%s: %s" % (type(e).__name__, e)

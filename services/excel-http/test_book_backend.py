@@ -70,6 +70,8 @@ def jsonl(m):
 
 def events(m):
     import sqlite3
+    if not (m.tmp / "neon.db").exists():
+        return []
     c = sqlite3.connect(str(m.tmp / "neon.db"))
     try:
         return c.execute("SELECT col, after_formula FROM events ORDER BY id").fetchall()
@@ -201,3 +203,50 @@ def test_mirror_copies_book_writes_from_its_position_and_stops_on_failure(bk, mo
     assert 'set formula of theCell to "=\'0n\'!BK324+1+2"' in sent[0] and 'cell ("R321")' in sent[0]
     assert 'set value of theCell to "say \\"hi\\""' in sent[1]
     assert bk.mirror_pass() == 0 and len(sent) == 2        # idempotent position: nothing twice
+
+
+def test_a_lost_jsonl_line_does_not_replay_the_write(bk, monkeypatch):
+    """Review 12-12: SQLite committed, the JSONL line lost (journal() swallows
+    it, or the daemon died between the two). APPLIED comes from the ledger
+    too, so the queue's replay of that intent is a no-op."""
+    bk.QUEUE_ENABLED = True
+    bk.INTENTS = bk.intents_store.Intents(str(bk.tmp / "intents.jsonl"))
+    real_journal = bk.journal
+    monkeypatch.setattr(bk, "journal", lambda e: None)          # the line never lands (crash after the commit)
+    status, res = bk.queued_write("/append", {"sheet": "0分", "col": "R", "date": bk.md, "value": "+3", "rid": "r1"})
+    assert status == 200, res
+    assert [x[1] for x in events(bk)] == ["='0n'!BK324+3"]
+    iid = res.get("intent") or next(iter(bk.INTENTS._items))
+    # the daemon restarts: indexes from JSONL (empty) and then from the ledger
+    monkeypatch.setattr(bk, "journal", real_journal)
+    bk.APPLIED.clear()
+    bk.seed_chain_index()
+    assert bk.seed_applied_from_ledger() == 1 and (iid, 0) in bk.APPLIED
+    again = bk.book_append({"sheet": "0分", "col": "R", "date": bk.md, "value": "+3", "_intent": iid, "_item": 0})
+    assert again.get("skipped") == "applied" and len(events(bk)) == 1
+
+
+def test_observe_is_not_journaled_while_the_book_is_primary(bk, monkeypatch):
+    bk.OBSERVE_IGNORED = str(bk.tmp / "ignored.jsonl")
+    seen = []
+    monkeypatch.setattr(bk, "alert", lambda r, d: seen.append(r))
+    r = bk.do_observe({"sheet": "0分", "ts": "2026-12-12T08:00:00",
+                       "cells": [{"row": ROW, "col": "R", "formula": "=7", "value": "7"}]})
+    assert r["ignored"] == "book_primary" and jsonl(bk) == [] and events(bk) == []
+    assert seen == ["observe_ignored"] and (bk.tmp / "ignored.jsonl").read_text().strip()
+    assert bk.do_observe({"ping": True})["ping"]
+
+
+def test_same_column_twice_in_one_batch_chains_and_dedupes(bk):
+    r = bk._run_write("/batch", {"sheet": "0分", "date": bk.md, "appends": [
+        {"col": "S", "value": "+1", "idem": "k"}, {"col": "S", "value": "+2"}, {"col": "S", "value": "+1", "idem": "k"}]})
+    assert [x.get("chain") for x in r["results"]] == ["new", "ok", "ok"] and r["results"][2]["dup"]
+    assert r["results"][1]["formula"] == "=1+2" and len(events(bk)) == 2
+
+
+def test_a_failed_batch_leaves_no_index_behind(bk, monkeypatch):
+    monkeypatch.setattr(bk.neon_ledger, "record", lambda e, c=None: (_ for _ in ()).throw(RuntimeError("locked")))
+    with pytest.raises(bk.LedgerDown):
+        bk._run_write("/batch_write", {"sheet": "0分", "date": bk.md, "writes": [{"col": "P", "value": 1},
+                                                                               {"col": "Q", "value": 2}]})
+    assert not bk.CHAIN_INDEX and not bk.IDEM_INDEX and not bk.APPLIED

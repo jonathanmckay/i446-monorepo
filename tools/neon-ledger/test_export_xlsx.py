@@ -66,7 +66,7 @@ def test_export_is_the_workbook_plus_the_ledgers_writes(src, tmp_path, monkeypat
 def test_nothing_is_published_when_the_file_does_not_match_the_book(src, tmp_path, monkeypatch):
     out = tmp_path / "Neon分v14-export.xlsx"
     out.write_text("yesterday")
-    monkeypatch.setattr(ex, "apply_changes", lambda xlsx, changes, built: __import__("shutil").copyfile(xlsx, built))
+    monkeypatch.setattr(ex, "apply_changes", lambda xlsx, changes, built, export_id="": __import__("shutil").copyfile(xlsx, built))
     dbp = tmp_path / "neon.db"
     db = ledger.connect(dbp)
     _w(db, "2026-11-22T09:00:00", "0分", "P", 6, "=13+20")

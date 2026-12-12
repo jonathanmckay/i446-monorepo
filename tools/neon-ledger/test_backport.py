@@ -127,3 +127,54 @@ def test_requests_for_numbers_formulas_and_clears():
     assert bp.request_for(("0分", 16, 6), 12.0, "r")[1]["value"] == "12"
     assert bp.request_for(("0分", 16, 6), "=1+2", "r")[1]["value"] == "=1+2"
     assert bp.request_for(("0分", 16, 6), None, "r")[1]["value"] == ""
+
+
+def test_a_file_kept_open_across_a_later_export_diffs_against_its_own_base(env, tmp_path):
+    """Review 12-12: JM opens v14, the next block's export publishes a new
+    one (base N+1), then Excel saves his copy. Against base N+1 every cell
+    journaled in between would look like his edit and be reverted."""
+    import shutil
+    held = tmp_path / "held.xlsx"
+    shutil.copy2(env["out"], held)                               # what Excel has open
+    _w(env["db"], "2026-11-22T12:00:00", "Q", 6, "=4+100")       # a write between the exports
+    import time
+    time.sleep(1.1)                                              # a distinct export id
+    res = ex.export(env["src"], env["out"], db_path=env["db"], base_path=env["base"])
+    assert res["published"]
+    shutil.copy2(held, env["out"])                               # Excel saves the stale copy over it
+    _edit(env["out"], R6=70)
+    res, d, base = bp.cmd_diff(env["out"], env["base"], env["db"])
+    v = {e["cell"]: e["verdict"] for e in d["edits"]}
+    assert v == {"0分!R6": "clean"}, v                           # Q6 is not his, and not reverted
+    assert base["max_event_id"] == 1
+
+
+def test_a_file_without_an_export_id_is_refused(env):
+    wb = openpyxl.load_workbook(env["out"])
+    wb.properties.keywords = None
+    wb.properties.identifier = None
+    wb.save(env["out"])
+    with pytest.raises(SystemExit):
+        bp.cmd_diff(env["out"], env["base"], env["db"])
+
+
+def test_reseed_replays_only_writes_after_the_export(env):
+    wb = openpyxl.load_workbook(env["out"])
+    wb["0分"].insert_rows(3)                                      # P6's write now sits on row 7
+    wb.save(env["out"])
+    r = bp.cmd_reseed(env["out"], env["base"], env["db"], seed_path=env["tmp"] / "new-seed.pickle")
+    assert "error" not in r
+    real = book.read_seed(env["tmp"] / "new-seed.pickle")
+    from neon import calc
+    b = calc.Book(dict(real["cells"]))
+    # the pre-export write (P6 "=13+20") is NOT replayed onto the shifted row 6
+    since = dt.datetime.fromtimestamp(real["meta"]["src_mtime"] - book.MARGIN_S).isoformat(timespec="seconds")
+    assert since >= "2026-11-22T09:00:00"
+    assert b.content("0分", 16, 7) in ("=13+20", 33)
+
+
+def test_the_export_does_not_replace_a_file_open_in_excel(env):
+    (env["tmp"] / "book-primary").touch()
+    (env["tmp"] / "~$Neon分v14-export.xlsx").write_text("owner")
+    res = ex.export(env["src"], env["out"], db_path=env["db"], base_path=env["base"])
+    assert not res["published"] and res["open"]

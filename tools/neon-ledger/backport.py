@@ -64,7 +64,8 @@ MAX_CELLS = 300
 
 def _same(a, b) -> bool:
     if isinstance(a, str) and isinstance(b, str) and a.startswith("=") and b.startswith("="):
-        return replay.same(a, b)
+        # Excel's save writes newer functions as _xlfn.NAME; same formula.
+        return replay.same(a.replace("_xlfn.", ""), b.replace("_xlfn.", ""))
     if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
         return abs(float(a) - float(b)) <= 1e-9 * max(1.0, abs(float(b)))
     return a == b
@@ -168,10 +169,27 @@ def _log(res: dict) -> None:
         pass
 
 
-def load_state(xlsx: Path, base_path: Path, db_path=None):
-    base = ex.read_base(base_path)
+def base_for(xlsx: Path, base_path: Path):
+    """The base of the export this file came from, by the id the export
+    stamped into it. A file JM kept open while a later export replaced the
+    published one still diffs against ITS base, not the latest (else every
+    cell journaled in between would look like his edit and be reverted)."""
+    sid = ex.stamp_of(xlsx)
+    if not sid:
+        raise SystemExit("%s carries no export id (Excel dropped the document Keywords?); cannot tell which "
+                         "export it came from" % xlsx)
+    p = ex.bases_dir(base_path) / ("%s.pickle" % sid)
+    base = ex.read_base(p)
     if base is None:
-        raise SystemExit("no export base at %s: the export has not run since 2026-12-12" % base_path)
+        latest = ex.read_base(base_path)
+        if latest is not None and latest.get("export_id") == sid:
+            return latest
+        raise SystemExit("no base for export %s (older than the %d kept?)" % (sid, ex.BASES_KEPT))
+    return base
+
+
+def load_state(xlsx: Path, base_path: Path, db_path=None):
+    base = base_for(xlsx, base_path)
     if base.get("out") != str(xlsx):
         raise SystemExit("the base is for %s, not %s" % (base.get("out"), xlsx))
     live = book.load(db_path=db_path)
@@ -222,15 +240,32 @@ def release(base_path: Path, xlsx: Path) -> None:
     os.replace(part, base_path)
 
 
+def last_ts_upto(event_id: int, db_path=None):
+    p = Path(db_path or ledger.DB_PATH)
+    if not p.exists():
+        return None
+    conn = sqlite3.connect("file:%s?mode=ro" % p, uri=True, timeout=30.0)
+    try:
+        r = conn.execute("SELECT MAX(ts) FROM events WHERE id <= ?", (event_id,)).fetchone()
+        return r[0] if r else None
+    finally:
+        conn.close()
+
+
 def cmd_reseed(xlsx: Path, base_path: Path, db_path=None, seed_path: Path = None) -> dict:
-    base = ex.read_base(base_path)
-    if base is None:
-        return {"cmd": "reseed", "error": "no export base"}
+    try:
+        base = base_for(xlsx, base_path)
+    except SystemExit as e:
+        return {"cmd": "reseed", "error": str(e)}
     n = journaled_after(int(base.get("max_event_id") or 0), db_path)
     if n:
         return {"cmd": "reseed", "error": "%d write(s) journaled since the export; backport cell edits or redo the "
                                           "structure on a fresh export" % n}
-    meta = book.seed(xlsx, seed_path or book.SEED, force=True)
+    # Replay from just after the export's last write: earlier writes are in
+    # the file already and, replayed by row, would land on moved rows.
+    last = last_ts_upto(int(base.get("max_event_id") or 0), db_path)
+    as_of = (dt.datetime.fromisoformat(last).timestamp() + book.MARGIN_S) if last else None
+    meta = book.seed(xlsx, seed_path or book.SEED, force=True, as_of=as_of)
     n2 = journaled_after(int(base.get("max_event_id") or 0), db_path)
     res = {"cmd": "reseed", "seeded": meta["saved"], "cells": meta["cells"]}
     if n2:

@@ -72,16 +72,20 @@ def _is_shared_seed(out: Path) -> bool:
         return False
 
 
-def seed(src: Path = SRC, out: Path = SEED, force: bool = False) -> dict:
+def seed(src: Path = SRC, out: Path = SEED, force: bool = False, as_of: Optional[float] = None) -> dict:
     """Snapshot the saved workbook into the seed file. Returns its meta.
     Refused (BookPrimary) for the shared SEED once the book is primary,
     unless `force` (the v14 backport's structural reseed, which first checks
-    that nothing was journaled since the export)."""
+    that nothing was journaled since the export). `as_of` (epoch seconds)
+    replaces the file's mtime as the point the replay starts from (less
+    MARGIN_S): the backport sets it past the export's last write, so writes
+    the export already holds are not replayed by row onto a restructured
+    sheet."""
     if not force and book_primary() and _is_shared_seed(out):
         raise BookPrimary("the book is primary (%s): the seed moves by checkpoint(), not from %s"
                           % (PRIMARY_MARKER, src))
     src = Path(src)
-    mtime = src.stat().st_mtime
+    mtime = src.stat().st_mtime if as_of is None else float(as_of)
     tmp = Path(tempfile.mkdtemp(prefix="neon-book-"))
     try:
         copy = tmp / "neon.xlsx"

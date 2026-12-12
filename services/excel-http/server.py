@@ -149,6 +149,7 @@ except Exception as _e:  # pragma: no cover - import environment
         sys.stderr.write(f"book backend unavailable ({_e}); Excel stays primary\n")
         BOOK_PRIMARY = False
 EXCEL_MIRROR = os.environ.get("NEON_EXCEL_MIRROR") == "1"
+OBSERVE_IGNORED = os.path.expanduser("~/.cache/neon-rules/observe-ignored.jsonl")
 MIRROR_POS = os.environ.get("NEON_EXCEL_MIRROR_POS",
                             os.path.expanduser("~/.local/share/neon/excel-mirror.json"))
 # Entries journal() writes on this thread while a write shadow is collecting
@@ -1143,6 +1144,20 @@ def do_observe(req: dict) -> dict:
     now = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     client_ts = req.get("ts") or now
     MACRO_STATE["last_observe"] = now
+    if BOOK_PRIMARY:
+        # v12.2 is a mirror that may lag: a cell typed there carries the
+        # mirror's stale content plus the edit, and replayed into the book it
+        # would overwrite newer writes. Not journaled; kept for JM to re-enter
+        # with `set` in janus or through the v14 backport, and alerted.
+        try:
+            os.makedirs(os.path.dirname(OBSERVE_IGNORED), exist_ok=True)
+            with open(OBSERVE_IGNORED, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"ts": now, "client_ts": client_ts, **req}, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+        alert("observe_ignored", f"{sheet}: {len(req.get('cells') or [])} cell(s) typed into v12.2 while the book "
+                                 f"is primary; not journaled (see {OBSERVE_IGNORED})")
+        return {"ok": True, "ignored": "book_primary", "journaled": 0}
     if req.get("structural"):
         _ROW_CACHE.clear()  # inserted/deleted rows shift every row lookup
         journal({"ts": now, "client_ts": client_ts, "kind": "structural",
@@ -1397,7 +1412,61 @@ def book_commit(entries: list[dict]) -> None:
     finally:
         conn.close()
     for e in entries:
+        # Recorded: from here a replay of this intent must be a no-op even if
+        # the JSONL line below fails (journal() swallows that).
+        if e.get("intent"):
+            APPLIED.add((e["intent"], int(e.get("item") or 0)))
         journal(e)
+
+
+def seed_applied_from_ledger(days: int = 62) -> int:
+    """Book backend: APPLIED from the store of record too (events.intent),
+    so a crash between the SQLite commit and the JSONL line cannot make the
+    queue replay a write twice. → intents added."""
+    if neon_ledger is None:
+        return 0
+    since = (datetime.datetime.now() - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%S")
+    conn = neon_ledger.connect()
+    try:
+        rows = conn.execute("SELECT intent, item FROM events WHERE intent IS NOT NULL AND ts > ?",
+                            (since,)).fetchall()
+    finally:
+        conn.close()
+    n = len(APPLIED)
+    APPLIED.update((i, int(k or 0)) for i, k in rows)
+    return len(APPLIED) - n
+
+
+class _Overlay:
+    """Within one book request, CHAIN_INDEX and IDEM_INDEX as if the items
+    before had been journaled (Excel mode journals per item), restored if the
+    commit fails so a failed request leaves no trace."""
+
+    def __init__(self):
+        self.saved: list = []
+
+    def note(self, entry: dict) -> None:
+        k = entry_key(entry)
+        self.saved.append((CHAIN_INDEX, k, CHAIN_INDEX.get(k)))
+        CHAIN_INDEX[k] = entry["after"]
+        if entry.get("idem"):
+            self.saved.append((IDEM_INDEX, entry["idem"], IDEM_INDEX.get(entry["idem"])))
+            IDEM_INDEX[entry["idem"]] = entry["after"]
+
+    def undo(self) -> None:
+        for d, k, v in reversed(self.saved):
+            if v is None:
+                d.pop(k, None)
+            else:
+                d[k] = v
+
+
+def _book_commit_overlay(entries: list, ov: "_Overlay") -> None:
+    try:
+        book_commit(entries)
+    except BaseException:
+        ov.undo()
+        raise
 
 
 def _book_load():
@@ -1471,7 +1540,7 @@ def book_batch(req: dict) -> dict:
     row = _book_row(b, req)
     if row is None:
         return {"ok": False, "error": "date_not_found_or_missing_target"}
-    entries, results = [], []
+    entries, results, ov = [], [], _Overlay()
     for n, item in enumerate(appends):
         sub = {"sheet": sheet, "col": item.get("col"), "row": row, "date": req.get("date"),
                "value": item.get("value"), "idem": item.get("idem"), "src": item.get("src") or req.get("src"),
@@ -1486,8 +1555,9 @@ def book_batch(req: dict) -> dict:
         entry, r = _book_append_items(b, sub, row, sub)
         if entry:
             entries.append(entry)
+            ov.note(entry)
         results.append(r)
-    book_commit(entries)
+    _book_commit_overlay(entries, ov)
     out = {"ok": all(r.get("ok") for r in results), "row": row, "results": results}
     broken = [r["col"] for r in results if r.get("chain") == "broken"]
     if broken:
@@ -1506,7 +1576,7 @@ def book_batch_write(req: dict) -> dict:
     row = _book_row(b, req)
     if row is None:
         return {"ok": False, "error": "date_not_found_or_missing_target"}
-    entries, results = [], []
+    entries, results, ov = [], [], _Overlay()
     for k, w in enumerate(writes):
         if req.get("_intent") and (req["_intent"], k) in APPLIED:
             continue
@@ -1525,14 +1595,16 @@ def book_batch_write(req: dict) -> dict:
             entry, r = _book_cell(b, sub, row, "append" if mode == "append" else "write",
                                   str(value) if mode == "append" else value, mode)
         except ValueError as e:                 # mode add on a text cell: the script errors there too
+            ov.undo()
             return {"ok": False, "error": f"{col}: {e}"}
+        ov.note(entry)
         bv = entry.get("before_value")
         r.update(before=entry["before"], before_value=bv, mode=mode)
         entries.append(entry)
         results.append(r)
     if not results:
         return {"ok": True, "row": row, "results": [], "skipped": "applied"}
-    book_commit(entries)
+    _book_commit_overlay(entries, ov)
     resp = {"ok": all(r.get("ok") for r in results), "row": row, "results": results}
     broken = [r["col"] for r in results if r.get("chain") == "broken"]
     if broken:
@@ -1556,7 +1628,7 @@ def book_ack(req: dict) -> dict:
              "sheet": req["sheet"], "col": col, "row": row, "date": req.get("date"), "value": None,
              "before": CHAIN_INDEX.get(key), "after": formula, "after_value": value,
              "src": req.get("src"), "note": note, "backend": "book"}
-    journal(entry)
+    book_commit([entry])
     return {"ok": True, "row": row, "col": col, "value": value, "formula": formula,
             "superseded": entry["before"]}
 
@@ -2076,7 +2148,8 @@ def main():
     # ThreadingHTTPServer so one stuck/slow request (a stalled client, a slow
     # Excel call) can't block every other request behind it — see Handler.timeout.
     if BOOK_PRIMARY:
-        print("write backend: BOOK is primary", flush=True)
+        print(f"write backend: BOOK is primary ({seed_applied_from_ledger()} applied intents from the ledger)",
+              flush=True)
         if EXCEL_MIRROR:
             MIRROR_STATE["enabled"] = True
             threading.Thread(target=mirror_loop, daemon=True).start()

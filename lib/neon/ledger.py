@@ -74,7 +74,9 @@ CREATE TABLE IF NOT EXISTS events (
     jsonl_kind    TEXT NOT NULL,
     block         TEXT,
     fallback      INTEGER NOT NULL DEFAULT 0,
-    requested_ts  TEXT
+    requested_ts  TEXT,
+    intent        TEXT,
+    item          INTEGER
 );
 CREATE INDEX IF NOT EXISTS events_date_sheet_col ON events(date, sheet, col);
 CREATE INDEX IF NOT EXISTS events_ts ON events(ts);
@@ -110,13 +112,17 @@ def _migrate(c: sqlite3.Connection) -> None:
     """Columns added after the table first shipped (CREATE IF NOT EXISTS does
     not add them to an existing DB). requested_ts, 2026-11-20: when a write
     the daemon's queue applied late was asked for."""
+    # intent/item, 2026-12-12 (write backend): which queued request an event
+    # applied, so a book-primary daemon can rebuild "already applied" from the
+    # store of record and never replay a write the JSONL line missed.
     have = {r[1] for r in c.execute("PRAGMA table_info(events)")}
-    if "requested_ts" not in have:
-        try:
-            c.execute("ALTER TABLE events ADD COLUMN requested_ts TEXT")
-            c.commit()
-        except sqlite3.OperationalError:
-            pass                        # another connection added it first
+    for col, typ in (("requested_ts", "TEXT"), ("intent", "TEXT"), ("item", "INTEGER")):
+        if col not in have:
+            try:
+                c.execute("ALTER TABLE events ADD COLUMN %s %s" % (col, typ))
+                c.commit()
+            except sqlite3.OperationalError:
+                pass                    # another connection added it first
 
 
 # ── pure helpers (all unit-tested) ───────────────────────────────────────────
@@ -263,6 +269,8 @@ def to_row(entry: dict, row_date: Optional[str] = None) -> Optional[dict]:
         "block": block_for(asked, date_iso),
         "fallback": 1 if entry.get("fallback") else 0,
         "requested_ts": entry.get("requested_ts"),
+        "intent": entry.get("intent"),
+        "item": None if not entry.get("intent") else int(entry.get("item") or 0),
     }
 
 
@@ -270,7 +278,7 @@ def to_row(entry: dict, row_date: Optional[str] = None) -> Optional[dict]:
 
 _COLS = ("hash", "ts", "date", "sheet", "col", "row", "field", "kind", "points",
          "value", "after_value", "before_value", "after_formula", "src", "source",
-         "via", "idem", "chain", "jsonl_kind", "block", "fallback", "requested_ts")
+         "via", "idem", "chain", "jsonl_kind", "block", "fallback", "requested_ts", "intent", "item")
 _INSERT = (f"INSERT OR IGNORE INTO events ({', '.join(_COLS)}) "
            f"VALUES ({', '.join('?' for _ in _COLS)})")
 
