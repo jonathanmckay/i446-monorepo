@@ -660,18 +660,6 @@
     "rent": "0.00"
   },
   {
-    "unit_id": 426,
-    "property_name": "m221",
-    "unit": "21",
-    "tenant_name": "Miller, Hope M.",
-    "status": "Notice Given",
-    "lease_sign_date": "2024-06-27",
-    "move_in": "2024-06-27",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-07-01",
-    "rent": "1275.00"
-  },
-  {
     "unit_id": 1098,
     "property_name": "o155-Oak",
     "unit": "A2",
@@ -778,18 +766,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": "2026-02-01",
     "rent": "1425.00"
-  },
-  {
-    "unit_id": 743,
-    "property_name": "c313",
-    "unit": "35",
-    "tenant_name": "Stewart, William S.",
-    "status": "Pending",
-    "lease_sign_date": "2026-02-05",
-    "move_in": "2026-02-22",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1220.00"
   },
   {
     "unit_id": 744,
@@ -936,18 +912,6 @@
     "rent": "1089.00"
   },
   {
-    "unit_id": 271,
-    "property_name": "m405",
-    "unit": "DA",
-    "tenant_name": "Greif, Nicholas",
-    "status": "Pending",
-    "lease_sign_date": "2022-10-03",
-    "move_in": "2022-04-01",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-02-01",
-    "rent": "1036.00"
-  },
-  {
     "unit_id": 100,
     "property_name": "m608",
     "unit": "8",
@@ -1011,7 +975,7 @@
     "unit_id": 663,
     "property_name": "s129",
     "unit": "12",
-    "tenant_name": "Gier, Jaydan A.",
+    "tenant_name": "Lamberts, Abraham L.",
     "status": "Eligible",
     "lease_sign_date": "2025-12-09",
     "move_in": "2026-01-15",
@@ -2136,18 +2100,6 @@
     "rent": "995.00"
   },
   {
-    "unit_id": 809,
-    "property_name": "tc34",
-    "unit": "A104",
-    "tenant_name": "Lopez, Reina M.",
-    "status": "Eligible",
-    "lease_sign_date": "2025-03-25",
-    "move_in": "2025-03-26",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-04-01",
-    "rent": "1295.00"
-  },
-  {
     "unit_id": 1165,
     "property_name": "tc68",
     "unit": "A16",
@@ -2470,18 +2422,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1132.00"
-  },
-  {
-    "unit_id": 850,
-    "property_name": "kn47 K1",
-    "unit": "C108",
-    "tenant_name": "Guzman, Uriel",
-    "status": "Pending",
-    "lease_sign_date": "2026-04-22",
-    "move_in": "2026-05-01",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "931.00"
   },
   {
     "unit_id": 854,
