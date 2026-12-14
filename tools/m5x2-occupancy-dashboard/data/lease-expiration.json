@@ -2208,18 +2208,6 @@
     "rent": "870.00"
   },
   {
-    "unit_id": 172,
-    "property_name": "b101",
-    "unit": "9",
-    "tenant_name": "Khavari, Ghasem A.",
-    "status": "Pending",
-    "lease_sign_date": "2024-04-16",
-    "move_in": "2024-04-27",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-05-01",
-    "rent": "870.00"
-  },
-  {
     "unit_id": 733,
     "property_name": "c313",
     "unit": "25",
@@ -2236,7 +2224,7 @@
     "property_name": "c313",
     "unit": "34",
     "tenant_name": "Zavala, Kaden X.",
-    "status": "Pending",
+    "status": "Notice Given",
     "lease_sign_date": "2026-05-28",
     "move_in": "2019-11-01",
     "renewal_start_date": null,
