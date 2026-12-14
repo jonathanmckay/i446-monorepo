@@ -882,6 +882,17 @@ HCBI_HCBP = "Y"
 # physical-activity share too (JM 2026-12-03: "the hurdle for every day ...
 # should be +131 not just 86 (that includes physical activity)").
 HCBI_NET = ("AA", HCBI_HCBP)
+# Caffeine (W) is its own tally, out of every io figure (JM 2026-12-14: "can we
+# separate the caffeine scores and sum from the overall io sum"). ∑c (AA) ends
+# "+W", so the io side reads food (X, =AA-W) wherever the sheet has it; the
+# sheet's own C and its quarter cells were moved onto X the same day. The caf
+# column carries a week ∑, a Δ against its target of 0 and the year's sum, and
+# the log shows the K-W caffeine sum in 周 on the row above the Wednesday's io
+# sum ("above the wednesday weekly sum, put the caffeine sum").
+HCBI_CAF = "W"
+HCBI_FOOD = "X"
+HCBI_CAF_FILL = "bg:#6f4e37 #ffffff bold"     # at or above 0: coffee
+HCBI_CAF_SHORT = "bold #6f4e37"               # below it
 # hcbi Z (from 2026-12-10): hcbp capped at 315 per Thu-Wed week, what 0分 W
 # reads in Y's place (JM 2026-12-05). The net and the week sum use it on rows
 # that have it; the hcbp column itself still shows what was done (Y).
@@ -971,6 +982,32 @@ def _hcbi_day_net(sh: dict, r: int):
     return _num(t[0]) if len(t) == 2 and t[1].isalpha() else None
 
 
+def _hcbi_kw_rows(sh: dict, wed: int):
+    """The day rows, Thursday through Wednesday, of the hcb week the Wednesday
+    on row `wed` closes; None when `wed` is not a Wednesday or has no Thursday
+    six day rows above it."""
+    if any(x not in sh["cols"] for x in ("B", "C")):
+        return None
+    rows, b = sh["rows"], sh["cols"].index("B")
+    start = wed - (HCBI_WEEK - 1)
+    if start < sh["header_rows"] or wed >= len(rows) or any("/" not in rows[r][b][0] for r in range(start, wed + 1)):
+        return None
+    if _hcbi_dow(sh, wed) != "W" or _hcbi_dow(sh, start) != HCBI_WEEK_STARTS:
+        return None
+    return range(start, wed + 1)
+
+
+def _hcbi_caf_kw_sum(sh: dict, wed: int):
+    """The caffeine 分 (W) of the K-W week the Wednesday on row `wed` closes;
+    None when it is no such Wednesday or the week holds no caffeine figure."""
+    week = _hcbi_kw_rows(sh, wed) if HCBI_CAF in sh["cols"] else None
+    if week is None:
+        return None
+    w = sh["cols"].index(HCBI_CAF)
+    vals = [v for v in (_num(sh["rows"][r][w][0]) for r in week) if v is not None]
+    return sum(vals) if vals else None
+
+
 def _hcbi_kw_sum(sh: dict, wed: int):
     """The hcb week's sum (Thursday through Wednesday, /1hcb's frame) that the
     Wednesday on row `wed` closes: the days' nets in column C. None when `wed`
@@ -980,15 +1017,11 @@ def _hcbi_kw_sum(sh: dict, wed: int):
     their sum can sit a point off it. One helper for the 周 column and the
     panel's "week", so the two agree (JM 2026-12-12: "show on day W of the
     week, and represent the K-W sum, not the Su-Sa sum")."""
-    if any(x not in sh["cols"] for x in ("B", "C")):
+    if _hcbi_kw_rows(sh, wed) is None:
         return None
     rows, hdr = sh["rows"], sh["header_rows"]
     b, c = sh["cols"].index("B"), sh["cols"].index("C")
     start = wed - (HCBI_WEEK - 1)
-    if start < hdr or wed >= len(rows) or any("/" not in rows[r][b][0] for r in range(start, wed + 1)):
-        return None
-    if _hcbi_dow(sh, wed) != "W" or _hcbi_dow(sh, start) != HCBI_WEEK_STARTS:
-        return None
     today = sh.get("today_row")
     if today is not None and start <= today <= wed and "/" not in rows[hdr][b][0]:
         m = re.match(r"wk\s*([+-]?[\d,.]+)$", rows[hdr][c][0].strip())
@@ -1146,7 +1179,9 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         fill = fill if "bg:" in fill else HCBI_MET
         if target is None:
             sums.append((_big(total), HCBI_GREY if col == HCBI_GRAINS else "bold"))
-            goals.append(("", ""))
+            # caffeine's target is 0, so its Δ is the week's sum, filled at or above it
+            goals.append(("%d" % round(total), fill if total >= 0 else "bold")
+                         if col == HCBI_CAF and cells else ("", ""))
             texts.append([rows[r][ci(col)][0].strip().replace(",", "") if r <= today else "" for r in days])
             continue
         # a goal is the 7-day week's however many days are summed; a ceiling
@@ -1170,7 +1205,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     # the annual total targets below target but above the food area"): the
     # sheet's block under the first year label below today, which splits the
     # dozen across two rows (odd columns on the label row, even on the next)
-    year, annual, year_pts = "", [], None
+    year, annual, year_pts, caf_year = "", [], None, None
     for r in range(today + 1, len(rows) - 1):
         label = rows[r][b][0].strip()
         if len(label) == 4 and label.isdigit():
@@ -1181,6 +1216,11 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
                 annual.append((cell[0].strip().replace(",", ""),
                                HCBI_GREY if col == HCBI_GRAINS else _cell_style(sh, cell))
                               if cell and col in HCBI_DOZEN else ("", ""))
+            if HCBI_CAF in sh["cols"]:
+                # the year's caffeine: every day row's, the sheet's own block has no cell for it
+                caf = [_num(rows[q][ci(HCBI_CAF)][0]) for q in range(sh["header_rows"], r) if "/" in rows[q][b][0]]
+                caf = [v for v in caf if v is not None]
+                caf_year = sum(caf) if caf else None
             year = label
             break
     nd = len(HCBI_DOZEN)
@@ -1189,6 +1229,18 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     widths = [max(w, 1 + neon_grid.cwidth(annual[k][0]) if annual else 0) for k in range(nd)]
     widths += [1 + max(neon_grid.cwidth(t) for t in texts[k] + [sums[k][0], goals[k][0]])
                for k in range(nd, len(plan))]
+    if caf_year is not None:
+        # in thousands when the column has no room for it (JM 2026-12-14:
+        # "measured in thousands if it's too big for the space")
+        k = next(i for i, m in enumerate(plan) if m[0] == HCBI_CAF)
+        # whole thousands: a decimal ("-1.0k") is never narrower than the figure itself
+        text = "%d" % round(caf_year)
+        if neon_grid.cwidth(text) >= widths[k]:
+            text = "%dk" % round(caf_year / 1000)
+        widths[k] = max(widths[k], 1 + neon_grid.cwidth(text))
+        fill = _cell_style(sh, max(((_num(rows[q][ci(HCBI_CAF)][0]) or 0, rows[q][ci(HCBI_CAF)]) for q in week),
+                                   key=lambda x: x[0])[1]) if week else ""
+        annual[k] = (text, (fill if "bg:" in fill else HCBI_MET) if caf_year >= 0 else "bold")
     # the day's net 分, its own column between the weekday and beans: the
     # sheet's own column C ("-17 M": AA-86+hcbp, less the 45 hcbp hurdle once
     # the day is over or has hcbp), so it agrees with the log below (JM
@@ -1215,7 +1267,9 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
             capped = ci(HCBI_HCBP_CAPPED) if HCBI_HCBP_CAPPED in cols_ else None
             pts = []
             for r in week:
-                food = _num(rows[r][ci(HCBI_NET[0])][0])
+                # food (X) where the row has it: ∑c less caffeine, which is its own column
+                food = _num(rows[r][ci(HCBI_FOOD)][0]) if HCBI_FOOD in cols_ else None
+                food = _num(rows[r][ci(HCBI_NET[0])][0]) if food is None else food
                 hcbp = _num(rows[r][capped][0]) if capped is not None else None
                 hcbp = _num(rows[r][y][0]) if hcbp is None else hcbp
                 if food is not None or hcbp is not None:
@@ -1641,10 +1695,15 @@ def _hcbi_net_cell(sh: dict, r: int, c: int, text: str):
         return None
     col = sh["cols"][c]
     if col == "A":
-        v = None if text.strip() else _hcbi_kw_sum(sh, r)
+        if text.strip():
+            return None
+        v = _hcbi_kw_sum(sh, r)
+        if v is not None:
+            return "%d" % round(v), "", HCBI_NET_FILL if round(v) > 0 else "bold"
+        v = _hcbi_caf_kw_sum(sh, r + 1)                 # the Tuesday: the week's caffeine, above its io sum
         if v is None:
             return None
-        return "%d" % round(v), "", HCBI_NET_FILL if round(v) > 0 else "bold"
+        return "%d" % round(v), "", HCBI_CAF_FILL if round(v) >= 0 else HCBI_CAF_SHORT
     if col != "C":
         return None
     parts = text.split()

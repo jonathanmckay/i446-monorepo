@@ -171,11 +171,13 @@ def raw_habits(book, day: dt.date, ytd_cells, total_cell: str):
     k_row = nb.row_for_date(book, "hcbi", day)
     if k_row:
         # This hcb week's day rows, Thursday (clamped to the first day row) through
-        # the day: "E..O,Y,Z,AA," each, "/" between (JM 2026-12-12, weekly
-        # nutrition bar; replaced the "~" annual E384:P385 block).
+        # the day: "E..O,Y,Z,AA,W," each, "/" between (JM 2026-12-12, weekly
+        # nutrition bar; replaced the "~" annual E384:P385 block). W, the
+        # day's caffeine, rides last (2026-12-14) so an older reader, which
+        # takes the first 14 fields, is unmoved.
         import habit_strip as hs
         start = max(hs.FIRST_DAY_ROW, k_row - (day - hs.week_start(day)).days)
-        cols = list(range(ci("E"), ci("O") + 1)) + [ci("Y"), ci("Z"), ci("AA")]
+        cols = list(range(ci("E"), ci("O") + 1)) + [ci("Y"), ci("Z"), ci("AA"), ci("W")]
         out += "^" + "/".join("".join(_txt(book.value("hcbi", c, r)) + "," for c in cols)
                               for r in range(start, k_row + 1))
     tcol = total_cell.rstrip("0123456789")

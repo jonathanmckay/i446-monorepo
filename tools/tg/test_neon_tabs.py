@@ -178,7 +178,8 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     assert lines[3] == "11/22 K  " + "   3   1 0.5" + " " * 8 + "  12" + " " * 22 + "120  1810  60"
     assert lines[6] == "∑        " + "  10   4 1.5   0   0  12" + "   0" * 5 + "  310  4210   0"
     # Δ: over / under the pace for the 3 days so far (JM 2026-12-07: beans 10 - 9 = 1); grains has no target
-    assert lines[7] == "Δ        " + "   1   1  -8  -3  -6   6  -3      -3  -3  -6" + " -110 -1190    "
+    # caffeine's target is 0, so its Δ is the week's sum (JM 2026-12-14)
+    assert lines[7] == "Δ        " + "   1   1  -8  -3  -6   6  -3      -3  -3  -6" + " -110 -1190   0"
     assert (nt.DATE_STYLE, "11/22 K  ") in frags and "11/21 W" not in "".join(lines[:9])   # last week is not shown
     assert (nt.TODAY_STYLE, "11/24 S  ") in frags
     assert ("bg:#660200 #ffffff", "   3") in frags          # the sheet's own fill
@@ -290,7 +291,8 @@ def test_hcbi_year_standing_sits_between_target_and_meals():
     assert lines[6].startswith("Δ        ") and lines[8] == "" and lines[9].startswith("11/22 K  ")
     #                      bn   br   fr   cr  gr  vg  fx    g   nt  sp  wtr
     assert lines[5] == "∑        " + "   10   4  1.5   0   0  12   0    0   0   0   0" + "  310  4210   0 109"
-    assert lines[7].rstrip() == "2026     " + " -305  -8 -730" + " " * 12 + "   0 1324      20 0.5"
+    # ... then, past protein and kcal (no year figure), the year's caffeine: 60 - 60
+    assert lines[7].rstrip() == "2026     " + " -305  -8 -730" + " " * 12 + "   0 1324      20 0.5" + " " * 11 + "   0"
     # the year keeps the sheet's fills, but grains is grey (JM 2026-12-07)
     assert ("bg:#660200 #ffffff", " -305") in frags and (nt.HCBI_GREY, " 1324") in frags
     assert (nt._DIM, "2026     ") in frags and "-1398" not in lines[7]          # the dozen only: hcb is the top line's
@@ -1086,6 +1088,76 @@ def test_hcbi_panel_points_column_has_sum_delta_and_year():
     assert line("Δ")[1] == (nt.HCBI_NET_FILL, "    69")
     assert line("2026")[1] == ("bold", " -1866")
     assert line("12/10")[1] == ("bold", "   -20")                    # the days pad to the same width
+
+
+def _hcbi_caf():
+    """_hcbi_kw with caffeine (W), food (X) and ∑c (AA): 12/3..12/9 holds -30 a
+    day bar a clean 240, the week in progress 120 and -30; a year block under
+    the days. ∑c carries the caffeine, food does not."""
+    sh = _hcbi_kw()
+    sh["cols"] += ["W", "X", "Z", "AA"]
+    for row in sh["rows"]:
+        row += [["", 0] for _ in range(4)]
+    ci = sh["cols"].index
+    for r, caf in zip(range(2, 13), ("-30", "-30", "240", "-30", "-30", "-30", "-30", "120", "-30", "", "")):
+        sh["rows"][r][ci("W")] = [caf, 0]
+    for r, (food, hcbp) in ((9, (50, 62)), (10, (48, 67))):
+        caf = float(sh["rows"][r][ci("W")][0])
+        sh["rows"][r][ci("X")], sh["rows"][r][ci("AA")] = ["%d" % food, 0], ["%d" % (food + caf), 0]
+        sh["rows"][r][ci("Y")] = sh["rows"][r][ci("Z")] = ["%d" % hcbp, 0]
+    sh["rows"] += [[["", 0] for _ in sh["cols"]] for _ in range(2)]
+    sh["rows"][-2][ci("B")], sh["rows"][-2][ci("X")] = ["2026", 0], ["-2,088", 0]
+    return sh
+
+
+def test_hcbi_caffeine_is_its_own_tally_in_the_panel():
+    """JM 2026-12-14: "can we separate the caffeine scores and sum from the
+    overall io sum. In janus neon, let's add a sum for the week and the delta
+    to target (which is 0) as well as the 2026 sum (measured in thousands if
+    it's too big for the space). Then leave that separate from the sum column
+    which is the one right after the day of week." The caf column gets its ∑,
+    Δ and year; the points column's ∑ is food (X) + hcbp, no caffeine in it."""
+    sh = _hcbi_caf()
+    k = 1 + 1 + len(nt.HCBI_DOZEN)                               # lead, the points column, the dozen: caf
+    panel = nt.hcbi_panel(sh, 100)
+    line = lambda lead: next(ln for ln in panel if ln[0][1].startswith(lead))
+    assert line("∑")[k] == ("bold", "  90") and line("Δ")[k] == (nt.HCBI_MET, "  90")       # 120 - 30
+    assert line("2026")[k] == (nt.HCBI_MET, " 150")              # every day row: -180 + 240 + 90
+    assert line("∑")[1] == ("bold", "   227")                    # 50 + 62 + 48 + 67: ∑c's caffeine is not in it
+    assert line("12/10")[k][1] == " 120" and line("12/11")[k][1] == " -30"
+    # below target the Δ and the year are bold, and a year too wide for the column reads in thousands
+    sh = _hcbi_caf()
+    ci = sh["cols"].index
+    sh["rows"][9][ci("W")] = ["-60", 0]
+    sh["rows"][2][ci("W")] = ["-1,400", 0]
+    panel = nt.hcbi_panel(sh, 100)
+    assert line("∑")[k] == ("bold", " -90") and line("Δ")[k] == ("bold", " -90")
+    assert line("2026")[k] == ("bold", " -1k")                   # -1430: no room for it
+    # a sheet with no caffeine figure at all draws none
+    bare = _hcbi_caf()
+    for row in bare["rows"][1:]:
+        row[ci("W")] = ["", 0]
+    panel = nt.hcbi_panel(bare, 100)
+    assert line("Δ")[k][1].strip() == "" and line("2026")[k][1].strip() == ""
+
+
+def test_hcbi_log_shows_the_weeks_caffeine_above_its_wednesday_sum():
+    """JM 2026-12-14: "in the daily log, above the wednesday weekly sum, put the
+    caffeine sum". 周 on the Tuesday: the K-W week's caffeine, coffee at or
+    above its target of 0, coffee ink below; the Wednesday keeps the io sum."""
+    sh = _hcbi_caf()
+    nt._tidy_hcbi({"sheets": [sh]})
+    a = sh["cols"].index("A")
+    cell = lambda r: nt._hcbi_net_cell(sh, r, a, sh["rows"][r][a][0])
+    assert cell(7) == ("60", "", nt.HCBI_CAF_FILL)               # 12/8 T: 12/3..12/9, six -30s and a 240
+    assert cell(8) == ("22", "", nt.HCBI_NET_FILL)               # 12/9 W: the io sum, as before
+    assert cell(14) == ("90", "", nt.HCBI_CAF_FILL) and cell(15)[0] == "69"   # the week in progress
+    assert all(cell(r) is None for r in range(2, 16) if r not in (7, 8, 14, 15))
+    assert nt._row(sh, 7, [a], 80, 1)[:-1] == [("", "   "), (nt.HCBI_CAF_FILL, "60")]
+    sh["rows"][4][sh["cols"].index("W")] = ["-30", 0]            # the clean day was not one
+    assert cell(7) == ("-210", "", nt.HCBI_CAF_SHORT)
+    assert nt._hcbi_caf_kw_sum(_hcbi_kw(), 8) is None            # a sheet with no caf column
+    assert nt._hcbi_caf_kw_sum(sh, 7) is None                    # not a Wednesday
 
 
 def test_hcbi_tab_reads_hcb():

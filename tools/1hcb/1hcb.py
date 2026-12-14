@@ -64,12 +64,14 @@ GREEN, RED = "\033[32m", "\033[31m"
 # ── weekly report ────────────────────────────────────────────────────────────
 # Targets are the sheet's own: the year ledger (hcbi X384) is, per quarter,
 # SUMIF(food,"<>-50") - COUNTIF(food,"<>-50")*86 + SUM(hcbp) -
-# COUNTIF(hcbp,"<>0")*45. Food 分 is col X through Q2 and AA from Q3 (row
-# 188); -50 is an unlogged day. AA's score penalizes calories over 1800 and
-# scores servings out of 21 a day, and protein against 140g (100g before 2026-12-10).
+# COUNTIF(hcbp,"<>0")*45. Food 分 is col X (=AA-W: ∑c less the day's caffeine)
+# on every row; Q3 and Q4 (rows 188 on) read AA, caffeine and all, until
+# 2026-12-14, when JM took caffeine out of hcb:io and the sheet's C and quarter
+# cells went back onto X. -50 is an unlogged day. AA's score penalizes calories
+# over 1800 and scores servings out of 21 a day, and protein against 140g
+# (100g before 2026-12-10).
 FOOD_TARGET, HCBP_TARGET, CAL_CEILING, PROTEIN_TARGET = 86, 45, 1800, 140  # protein 100 -> 140 from 2026-12-10 (hcbi AA rows 346+)
 SOCIAL_TARGET = 60          # 1n+ s+hcbp weekly target (the /1s reviews' x/60)
-FOOD_AA_FROM_ROW = 188
 # From this day the ledger charges hcbp's 45 on every elapsed day; before it
 # exercise 分 often sat on 0分!W instead of Y, so only active days are charged.
 CHARGE_ALL_FROM = _dt.date(2026, 9, 28)
@@ -149,7 +151,7 @@ def num(v) -> float | None:
 
 
 def _food_raw(row: list, abs_row: int):
-    return row[_AA] if abs_row >= FOOD_AA_FROM_ROW else row[_X]
+    return row[_X]                      # caffeine-free on every row (2026-12-14); abs_row kept for callers
 
 
 def counted_hcbp(row: list) -> float:

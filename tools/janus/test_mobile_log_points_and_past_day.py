@@ -279,3 +279,22 @@ def test_credits_hcbp_xk87_bonus_counts_both_hcb_and_xk87(jm):
     ]})
     pts = {x["col"]: x["points"] for x in c}
     assert pts.get("hcb") == 30 and sum(pts.values()) == 90
+
+
+# ── an entry auto-sleep ended is not a session (2026-12-14) ───────────────
+def test_log_entry_refuses_an_entry_auto_sleep_ended(jm, monkeypatch, tmp_path):
+    """12/12: a 冥想 timer started on the phone and never stopped was cut at
+    22:00 by auto-sleep, then credited as 217 minutes."""
+    day = _past(jm)
+    raw = _raw_on(jm, day, 18, 22, 22, 0, eid=7, desc="冥想")
+    monkeypatch.setenv("STALE_CUTS_DIR", str(tmp_path))
+    jm.stale_cuts.record(7, dt.datetime.combine(day, dt.time(22, 0), jm.TZ), "冥想")
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [raw])
+    seen = []
+    _fake_did(jm, monkeypatch, [], seen)
+    r = jm.log_entry("7", "冥想", 217, "hcm", day=day)
+    assert r["ok"] is False and "never stopped" in r["error"]
+    assert not seen                                   # did-fast never ran
+    # retimed to its real end: no longer refused
+    raw["stop"] = dt.datetime.combine(day, dt.time(18, 30), jm.TZ).isoformat()
+    assert jm._stale_cut_refusal("7", "冥想", day) == ""

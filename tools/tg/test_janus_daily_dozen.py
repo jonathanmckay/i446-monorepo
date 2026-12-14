@@ -329,6 +329,37 @@ def test_week_rows_end_on_the_viewed_day():
     assert behind["hcbp"] == 172 + 0 - 2 * 45
 
 
+def test_caffeine_comes_off_the_week_io_and_is_its_own_chip(monkeypatch):
+    """JM 2026-12-14: "separate the caffeine scores and sum from the overall io
+    sum" and "add a caffeine sum that goes on the main janus chip". The week
+    segment's 15th field is the day's hcbi!W: it comes off ∑c before the food
+    part is taken, and the week's sum is a "caf ±N" chip after hcb:io."""
+    m = _load_tui()
+    days = WEEK_RAW.split("/")
+    # two days' ∑c raised by their caffeine: the io must not move
+    def with_caf(day, caf):
+        f = day.rstrip(",").split(",")
+        f += [""] * (14 - len(f))
+        f[13] = repr(float(f[13]) + caf)
+        return ",".join(f) + ",%g," % caf
+    raw = "/".join([with_caf(days[0], 240), with_caf(days[1], -30)] + days[2:])
+    _, behind = m._parse_dozen_segment("", "", "", raw, SAT, SAT)
+    assert round(behind["hcb"], 6) == -57.0                      # as without any caffeine
+    assert m._hs.week_caf(m._week_days(raw, SAT)) == 210
+    assert m._hs.week_caf(m._week_days(WEEK_RAW, SAT)) is None   # an older publisher: no W, no chip
+    monkeypatch.setattr(m, "view_now", lambda: _dt.datetime(2026, 12, 12, 9, 0, tzinfo=m._tz()))
+    monkeypatch.setattr(m.neon_book_reads, "habits", lambda *a, **k: None)
+    monkeypatch.setattr(m.subprocess, "run", lambda *a, **k: _Proc("||" + "||" + Q4_ROWS + "^" + raw + "#-2088"))
+    m.fetch_habits_today()
+    assert m.STATE.hcbi_caf == 210
+    line2 = "".join(t for _, t in m.render_habits_today()).split("\n")[1]
+    assert line2.index("hcb:io") < line2.index("caf +210")
+    m.STATE.hcbi_caf = -90.4
+    assert "caf -90 " in "".join(t for _, t in m.render_habits_today())
+    m.STATE.hcbi_caf = None
+    assert "caf" not in "".join(t for _, t in m.render_habits_today())
+
+
 def test_no_week_rows_falls_back_to_the_quarters_and_x388():
     m = _load_tui()
     dozen, behind = m._parse_dozen_segment(Q4_ROWS, Q3_ROWS, "-928", "", SAT, SAT)
@@ -364,7 +395,7 @@ def test_week_applescript_reads_sunday_through_the_day_row():
     w = script[script.index("set wRow to 0"):]
     assert "set wStart to wRow - 6" in w and "if wStart < 3 then set wStart to 3" in w
     assert '("E" & wStart & ":AA" & wRow)' in w
-    assert "{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 21, 22, 23}" in w   # E..O, Y, Z, AA
+    assert "{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 21, 22, 23, 19}" in w   # E..O, Y, Z, AA, then W (caffeine)
     assert script.index('"^"') < script.index('"#"')       # week before the hcb total
     assert "set aRow to 0" not in script                    # the annual search is gone
     assert "set wRow to 0" not in m._dozen_applescript_lines("Q4", "Q3")   # off without a day

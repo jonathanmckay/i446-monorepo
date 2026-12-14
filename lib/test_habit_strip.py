@@ -117,6 +117,32 @@ def test_week_standing_charges_today_once_it_has_hcbp():
     assert hs.week_standing(hs.week_days_from_e_aa(_week_rows()[-1:], SAT), SAT + _dt.timedelta(days=1))[2] == -45
 
 
+def test_caffeine_is_out_of_the_week_io_and_sums_on_its_own():
+    """JM 2026-12-14: "separate the caffeine scores and sum from the overall io
+    sum". hcbi!AA ends "+W"; with W in the rows the food part is AA - W (the
+    sheet's X), so the week's io is what it was before any caffeine, and the
+    week's caffeine is its own figure."""
+    rows = _week_rows()
+    for i, caf in ((0, 240.0), (3, -30.0)):
+        rows[i][18] = repr(caf)
+        rows[i][22] = repr(float(rows[i][22]) + caf)
+    days = hs.week_days_from_e_aa(rows, SAT)
+    assert round(hs.week_standing(days, SAT)[1], 6) == -57.0
+    assert hs.week_caf(days) == 210
+    # caffeine logged on a day with no food: still an unlogged day (X = -50), not -86 and the caffeine
+    rows[6][18], rows[6][22] = "-30", "-80"
+    days = hs.week_days_from_e_aa(rows, SAT)
+    assert round(hs.week_standing(days, SAT)[1], 6) == -57.0 and hs.week_caf(days) == 180
+    # no caffeine figure in the week (or five-field days from an older reader): no chip, io unchanged
+    plain = hs.week_days_from_e_aa(_week_rows(), SAT)
+    assert hs.week_caf(plain) is None and hs.week_caf([d[:5] for d in plain]) is None
+    assert round(hs.week_standing([d[:5] for d in plain], SAT)[1], 6) == -57.0
+    out = hs.strip_chips({}, colors={"hcb": "#f81d78"}, hcb_total=-57.0, caf=210.0, kcal=650)
+    assert [c["text"] for c in out["line2"]] == ["hcb -57", "caf +210", "kcal 650"]
+    assert out["line2"][1]["bg"] == hs.CAF_COLOR
+    assert "caf" not in str(hs.strip_chips({}, colors={}, hcb_total=-57.0)["line2"])
+
+
 def test_week_standing_empty_week():
     assert hs.week_standing([], SAT) == ([], None, None)
 

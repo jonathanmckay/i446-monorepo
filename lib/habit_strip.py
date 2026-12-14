@@ -60,6 +60,10 @@ DAILY_DOZEN_TARGETS = {"bn": 2, "br": 1, "fr": 3, "cr": 1, "gr": 2, "vg": 2,
 # (AA) over par 86, an unlogged day's AA of -50 counts 0, and hcbp is charged
 # 45 a day once the day has passed (or today, once today has any hcbp).
 FOOD_PAR, UNLOGGED_FOOD, HCBP_PAR = 86, -50, 45
+# Caffeine 分 (hcbi W) ride in ∑c (AA ends "+W") but are no part of hcb:io:
+# the ledger's food is X (=AA-W), and caffeine is its own weekly chip (JM
+# 2026-12-14: "separate the caffeine scores and sum from the overall io sum").
+CAF_COLOR = "#6f4e37"
 # Day rows start at hcbi row 3 (row 2 holds sheet-level totals).
 FIRST_DAY_ROW = 3
 
@@ -75,20 +79,30 @@ def week_start(day):
 
 def week_days_from_e_aa(rows: list, last_day) -> list:
     """hcbi E:AA read_range rows, oldest first and ending on `last_day`, ->
-    week_standing's (date, [E..O], Y, Z, AA) days."""
+    week_standing's (date, [E..O], Y, Z, AA, W) days."""
     import datetime as _dt
     out, n = [], len(rows)
     for i, r in enumerate(rows):
         r = list(r) + [""] * (23 - len(r))
-        out.append((last_day - _dt.timedelta(days=n - 1 - i), r[0:11], r[20], r[21], r[22]))
+        out.append((last_day - _dt.timedelta(days=n - 1 - i), r[0:11], r[20], r[21], r[22], r[18]))
     return out
+
+
+def week_caf(days: list) -> float | None:
+    """The week's caffeine 分: SUM of the days' hcbi!W (the 6th field of
+    week_standing's day tuples). None when no day carries a figure, so the
+    chip stays off rather than showing a 0 nobody logged."""
+    vals = [v for v in (_num(d[5]) for d in days if len(d) > 5) if v is not None]
+    return sum(vals) if vals else None
 
 
 def week_standing(days: list, today) -> tuple[list[tuple[str, float]], float | None, float | None]:
     """This week's nutrition bar (JM 2026-12-12: "should show the weekly sums
     not annual sums") from the week's hcbi day rows: `days` = [(date, [E..O],
-    Y, Z, AA)], Sunday through the viewed day; `today` is the real date (the
-    sheet's TODAY()). Returns:
+    Y, Z, AA[, W])], Thursday through the viewed day; `today` is the real date
+    (the sheet's TODAY()). W, the day's caffeine 分, comes off ∑c before the
+    food part is taken (hcbi!X, JM 2026-12-14); a day without it is read as
+    before. Returns:
       dozen: [(category, SUM - DAYS*target)] for every category: the week's
              delta against target for each day so far, the viewed day
              included and a blank cell counting 0 (JM 2026-12-12: Thu-Sat
@@ -100,13 +114,15 @@ def week_standing(days: list, today) -> tuple[list[tuple[str, float]], float | N
     hcb/hcbp are None for an empty week."""
     sums = {k: 0.0 for k in DAILY_DOZEN_ORDER}
     food = hcbp = 0.0
-    for day, servings, y, z, aa in days:
+    for day, servings, y, z, aa, *caf in days:
         for key, v in zip(DAILY_DOZEN_ORDER, list(servings) + [""] * 11):
             f = _num("" if v is None else v)
             if f is not None:
                 sums[key] += f
         a = _num("" if aa is None else aa)
-        food += -FOOD_PAR if a is None else (0.0 if a == UNLOGGED_FOOD else a - FOOD_PAR)
+        if a is not None:
+            a -= (_num(caf[0]) if caf else None) or 0.0          # ∑c less caffeine: the sheet's food (X)
+        food += -FOOD_PAR if a is None else (0.0 if abs(a - UNLOGGED_FOOD) < 1e-9 else a - FOOD_PAR)
         yv = _num("" if y is None else y) or 0.0
         zv = _num("" if z is None else z)
         charged = day < today or (day == today and yv != 0)
@@ -167,12 +183,13 @@ def kcal_int(raw) -> int | None:
 
 def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,
                 dozen: list | None = None, hcb_total=None, kcal=None,
-                hcb_year=None) -> dict:
+                hcb_year=None, caf=None) -> dict:
     """The two lines as [{"text", "bg"}] chips, the terminal's order:
     line 1 = YTD standings at or below zero, the year's "hcb:io ±N"
     (`hcb_year`, hcbi!X388; JM 2026-12-12), pending names (domain fill),
     "ص N"; line 2 = Daily Dozen categories behind, "hcb ±N" (always, signed),
-    "kcal N". `colors` is the client's PROJECT_COLORS."""
+    the week's "caf ±N" (`caf`, week_caf; JM 2026-12-14), "kcal N". `colors`
+    is the client's PROJECT_COLORS."""
     def dom(name):
         return colors.get(HABIT_COLOR_DOMAIN.get(name.lower(), ""), "#444444")
     # YTD standings lead line 1, as in the terminal (JM 2026-12-05).
@@ -186,6 +203,8 @@ def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,
     line2 = [{"text": f"{v:g}", "bg": DAILY_DOZEN_COLORS.get(k, "#444444")} for k, v in (dozen or [])]
     if hcb_total is not None:
         line2.append({"text": f"hcb {int(round(hcb_total)):+d}", "bg": colors.get("hcb", "#f81d78")})
+    if caf is not None:
+        line2.append({"text": f"caf {int(round(caf)):+d}", "bg": CAF_COLOR})
     if kcal is not None:
         line2.append({"text": f"kcal {kcal:d}", "bg": colors.get("hcb", "#f81d78")})
     return {"line1": line1, "line2": line2}

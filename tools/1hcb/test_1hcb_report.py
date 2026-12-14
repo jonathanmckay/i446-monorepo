@@ -41,7 +41,7 @@ FIRST = 297
 # it), 10/31 unlogged (-50 and hcbp 0: excluded from both counts).
 TAIL = [
     _row("10/29", "Th", (0,) * 11, 72, 1790, 56.29, 30, 116.29),
-    _row("10/30", "F", (0,) * 11, 82, 1340, 58.14, 0, "it"),
+    _row("10/30", "F", (0,) * 11, 82, 1340, "it", 0, "it"),
     _row("10/31", "S", (0,) * 11, 0, 0, -50, 0, -50),
     [""] * 26,
 ]
@@ -98,7 +98,7 @@ def test_ledger_start_and_end_of_week_mirror_excel_countif():
     """Start = year total minus every day from the week's Thursday on; end =
     minus only the days after Wednesday. The text cell counts -86 (COUNTIF)
     but adds nothing (SUMIF), exactly as hcbi X380 does."""
-    tail = (116.29 - 86) + (30 - 45) + (0 - 86)
+    tail = (56.29 - 86) + (30 - 45) + (0 - 86)        # food is X, ∑c less caffeine (2026-12-14)
     week = sum(hcb.ledger_contrib(r, FIRST + i) for i, r in enumerate(WEEK))
     end, start = LEDGER - tail, LEDGER - tail - week
     line = next(l for l in _report() if l.startswith("ledger"))
@@ -106,10 +106,12 @@ def test_ledger_start_and_end_of_week_mirror_excel_countif():
     assert f"year now {LEDGER:,.0f}" in line, line
 
 
-def test_food_column_switches_to_AA_from_q3():
+def test_food_is_column_x_on_every_row():
+    """JM 2026-12-14: caffeine is out of hcb:io. The ledger's food is X (∑c
+    less caffeine) in every quarter; AA from row 188 was the Q3-Q4 rule."""
     r = _row("1/1", "Th", (0,) * 11, 0, 0, 100, 0, 10)
     assert hcb.ledger_contrib(r, 187) == 100 - 86
-    assert hcb.ledger_contrib(r, 188) == 10 - 86
+    assert hcb.ledger_contrib(r, 188) == 100 - 86
 
 
 class _Client:

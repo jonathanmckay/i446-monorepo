@@ -78,6 +78,7 @@ import habit_strip as _hs  # noqa: E402  weekly nutrition-bar math, shared with 
 from neon.rates import meeting_points, speedy_meeting_points  # noqa: E402  meetings: calendar length, 25m→30 / 50m→60
 import entry_points  # noqa: E402  分 per entry, shared across clients and hosts
 import janus_done  # noqa: E402  /done points paths, shared with mobile.py
+import stale_cuts  # noqa: E402  entries auto-sleep ended, not the user (2026-12-14)
 import meeting_autolog_ledger  # noqa: E402  auto-logged meetings (^X refunds)
 import fen_split  # noqa: E402  "[N] @code [N] @code" totals, shared with mobile.py
 import neon_hand_edit  # noqa: E402  "set SHEET!COL VALUE [M/D]", shared with mobile.py
@@ -665,6 +666,10 @@ class State:
         # when that read failed, or when the week read failed and line 2 is
         # already showing X388 (one year figure, not two).
         self.hcbi_year: float | None = None
+        # This hcb week's caffeine 分 (SUM of the days' hcbi!W), its own chip
+        # after the week's hcb:io, which no longer carries it (JM 2026-12-14).
+        # None when the week holds no caffeine figure.
+        self.hcbi_caf: float | None = None
         # Today's calories so far (hcbi!U, the sheet's live =SUM over the
         # seven 地支 band kcal cells), a labeled "kcal N" chip closing the hcb
         # line (JM 2026-11-10). None until a successful fetch.
@@ -2931,7 +2936,9 @@ def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", week_dow: int
     If week_dow >= 0 (days since the hcb week's Thursday, 0-6), a third search finds the
     viewed day's hcbi row (B2:B500 by month/day, same match as the kcal read)
     and appends "^" + the week's day rows, Thursday (clamped to the first day
-    row, 3) through that row, each "E,..,O,Y,Z,AA," and joined by "/". The
+    row, 3) through that row, each "E,..,O,Y,Z,AA,W," and joined by "/" (W, the
+    day's caffeine, last since 2026-12-14: it comes off the hcb:io chip and is
+    its own). The
     nutrition bar's Daily Dozen, hcb:io and hcbp chips are this week's sums
     computed from those rows (JM 2026-12-12: "should show the weekly sums
     not annual sums"; see _parse_dozen_segment). It replaced the annual
@@ -2984,7 +2991,7 @@ def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", week_dow: int
     week_block = ""
     if week_dow >= 0:
         # Day rows are contiguous, so Thursday is week_dow rows up. Only the
-        # columns week_standing needs go over the wire (E..O, Y, Z, AA), so a
+        # columns week_standing needs go over the wire (E..O, Y, Z, AA, W), so a
         # text cell elsewhere in the row can never shift them.
         week_block = f'''
     try
@@ -3010,7 +3017,7 @@ def _dozen_applescript_lines(q_label: str, prev_q_label: str = "", week_dow: int
             repeat with r from 1 to (count of tmpW)
                 set wr to item r of tmpW
                 if r > 1 then set out to out & "/"
-                repeat with c in {{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 21, 22, 23}}
+                repeat with c in {{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 21, 22, 23, 19}}
                     set dv to ""
                     try
                         set dv to (item (contents of c) of wr) as text
@@ -3096,13 +3103,14 @@ def _kcal_int(raw: str | None) -> int | None:
 
 
 def _week_days(week_raw: str, day: dt.date) -> list:
-    """The "^" week segment ("E..O,Y,Z,AA," per day, "/" between days, oldest
-    first, ending on `day`) as habit_strip.week_standing's day tuples."""
+    """The "^" week segment ("E..O,Y,Z,AA,W," per day, "/" between days, oldest
+    first, ending on `day`) as habit_strip.week_standing's day tuples. A
+    pre-2026-12-14 publisher sends no W: read as blank."""
     rows = [r.split(",") for r in week_raw.split("/")] if week_raw.strip() else []
     out = []
     for i, r in enumerate(rows):
-        r = r + [""] * (14 - len(r))
-        out.append((day - dt.timedelta(days=len(rows) - 1 - i), r[0:11], r[11], r[12], r[13]))
+        r = r + [""] * (15 - len(r))
+        out.append((day - dt.timedelta(days=len(rows) - 1 - i), r[0:11], r[11], r[12], r[13], r[14]))
     return out
 
 
@@ -3308,6 +3316,7 @@ end tell'''
         STATE.daily_dozen = dozen
         STATE.hcbi_behind = behind
         STATE.hcbi_year = _num(hcb_total_raw) if week_raw.strip() else None
+        STATE.hcbi_caf = _hs.week_caf(_week_days(week_raw, now.date()))
         STATE.hcbi_kcal = _kcal_int(kcal_raw)
         habits = []
         prayer: float | None = 0.0  # blank cell = 0 prayers so far, not "unknown"
@@ -3656,6 +3665,10 @@ def render_habits_today(bo_emojis: dict[str, str] | None = None) -> list[tuple[s
                     for name, color in HCBI_BEHIND_DOMAINS.items()
                     if name in STATE.hcbi_behind
                     and (name in HCBI_ALWAYS_SHOWN or STATE.hcbi_behind[name] < 0)]
+    # The week's caffeine, signed, beside the io it used to sit inside (JM
+    # 2026-12-14: "add a caffeine sum that goes on the main janus chip").
+    if STATE.hcbi_caf is not None:
+        dozen_chips.append((f"bold bg:{_hs.CAF_COLOR} #ffffff", f"caf {int(round(STATE.hcbi_caf)):+d} "))
     habit_row = _habit_row(pending_chips)
     # Today's calories close the hcb line as a labeled chip (JM 2026-11-10).
     # Its width is reserved like the prayer chip's: appended last and packed
@@ -6430,6 +6443,10 @@ def _auto_sleep_apply_stale(p: dict, today: str) -> dict:
     if not done.get("cut"):
         toggl_api.update_entry(plan["id"], stop=plan["cut"].isoformat(),
                                duration=int((plan["cut"] - plan["start"]).total_seconds()))
+        # The 22:00 end is a guess: ⌥↵ must not credit it as a real session
+        # (12/12: an 8-minute 冥想 logged as 217). Recorded with the cut so a
+        # resume after a crash cannot cut without it.
+        stale_cuts.record(plan["id"], plan["cut"], plan.get("desc") or "")
         done["cut"] = True
         _auto_sleep_save(st)
     if plan.get("y_start") and "y" not in done:
@@ -8433,6 +8450,7 @@ def _on_enter(event):
                     "kind": "entry", "start_dt": c_start,
                     # A retimed merge collapses onto ids[0] (apply step below).
                     "entry_ids": [ids[0]],
+                    "guard_ids": list(ids),   # stale-cut check sees every merged id
                     "raw_desc": desc or ent.get("desc") or "",
                     "project_id": pid if pid is not None else ent.get("project_id"),
                     "dur_min": int((c_end - c_start).total_seconds() // 60),
@@ -9068,6 +9086,12 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
     desc = item["raw_desc"]
     start = item["start_dt"]
     end = start + dt.timedelta(minutes=item["dur_min"])
+    cut = stale_cuts.blocked(item.get("guard_ids") or item.get("entry_ids"), end)
+    if cut is not None:
+        # A forgotten timer auto-sleep ended at 22:00: the minutes are not
+        # a session (lib/stale_cuts.py). Retime the row, then ⌥↵.
+        flash(stale_cuts.message(desc, cut) + " (Enter edits the row)", 10.0)
+        return
     code = toggl_project_code(item.get("project_id"), desc)
     if not code:
         code = _calendar_fallback_code(desc, start, end)

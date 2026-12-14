@@ -212,6 +212,7 @@ import state_paths  # noqa: E402
 import fen_split  # noqa: E402  "[N] @code [N] @code" totals, shared with janus.py
 import neon_hand_edit  # noqa: E402  "set SHEET!COL VALUE [M/D]", shared with janus.py
 import entry_points  # noqa: E402  分 per entry, shared across clients and hosts
+import stale_cuts  # noqa: E402  entries auto-sleep ended, not the user (2026-12-14)
 import event_shorts  # noqa: E402  Haiku short names for event titles, shared with the TUI (2026-11-12)
 
 # Event titles wider than this get a Haiku short name (lib/event_shorts.py), the
@@ -977,7 +978,7 @@ def _habit_strip(today: _dt.date) -> dict | None:
         # Dozen and the hcb:io chip are weekly sums (JM 2026-12-12), computed
         # by hs.week_standing as the sheet's own formulas would over the
         # week. Day rows are contiguous, so Thursday is `dow` rows up.
-        dozen, hcb_total, hcb_year = [], None, None
+        dozen, hcb_total, hcb_year, caf = [], None, None, None
         hrow = excel.lookup_row("hcbi", ds)
         if hrow:
             dow = (today - hs.week_start(today)).days
@@ -985,6 +986,7 @@ def _habit_strip(today: _dt.date) -> dict | None:
             if r.get("ok"):
                 days = hs.week_days_from_e_aa(r.get("rows") or [], today)
                 wk, hcb_total, _ = hs.week_standing(days, _dt.datetime.now(_tz()).date())
+                caf = hs.week_caf(days)                 # its own chip, out of hcb:io (JM 2026-12-14)
                 dozen = [(k, v) for k, v in wk if v < 0]
                 # The year's hcb:io standing for line 1 (JM 2026-12-12), only
                 # beside a week figure, as in the terminal.
@@ -996,7 +998,7 @@ def _habit_strip(today: _dt.date) -> dict | None:
         if r.get("ok"):
             kcal = hs.kcal_int(r.get("value"))
         strip = hs.strip_chips(parsed, colors=COLORS, ytd=ytd, dozen=dozen,
-                               hcb_total=hcb_total, kcal=kcal, hcb_year=hcb_year)
+                               hcb_total=hcb_total, kcal=kcal, hcb_year=hcb_year, caf=caf)
         # One-line plain-text digest for the iOS second line (2026-11-12: JM
         # "the second line of janus should show the status of neon habits"):
         # "0₦ done/total · pending names" from the same parsed row, pending in
@@ -1813,6 +1815,21 @@ def _done_path(desc: str, task_pts: int | None, today: _dt.date | None) -> str:
                                crossed_off=bool(today) and _crossed_off_today(desc, today))
 
 
+def _stale_cut_refusal(entry_id: str, desc: str, day: _dt.date) -> str:
+    """Why this entry cannot be logged yet, or "": auto-sleep ended it at
+    22:00 and it still ends there, so its minutes are not a session
+    (lib/stale_cuts.py; 12/12: an 8-minute 冥想 credited as 217)."""
+    if stale_cuts.cut_for([entry_id]) is None:
+        return ""
+    try:
+        e = _get_entry(entry_id, day)
+        end = _parse_iso(e["stop"]) if e and e.get("stop") else None
+    except Exception:  # noqa: BLE001 - a failed lookup refuses nothing
+        return ""
+    cut = stale_cuts.blocked([entry_id], end)
+    return stale_cuts.message(desc, cut) if cut is not None else ""
+
+
 def log_entry(entry_id: str, desc: str, minutes: int, project: str,
               tags: list[str] | None = None, day: _dt.date | None = None,
               points: str | None = None, kid_ask: bool = False,
@@ -1824,6 +1841,9 @@ def log_entry(entry_id: str, desc: str, minutes: int, project: str,
     entry_points.claim(entry_id, desc, today)   # a task closed before this entry existed
     if str(entry_id) in _logged_view(today)[0]:
         return {"ok": True, "already": True}
+    refusal = _stale_cut_refusal(entry_id, desc, today)
+    if refusal:
+        return {"ok": False, "error": refusal}
     # The entry's own HHMM-HHMM range rides the command (JM 2026-11-01, the
     # desktop janus's ⌥↵ form): did-fast credits the 地支 block the entry
     # ENDED in and splits a >100分 per-minute entry per block, each block

@@ -57,8 +57,9 @@ def test_habits_reply_segments():
     r1, r2 = cur.split("|")
     assert r1.split(",")[0] == "-56.0" and r1.split(",")[20] == "755.0" and r2.split(",")[1] == "-21.0"
     assert prev.split("|")[0].split(",")[0] == "-112.0"
-    # this hcb week's day rows, "E..O,Y,Z,AA," each: Thu 11/19 .. Sun 11/22
-    assert week.split("/") == [",,,,,,,,,,,,,,"] * 3 + ["2.0,,,,,,,,,,3.0,40.0,,90.5,"]
+    # this hcb week's day rows, "E..O,Y,Z,AA,W," each: Thu 11/19 .. Sun 11/22
+    # (W, the day's caffeine, last since 2026-12-14)
+    assert week.split("/") == [",,,,,,,,,,,,,,,"] * 3 + ["2.0,,,,,,,,,,3.0,40.0,,90.5,,"]
 
 
 def test_habits_week_segment_spans_thursday_to_the_day():
