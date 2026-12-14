@@ -8,6 +8,13 @@ import OSLog
 /// which; this only syncs UNUserNotificationCenter to it. Time Sensitive so
 /// they break through Do Not Disturb and Focus when JM allows it per Focus;
 /// Haptic delivery still depends on the watch's notification and haptic settings.
+///
+/// Silent wrist, healthy report (2026-12-14): permission, alerts, sound and
+/// time-sensitive all read "on" and watchOS counted every nudge delivered, yet
+/// nothing buzzed for days. The cause was a Focus mirrored from the iPhone
+/// that did not list Neon as an allowed app. Each Focus has its own list, and
+/// none of the settings this app can read shows it: if the Reminders test is
+/// delivered but not felt, check the active Focus first.
 @MainActor
 enum Nudges {
     static var center: UNUserNotificationCenter { .current() }
