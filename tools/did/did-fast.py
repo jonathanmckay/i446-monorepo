@@ -4167,6 +4167,54 @@ def dated_habit_day(name: str, today: Optional[date] = None) -> Optional[tuple]:
     return None
 
 
+_DATED_1N_RE = re.compile(
+    r"^\s*(?:😈\s*)?(.+?)\s+(\d{1,2})\.(\d{1,2})\s*(?=[\(\[\{]|$)")
+
+
+def card_occurrence(task: Optional[dict], today: Optional[date] = None) -> Optional[date]:
+    """The day a routed card stood for: its due date, when that is today or
+    earlier (None for an early close or a card with no date). The dict is the
+    one captured at route time, so the close has not advanced it yet."""
+    due = (task or {}).get("due")
+    if isinstance(due, dict):
+        due = due.get("date")
+    try:
+        d = date.fromisoformat(str(due or "")[:10])
+    except ValueError:
+        return None
+    return d if d <= (today or _daytime.today()) else None
+
+
+def dated_1n_copy(task: Optional[dict], h1n_norm: dict,
+                  today: Optional[date] = None) -> Optional[tuple]:
+    """(header, 1n+ column, occurrence) when `task` is the one-off copy a
+    delay makes of a weekly card ("nails 12.12 (3) [3]", defer-fast's
+    _dated_copy_content): a 1neon task, not recurring, whose name is a 1n+
+    header plus an M.D stamp from the last 90 days. None for anything else,
+    and for per-minute, cumulative and threshold cards, whose cell is not a
+    done mark."""
+    if not task or task.get("recurring") or "1neon" not in (task.get("labels") or []):
+        return None
+    m = _DATED_1N_RE.match(task.get("content") or "")
+    if not m:
+        return None
+    base = " ".join(m.group(1).lower().split())
+    header = header_normalize(ONENEON_ALIASES.get(base, base))
+    col = h1n_norm.get(header)
+    if (not col or header in VARIABLE_1N or header in CUMULATIVE_1N
+            or header in THRESHOLD_1N):
+        return None
+    today = today or _daytime.today()
+    for year in (today.year, today.year - 1):
+        try:
+            d = date(year, int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            return None
+        if 0 <= (today - d).days <= 90:
+            return header, col, d
+    return None
+
+
 def dated_0l_day(name: str, today: Optional[date] = None) -> Optional[date]:
     """The day of a dated 0l card only (None for every other habit)."""
     hd = dated_habit_day(name, today)
@@ -5068,7 +5116,8 @@ def main():
             _hname = ONENEON_ALIASES.get(r.item.name.lower(), r.item.name)
             _week = neon_weeks.habit_week_label(_hname, _week_date)
             if _fill_sheet and not (r.is_variable_1n or r.is_cumulative_1n):
-                _target = neon_week_fill.resolve(_hname, r.col_letter, _week_date, _fill_sheet)
+                _target = neon_week_fill.resolve(_hname, r.col_letter, _week_date, _fill_sheet,
+                                                 occurrence=card_occurrence(r.todoist_task))
                 if _target:
                     _week = _target.label
                     if _target.shifted:
@@ -5094,6 +5143,45 @@ def main():
                         week_row = m.group(1)
                         for _w in group:
                             week_row_by_col[_w.col_letter] = week_row
+
+    # 4b2. A delayed weekly card (JM 2026-12-14). dtd's delay leaves a one-off
+    # copy named "<card> M.D"; the stamp keeps it off the 1n+ column, so it
+    # routes as a plain task: closed and credited from its own [N], with no
+    # week mark at all. Mark the week here, chosen as a late close of the
+    # recurring card would be (week_fill, with the stamp as the occurrence).
+    # Points are untouched. A retry routes as "skipped" (claimed id), so it
+    # never reaches this; the mark is a set, so a repeat cannot add to it.
+    dated_1n_marks: dict = {}   # id(route) → {"week", "week_row", "col_letter"}
+    if not points_only and not past_target:
+        _h1n = {header_normalize(k): v for k, v in headers.get("1n", {}).items()}
+        _taken = {r.col_letter for r in one_n_writes}
+        _sheet2 = None
+        for r in fast:
+            _copy = dated_1n_copy(r.todoist_task, _h1n) if r.step == "todoist" else None
+            if not _copy or _copy[1] in _taken:
+                continue
+            _hdr, _col, _occ = _copy
+            _taken.add(_col)
+            _today2 = _daytime.today()
+            _wk = neon_weeks.habit_week_label(_hdr, _today2)
+            _sheet2 = _sheet2 or neon_week_fill.load()
+            _t2 = (neon_week_fill.resolve(_hdr, _col, _today2, _sheet2, occurrence=_occ)
+                   if _sheet2 else None)
+            if _t2:
+                _wk = _t2.label
+            _mark = RouteResult(item=r.item, step="1n", col_letter=_col,
+                                write_value=1, todoist_task=r.todoist_task)
+            _res2 = write_1n_via_daemon([_mark], _wk, src=f"did {_hdr} (delayed {_occ.month}.{_occ.day})")
+            _info = {"week": _wk, "col_letter": _col}
+            if _res2 is None or _res2.returncode != 0:
+                _info["error"] = ((_res2.stderr if _res2 else "") or "1n+ write failed").strip()[-200:]
+                print(f"⚠ {r.item.name}: week {_wk} not marked on 1n+ ({_info['error']})",
+                      file=sys.stderr)
+            else:
+                _m2 = re.search(r"weekRow=(\d+)", _res2.stdout or "")
+                if _m2:
+                    _info["week_row"] = _m2.group(1)
+            dated_1n_marks[id(r)] = _info
 
     # 4c. Batch 1n+ → 0分 appends (via the excel-http daemon, one round-trip).
     # The week cell holds MINUTES (2026-07-27 redesign), so 0分 must NOT
@@ -5721,6 +5809,8 @@ def main():
                 entry["filled_prev_week"] = filled_prev_week[r.col_letter]
             if r.col_letter in pre_1n:
                 entry["undo"] = {"prev_1n_formula": pre_1n[r.col_letter]}
+        if id(r) in dated_1n_marks:
+            entry["week_mark"] = dated_1n_marks[id(r)]
         if r.item.curly_points and r.item.curly_points > 0:
             entry["curly_q"] = r.item.curly_points
         hcbi_col = HCBI_HABITS.get(r.item.name.lower())

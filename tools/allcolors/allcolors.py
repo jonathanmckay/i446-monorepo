@@ -35,7 +35,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "lib"))
 
 from neon import allcolors as ac  # noqa: E402
-from neon import cols, excel, ledger, weeks  # noqa: E402
+from neon import cols, excel, ledger, week_fill, weeks  # noqa: E402
 import daytime  # noqa: E402
 
 SHEET = "0n"
@@ -166,7 +166,9 @@ def onen_for(d: dt.date, conn, late_ok: bool = False) -> ac.Cell:
         idx = col_index(letter) - base
         raw = vals[idx] if idx < len(vals) else ""
         cell = _timed(name.strip(), raw, _done_at(conn, "1n+", letter, row), d, late_ok)
-        if cell.status == ac.BLANK:
+        # An EXEMPT card (nails) only reaches last week's cell as a late close
+        # of last week's own card, so that is no catch-up of this week's.
+        if cell.status == ac.BLANK and ac.norm(name) not in week_fill.EXEMPT:
             prev_row = label_row.get(weeks.prev_habit_week_label(name, d))
             if prev_row:
                 if prev_row not in week_vals:
