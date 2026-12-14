@@ -191,7 +191,7 @@ Read the source digest, then write a separate draft:
 
 - Reporting period: START to END
 - Status: draft; week-to-date through CAPTURE_TIME
-- Sources: [Source digest](YYYY-MM-DD-sources.md)
+- Sources: `YYYY-MM-DD-sources.md` (the local digest: named in code, never linked)
 
 ## Overall TL;DR
 - The most important supported outcome, progress and remaining decision.
@@ -231,8 +231,21 @@ Read the source digest, then write a separate draft:
 - Retain exact metrics, units, comparison periods and qualifications. Do not
   infer causal impact, ownership, dates, completion or commitments.
 - Link each substantive bullet to its supporting Slack source and retain useful
-  document/dashboard/PR links. If a supplied source has no permalink, cite its
-  source-digest section and list the missing original link for review.
+  document/dashboard/PR links. If a supplied source has no permalink, name its
+  source-digest section in plain text and list the missing original link for
+  review.
+- **Every link in the update is an `https://` URL the recipient can open.** The
+  update leaves the vault as mail, Teams or Word, where a link to a file beside
+  the draft arrives dead (2026-12-14, the CSO on the 12/6 update: "That GTA
+  slide link doesn't work", `http://2026-12-06-hpm-v2-assets/gta-vi-warroom-source.pptx`).
+  - A deck is linked by its SharePoint or OneDrive sharing URL.
+  - A deck known only as a local synced copy or a preserved copy in `z_asts/`
+    has no URL yet. Write its title and slide numbers as plain text followed by
+    `(link needed)`, and list it under remaining gaps so JM can paste the
+    sharing link. The local path belongs in the digest only.
+  - The digest, vault notes and anything under `-assets/` are never link
+    targets in the update. Images are the exception: they are embedded, not
+    clicked, and keep their relative paths.
 - Write the substantive update from supplied evidence only. Keep uncertainty
   and collection gaps visible. Do not claim a full week when capture is partial.
 
@@ -281,8 +294,25 @@ paths, chart counts and status definitions. Record missing links
 and unreviewed dates/threads explicitly. Compare v2 with the edited base: every
 selected topic remains, deleted topics stay deleted, summaries and attribution
 are present, and every image request is fulfilled or explicitly unresolved.
-Verify that the base file itself is unchanged. Open the new version with `/open`
-when UI access permits and report the artifact name plus concrete remaining gaps.
+Verify that the base file itself is unchanged.
+
+**Link check, last and required.** Run it on the new version after the final
+edit:
+
+```bash
+python3 ~/i446-monorepo/tools/1hpm/check_links.py "$HOME/vault/h335/i9/xbox/hpm/YYYY-MM-DD-hpm vN.md"
+```
+
+It prints one line per link whose target is not a URL on a real host (a
+relative or absolute path, `file:`, `obsidian:`, localhost, or a path already
+mangled into `http://folder/file`) and exits 1. For each line, replace the
+target with the captured sharing URL, or drop the link to plain text plus
+`(link needed)` as in section 2. Re-run until it prints `links ok`. The update
+is not delivered while the check exits 1, and a `(link needed)` left in the
+draft is reported to JM by name.
+
+Open the new version with `/open` when UI access permits and report the
+artifact name plus concrete remaining gaps.
 
 Do not post to Slack, send mail, file under `/f695`, grade contributors or mark
 a weekly habit complete unless separately requested. This skill creates a
