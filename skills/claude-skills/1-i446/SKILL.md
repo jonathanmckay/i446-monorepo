@@ -1,6 +1,6 @@
 ---
 name: "1-i446"
-description: "Weekly vault-health review. Runs the rule set in tools/vault/vault_health.py (singleton folders, duplicate note names, vault-wide style: ASCII kebab filenames and short one-language titles, Toggl entries store freshness and last-7-days coverage, Syncthing, git autopush, GitHub contributions (pushes on GitHub and counted on the default branch), skills backup, OneDrive Neon parity, Time Machine, Ix memory leaks (reboots, jetsam/panic/Chrome hang reports, Chrome restarts and extra Chrome instances, Chrome footprint and swap peaks), the AppFolio lease countersigner on Ix (daemon alive, 2FA session proven within 2 days), meta-work share of Toggl hours (reporting only), skills not yet linked to a dtd card, skills unused for 60 days suggested for retirement, 7-day alert sink, Downloads files queued by tools/triage that share a name but differ in content), auto-fixes what is safe (Syncthing rescans), writes z_meta/YYYY-MM-DD-1-i446.md, and then walks the review items with you one numbered decision at a time. Usage: /1-i446"
+description: "Weekly vault-health review. Runs the rule set in tools/vault/vault_health.py (singleton folders, duplicate note names, vault-wide style: ASCII kebab filenames and short one-language titles, Toggl entries store freshness and last-7-days coverage, Syncthing, git autopush, GitHub contributions (pushes on GitHub and counted on the default branch), skills backup, OneDrive Neon parity, Time Machine, Ix memory leaks (reboots, jetsam/panic/Chrome hang reports, Chrome restarts and extra Chrome instances, Chrome footprint and swap peaks), the AppFolio lease countersigner on Ix (daemon alive, 2FA session proven within 2 days), meta-work share of Toggl hours (reporting only), skills not yet linked to a dtd card, skills unused for 60 days suggested for retirement, 7-day alert sink, Downloads files queued by tools/triage that share a name but differ in content), auto-fixes what is safe (Syncthing rescans), writes z_meta/YYYY-MM-DD-1-i446.md, and then walks the review items with you one numbered decision at a time. It also runs the two automatic weekly habits, /1-2g and /1-1n, and closes their cards. Usage: /1-i446"
 user-invocable: true
 ---
 
@@ -27,13 +27,36 @@ hand does the same thing interactively, from whichever machine you are on
    request 2026-11-21: "it's easy for me to forget"). Never drop that
    column, also when every check is ok. Say what was auto-fixed. Review
    decisions below refer to checks by that number.
-2. Walk the review items **ten at a time, as one table** (user request
+2. Run the two automatic weekly habits (JM 2026-12-14: "I like folding them
+   in. Leave them as weekly habits that can self-close"). Neither needs a
+   decision, so they go before the review walk, `/1-2g` first:
+
+   | Habit | Do | Close its card |
+   |---|---|---|
+   | `/1-2g` | its Steps 1 to 5 (audit, apply, change table) | `python3 ~/i446-monorepo/tools/did/run.py "1 -2g"` |
+   | `/1-1n` | its Execution section (report, the four appended sections) | `python3 ~/i446-monorepo/tools/did/run.py "1 -1n"` |
+
+   - Read each skill's SKILL.md and follow it; do not restate its rules here.
+   - The close command is the whole of the closing step. **Never run
+     `agent_claims.py release` inside `/1-i446`**: a bare release drops every
+     claim this session holds, the `1 i446` card's included, and that card is
+     JM's to complete.
+   - `run.py` refuses a second credit: `already done this week ... no credit`
+     means the card was closed earlier in its cycle. Say so and move on.
+   - Report one line per habit under the health table: tasks updated for
+     `/1-2g`; the report's `obsidian://` link and a two-line read for `/1-1n`.
+   - A failure in either is named, leaves that card open, and never blocks
+     the vault review.
+   - Both cards pay their 分 through 2027-12-31 (JM 2026-12-14). On the first
+     run after that date, do the work but do not close either card; add one
+     review item instead: retire the two cards and keep the work, or renew.
+3. Walk the review items **ten at a time, as one table** (user request
    2026-11-14; prose lists of options are too slow to parse):
    `| # | Item | What it is | (a) recommended | (b) | (c) |`, one row per
    decision, each cell a short phrase. Nothing else around it but a one-line
    reply format (`1a 2a 3b ...`). Do not move, delete or rename anything until
    JM answers each number.
-3. Apply the answers. For singleton folders: flatten (prefix + move up), merge
+4. Apply the answers. For singleton folders: flatten (prefix + move up), merge
    into the canonical doc, delete, or record the folder in
    `singleton-audit.py`'s `EXCLUDE_PREFIXES` as a confirmed exception. For
    duplicate note names: merge into one canonical note (carry over any
@@ -47,7 +70,7 @@ hand does the same thing interactively, from whichever machine you are on
    rewriting the links in the same change. For
    sync/backup findings: fix what he approves; if a fix is not something a
    script should own, file a Todoist task instead.
-4. Re-run the script. Zero review items writes "all clear" to the card; complete it in dtd.
+5. Re-run the script. Zero review items writes "all clear" to the card; complete it in dtd.
 
 ## Rules
 

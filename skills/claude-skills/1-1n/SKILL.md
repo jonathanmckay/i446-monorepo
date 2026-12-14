@@ -60,6 +60,26 @@ Then append four sections, in order:
    in `1e-1n/` and don't repeat one unless its numbers moved; if repeating, say why.
    Mark unverified causal claims as such.
 
+## Mark done + release the claim
+
+Once the report and its four sections are written, the weekly `1 -1n` card is
+done. Close it with the fast /did path, then release the dtd claim the `/1-1n`
+prompt took:
+
+```bash
+python3 ~/i446-monorepo/tools/did/run.py "1 -1n"
+python3 ~/i446-monorepo/tools/did/agent_claims.py release >/dev/null 2>&1
+```
+
+- Only when the run covered the default trailing week. A backfill for an
+  explicit `START END` closes nothing.
+- `already done this week ... no credit` is a clean finish: the card was closed
+  earlier in its cycle.
+- Run from inside `/1-i446` (which folds this habit in since 2026-12-14), run
+  only the first line: the session's claim there is the `1 i446` card's.
+- If the generator failed or a section is missing, leave the card open and say
+  what is missing.
+
 ## Icons (the build-order rituals)
 
 | Symbol | Ritual | Source |

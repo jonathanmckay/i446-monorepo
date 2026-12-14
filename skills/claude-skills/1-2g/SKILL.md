@@ -138,7 +138,9 @@ Zero tasks needing changes is also a clean finish: report `1-2g → clean, 0 tas
 
 Once every change in the list is applied (or the list was empty), the card is
 done. Run the fast /did path, then release the dtd claim the `/1-2g` prompt
-took so its 😈 spinner stops:
+took so its 😈 spinner stops. Run from inside `/1-i446` (which folds this
+habit in since 2026-12-14), run only the first line: the session's claim there
+is the `1 i446` card's, and a bare release would drop it.
 
 ```bash
 python3 ~/i446-monorepo/tools/did/run.py "1 -2g"
