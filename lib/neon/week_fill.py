@@ -8,6 +8,13 @@ stay on the completion day; only the week cell moves.
 Off for past-date completions, rate cards (row 5 "1/m"), cumulative cards,
 EXEMPT and THIS_WEEK. A failed sheet read falls back to the natural week.
 
+An EXEMPT card does shift when the caller passes the `occurrence` it is
+completing (the card's due date, or the M.D stamp of a delayed copy) and that
+day falls in last week's cycle: the card says which week it was for, so a
+blank last week is a late close, not a normal gap (JM 2026-12-14: nails due
+Sat 12-12, closed Mon 12-14, landed on 12.3). Older occurrences are ignored,
+a due date can sit stale for a month.
+
 A shifted choice is remembered for MEMO_TTL, so a retry after a killed run
 (dtd's queue) or a duplicate in one batch hits the same cell. Without it the
 retry would see last week filled and mark this week too: `set` writes carry no
@@ -113,11 +120,17 @@ def _remember(key: str, label: str, now: float) -> None:
 
 
 def resolve(name: str, col: str, d: dt.date, sheet: Optional[Sheet] = None,
-            now: Optional[float] = None) -> Optional[Target]:
+            now: Optional[float] = None,
+            occurrence: Optional[dt.date] = None) -> Optional[Target]:
     """Where a completion of card `name` (1n+ column `col`) on `d` lands, or
-    None when the rule does not apply and the natural week stands."""
+    None when the rule does not apply and the natural week stands.
+    `occurrence` is the day the completed card stood for, when known."""
     sheet = sheet or load()
-    if sheet is None or _norm(name) in EXEMPT | THIS_WEEK or sheet.rate_card(col):
+    if sheet is None or _norm(name) in THIS_WEEK or sheet.rate_card(col):
+        return None
+    if _norm(name) in EXEMPT and not (
+            occurrence is not None and weeks.habit_week_label(name, occurrence)
+            == weeks.prev_habit_week_label(name, d)):
         return None
     natural = weeks.habit_week_label(name, d)
     if natural not in sheet.weeks:
