@@ -2432,9 +2432,44 @@ _FLASH_FAIL = re.compile(r"\b(failed|refus|not a|invalid|couldn|can't|cannot)|er
 ERROR_FLASH_SECS = 30.0
 
 
+# Every failure flash also lands in new-notes (JM 2026-12-14: "if I hit an
+# error in janus, record the error in new-notes so I can figure out how to
+# work around it"): one line with the time, the message and the last command
+# typed. The same message (digits ignored) is written once an hour, so a
+# quota error repeating at every refresh is one line, not sixty. Only the
+# live app writes (HIST.persist, as for the history file); tests point
+# ERROR_NOTES at a temp file and set ERROR_NOTES_FORCE.
+ERROR_NOTES = Path.home() / "vault" / "z_ibx" / "new-notes.md"
+ERROR_NOTES_FORCE = False
+ERROR_NOTE_EVERY = 3600.0
+_ERROR_NOTED: dict = {}
+
+
+def _note_error(msg: str) -> None:
+    """Append a failure flash to new-notes. Never raises."""
+    try:
+        hist = globals().get("HIST")
+        if not (ERROR_NOTES_FORCE or getattr(hist, "persist", False)):
+            return
+        msg = " ".join((msg or "").split())
+        key = re.sub(r"\d+", "#", msg)[:160]
+        now = time.monotonic()
+        if key in _ERROR_NOTED and now - _ERROR_NOTED[key] < ERROR_NOTE_EVERY:
+            return
+        _ERROR_NOTED[key] = now
+        last = (getattr(hist, "items", None) or [""])[-1]
+        line = f"janus error {dt.datetime.now():%m-%d %H:%M}: {msg}" + (f"  (last typed: {last})" if last else "")
+        old = ERROR_NOTES.read_text() if ERROR_NOTES.exists() else ""
+        with open(ERROR_NOTES, "a") as f:
+            f.write(("" if not old or old.endswith("\n") else "\n") + line + "\n")
+    except Exception:  # noqa: BLE001 - a note that cannot be written must not break the flash
+        pass
+
+
 def flash(msg: str, secs: float = 4.0, style: str = ""):
     if _FLASH_FAIL.search(msg or ""):
         JE.emit("outcome", "error", (), msg)
+        _note_error(msg)
         secs = max(secs, ERROR_FLASH_SECS)
     elif "cancel" in (msg or "").lower():
         JE.emit("outcome", "cancel", (), msg)
@@ -6072,15 +6107,21 @@ def _fix_project_codes(part: str, known: set | None = None) -> tuple[str, list, 
     fixes: list = []
     bad: list = []
     dropped = False
+    folded = {k.casefold(): k for k in sorted(known, reverse=True)}   # two codes one fold: the lowercase one wins
 
     def _sub(m):
         nonlocal dropped
         code = m.group(1)
         if code in known:
             return m.group(0)
-        cands = difflib.get_close_matches(code, sorted(known), n=1, cutoff=0.6)
+        # Case never matters (JM 2026-12-14): @HCB, @Xk87 and @I9 are the
+        # codes they spell, rewritten to the stored case without a fix note.
+        cf = code.casefold()
+        if cf in folded:
+            return "@" + folded[cf]
+        cands = [folded[c] for c in difflib.get_close_matches(cf, sorted(folded), n=1, cutoff=0.6)]
         if not cands:
-            subs = [k for k in known if code in k]
+            subs = [k for k in known if cf in k.casefold()]
             cands = subs if len(subs) == 1 else []
         if not cands:
             # Guess from the description alone: every @token stripped so the
