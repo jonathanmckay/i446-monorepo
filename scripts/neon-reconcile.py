@@ -76,14 +76,11 @@ def queue_pending() -> int:
 
 
 def main() -> int:
-    # Retired 2026-12-12: the book is primary (Neon off Excel), so there is no
-    # Excel state to reconcile and the daemon refuses /reconcile. The cron
-    # lines stay until JM removes them (crontab hangs on a TCC prompt from an
-    # agent); this makes them a no-op.
-    import os
-    if os.path.exists(os.path.expanduser("~/.local/share/neon/book-primary")):
-        print("neon-reconcile: book is primary, nothing to do")
-        return 0
+    # Runs under the book too (2026-12-14). A 12/12 guard made this a no-op once
+    # the book was primary, on the belief that the daemon refuses /reconcile.
+    # It does not (server.py book_reconcile), and without the daily baseline
+    # ledger.has_baseline stayed false: no G:O freeze on 12/13 or 12/14, no
+    # ledger value for readers, nothing judged by the shadow apply.
     today = datetime.date.today()
     rc = 0
     # A snapshot taken while writes are queued would journal their absence, and
