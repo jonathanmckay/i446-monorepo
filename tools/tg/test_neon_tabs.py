@@ -1157,6 +1157,11 @@ def test_hcbi_log_shows_the_weeks_caffeine_above_its_wednesday_sum():
     sh["rows"][4][sh["cols"].index("W")] = ["-30", 0]            # the clean day was not one
     assert cell(7) == ("-210", "", nt.HCBI_CAF_SHORT)
     assert nt._hcbi_caf_kw_sum(_hcbi_kw(), 8) is None            # a sheet with no caf column
+    # a Monday's Sun-Sat sum, repainted from the book after the load's tidy, stays hidden: it would
+    # stack a third unlabelled number on the two above
+    sh["rows"][13][a] = ["-166", 0]
+    assert cell(13) == ("", "", "") and nt._row(sh, 13, [a], 80, 1)[:-1] == [("", "     "), ("", "")]
+    assert cell(12) is None                                      # the 12.3 label itself is untouched
     assert nt._hcbi_caf_kw_sum(sh, 7) is None                    # not a Wednesday
 
 

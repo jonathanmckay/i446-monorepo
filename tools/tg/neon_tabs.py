@@ -1696,6 +1696,11 @@ def _hcbi_net_cell(sh: dict, r: int, c: int, text: str):
     col = sh["cols"][c]
     if col == "A":
         if text.strip():
+            # the sheet's Sun-Sat sum under its label: _tidy_hcbi blanks it at
+            # load, but the book repaints today's row, so on a Monday it came
+            # back, right above the caffeine and io sums
+            if r and _num(text) is not None and _WEEK_LABEL.match(sh["rows"][r - 1][c][0].strip()):
+                return "", "", ""
             return None
         v = _hcbi_kw_sum(sh, r)
         if v is not None:
