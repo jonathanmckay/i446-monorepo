@@ -435,18 +435,36 @@ def daemon_set(habit_col: int, md: str, value, src: str, with_before: bool = Fal
     return out
 
 
+REFRESH_LOG = Path.home() / "Library/Logs/refresh-points-cache.log"
+
+
 def refresh_dashboard() -> str:
-    """The dashboard points cache refresher. No `save workbook` first
-    (2026-12-12): writes land in the book, which needs no save."""
+    """Start the dashboard points cache refresher and return at once. No
+    `save workbook` first (2026-12-12): writes land in the book, which needs
+    no save.
+
+    Detached, never waited on (2026-12-14). The refresher reads the live
+    workbook through xlwings, so it takes 3 s when Excel answers and its full
+    120 s budget when Excel does not, and this call sat at the end of every
+    backfill. That day JM saved the 0s survey for 12/12 at 14:14:50; the
+    form's 0l step (did-fast -> this script) had its Neon writes in by
+    14:14:53 and then waited here until 14:16:53, so the survey's own answers,
+    queued behind it, reached Neon at 14:17:18 and /1s's completeness gate
+    read the day as missing in between. The cache is cosmetic and the
+    */30 cron rebuilds it regardless."""
     script = str(Path.home() / "i446-monorepo/tools/personal-dashboard/refresh-points-cache.sh")
     host_file = Path.home() / ".claude" / ".host-name"
     on_ix = host_file.exists() and host_file.read_text().strip() == "ix"
     cmd = ["bash", script] if on_ix else \
         ["ssh", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes", "ix", f"bash {script}"]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        return "ERROR: " + ((r.stderr or r.stdout).strip() or f"exit {r.returncode}")
-    return r.stdout.strip()
+    try:
+        REFRESH_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(REFRESH_LOG, "ab") as log:
+            subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                             start_new_session=True)
+    except OSError as e:
+        return f"ERROR: {e}"
+    return "refresh started in the background"
 
 
 def resolve_habit(df, habit: str) -> tuple[str, int]:

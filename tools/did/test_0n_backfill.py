@@ -567,3 +567,34 @@ def test_off_ix_a_real_run_reexecs_on_ix(zb, booked, monkeypatch):
     assert _main(zb, monkeypatch, ["nvc", "10/29"]) == 0
     assert seen and seen[0][:1] == ["ssh"] and "0n-backfill.py" in seen[0][-1] and "nvc 10/29" in seen[0][-1]
     assert fx.calls == []
+
+
+def test_dashboard_refresh_is_started_and_never_waited_on(zb, monkeypatch, tmp_path):
+    """2026-12-14: the refresher reads live Excel (3 s, or its whole 120 s
+    budget when Excel is not answering) and ran at the end of every backfill.
+    The 0s form's 0l step waited on it for two minutes while the survey's
+    answers sat queued behind it, and /1s read the day as missing. It is now
+    detached: started, logged, not waited on, and it never reads stdin."""
+    seen = {}
+
+    class _Popen:
+        def __init__(self, cmd, **kw):
+            seen.update(cmd=cmd, kw=kw)
+
+        def wait(self, *a, **k):                      # pragma: no cover
+            raise AssertionError("the refresh must not be waited on")
+        communicate = wait
+
+    monkeypatch.setattr(zb.subprocess, "Popen", _Popen)
+    monkeypatch.setattr(zb.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(
+        AssertionError("subprocess.run blocks: the refresh must use Popen")))
+    monkeypatch.setattr(zb, "REFRESH_LOG", tmp_path / "logs" / "refresh.log")
+    assert zb.refresh_dashboard() == "refresh started in the background"
+    assert seen["cmd"][-1].endswith("refresh-points-cache.sh") or "refresh-points-cache.sh" in seen["cmd"][-1]
+    assert seen["kw"]["stdin"] == zb.subprocess.DEVNULL and seen["kw"]["start_new_session"] is True
+    assert (tmp_path / "logs" / "refresh.log").exists()
+
+    def _boom(*a, **k):
+        raise OSError("no bash")
+    monkeypatch.setattr(zb.subprocess, "Popen", _boom)
+    assert zb.refresh_dashboard() == "ERROR: no bash"       # reported, never raised
