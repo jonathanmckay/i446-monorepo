@@ -2435,13 +2435,23 @@ ERROR_FLASH_SECS = 30.0
 # Every failure flash also lands in new-notes (JM 2026-12-14: "if I hit an
 # error in janus, record the error in new-notes so I can figure out how to
 # work around it"): one line with the time, the message and the last command
-# typed. The same message (digits ignored) is written once an hour, so a
-# quota error repeating at every refresh is one line, not sixty. Only the
+# typed. The same message (digits ignored) is written once an hour, and not
+# at all while new-notes still holds a line for it, so an error repeating at
+# every refresh is one line until /notes clears it (12/14: a dead Outlook
+# sign-in wrote the same line every hour). The last command is named only
+# when it was typed within ERROR_NOTE_TYPED_WITHIN seconds: a background
+# refresh failing hours later is not that command's doing. Only the
 # live app writes (HIST.persist, as for the history file); tests point
 # ERROR_NOTES at a temp file and set ERROR_NOTES_FORCE.
 ERROR_NOTES = Path.home() / "vault" / "z_ibx" / "new-notes.md"
 ERROR_NOTES_FORCE = False
 ERROR_NOTE_EVERY = 3600.0
+ERROR_NOTE_TYPED_WITHIN = 120.0
+_ERROR_NOTE_LINE = re.compile(r"^janus error \d\d-\d\d \d\d:\d\d: (.*?)(?:  \(last typed: .*\))?$")
+
+
+def _error_note_key(msg: str) -> str:
+    return re.sub(r"\d+", "#", msg)[:160]
 _ERROR_NOTED: dict = {}
 
 
@@ -2452,14 +2462,20 @@ def _note_error(msg: str) -> None:
         if not (ERROR_NOTES_FORCE or getattr(hist, "persist", False)):
             return
         msg = " ".join((msg or "").split())
-        key = re.sub(r"\d+", "#", msg)[:160]
+        key = _error_note_key(msg)
         now = time.monotonic()
         if key in _ERROR_NOTED and now - _ERROR_NOTED[key] < ERROR_NOTE_EVERY:
             return
         _ERROR_NOTED[key] = now
-        last = (getattr(hist, "items", None) or [""])[-1]
-        line = f"janus error {dt.datetime.now():%m-%d %H:%M}: {msg}" + (f"  (last typed: {last})" if last else "")
         old = ERROR_NOTES.read_text() if ERROR_NOTES.exists() else ""
+        for ln in old.splitlines():
+            m = _ERROR_NOTE_LINE.match(ln)
+            if m and _error_note_key(m.group(1)) == key:
+                return
+        last = (getattr(hist, "items", None) or [""])[-1]
+        if now - getattr(hist, "added_at", float("-inf")) > ERROR_NOTE_TYPED_WITHIN:
+            last = ""
+        line = f"janus error {dt.datetime.now():%m-%d %H:%M}: {msg}" + (f"  (last typed: {last})" if last else "")
         with open(ERROR_NOTES, "a") as f:
             f.write(("" if not old or old.endswith("\n") else "\n") + line + "\n")
     except Exception:  # noqa: BLE001 - a note that cannot be written must not break the flash
@@ -7352,6 +7368,7 @@ class _InputHistory:
         self.pos = 0
         self.recalled: str | None = None
         self.persist = False  # set by load(): tests never touch the real file
+        self.added_at = float("-inf")  # monotonic time of the last submit (_note_error)
 
     def load(self) -> None:
         self.persist = True
@@ -7363,6 +7380,8 @@ class _InputHistory:
 
     def add(self, text: str) -> None:
         self.recalled = None
+        if text:
+            self.added_at = time.monotonic()
         if not text or (self.items and self.items[-1] == text):
             return
         self.items.append(text)

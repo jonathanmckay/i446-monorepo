@@ -32,6 +32,7 @@ def test_failure_flash_is_appended_to_new_notes_once(tmp_path, monkeypatch):
     monkeypatch.setattr(J, "ERROR_NOTES_FORCE", True)
     monkeypatch.setattr(J, "_ERROR_NOTED", {})
     monkeypatch.setattr(J.HIST, "items", ["lunch @hcb 1200-1230"])
+    monkeypatch.setattr(J.HIST, "added_at", J.time.monotonic())
     J.flash("RuntimeError: Toggl API -> 402 (resets in 2169s)")
     J.flash("RuntimeError: Toggl API -> 402 (resets in 1800s)")   # same error, other digits
     J.flash("stopped + logged")                                     # not a failure
@@ -42,6 +43,28 @@ def test_failure_flash_is_appended_to_new_notes_once(tmp_path, monkeypatch):
     assert lines[1].startswith("janus error ") and "402 (resets in 2169s)" in lines[1]
     assert lines[1].endswith("(last typed: lunch @hcb 1200-1230)")
     assert "write failed" in lines[2]
+
+
+def test_an_error_still_in_new_notes_is_not_written_again(tmp_path, monkeypatch):
+    """12/14: a dead Outlook sign-in wrote the same line every hour, each
+    blaming whatever had been typed last."""
+    notes = tmp_path / "new-notes.md"
+    notes.write_text("note: header\n")
+    monkeypatch.setattr(J, "ERROR_NOTES", notes)
+    monkeypatch.setattr(J, "ERROR_NOTES_FORCE", True)
+    monkeypatch.setattr(J, "_ERROR_NOTED", {})
+    monkeypatch.setattr(J.HIST, "items", ["1145-1200 unsure @infra"])
+    monkeypatch.setattr(J.HIST, "added_at", J.time.monotonic() - 3600)   # typed an hour ago
+    J.flash("outlook err: outlook fetch failed at 09:19")
+    monkeypatch.setattr(J, "_ERROR_NOTED", {})          # an hour later, or after a restart
+    J.flash("outlook err: outlook fetch failed at 10:19")
+    lines = notes.read_text().splitlines()
+    assert len(lines) == 2, lines
+    assert "last typed" not in lines[1]                 # a background failure blames no command
+    notes.write_text("note: header\n")                  # /notes cleared the inbox
+    monkeypatch.setattr(J, "_ERROR_NOTED", {})
+    J.flash("outlook err: outlook fetch failed at 11:19")
+    assert len(notes.read_text().splitlines()) == 2
 
 
 def test_nothing_is_written_outside_the_live_app(tmp_path, monkeypatch):
