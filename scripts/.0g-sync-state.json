@@ -1,5 +1,14 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-14T12:00:03.286422-08:00"
+  "tasks": {
+    "eat healthy and do bball": {
+      "todoist_id": "6j9V5H3Q2WFHpgfw",
+      "minutes": 40
+    },
+    "get tasks to 80": {
+      "todoist_id": "6j9V5jrcMh6jChg2",
+      "minutes": 50
+    }
+  },
+  "last_sync": "2026-12-14T14:00:09.743092-08:00"
 }
