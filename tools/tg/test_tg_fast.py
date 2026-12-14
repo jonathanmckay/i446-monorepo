@@ -240,14 +240,15 @@ def test_resolve_no_project_when_label_not_in_toggl():
     """Tasks whose labels don't exist in Toggl PROJECT_MAP should return empty project."""
     fake_cache = {
         "1neon": [
-            {"id": "3", "content": "1 f694 (5) [10]", "labels": ["1neon", "f694"], "due": "2026-05-17"},
+            {"id": "3", "content": "1 zq99 (5) [10]", "labels": ["1neon", "zq99"], "due": "2026-05-17"},
         ],
     }
     mod = _import_tg_fast()
-    mod._TOGGL_PROJECTS = {"hci", "hcmc", "i9"}  # f694 not included
+    mod._TOGGL_PROJECTS = {"hci", "hcmc", "i9"}  # zq99 not included
 
+    # (Was "1 f694", which has had its own shortcode to i9 since 2026-10-05.)
     with patch.object(Path, "read_text", return_value=json.dumps(fake_cache)):
-        desc, project, tags = mod.resolve("1 f694")
+        desc, project, tags = mod.resolve("1 zq99")
         assert project == "", f"Expected empty, got '{project}'"
 
 

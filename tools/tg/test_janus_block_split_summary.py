@@ -40,5 +40,6 @@ def test_done_dispatchers_take_flags_and_the_prompt_passes_rate():
 
 
 def test_finished_entry_command_carries_single_word_tags():
-    body = SRC[SRC.index("    suffix = date_sfx\n") - 400:SRC.index("    suffix = date_sfx\n")]
+    # 900 chars back: the kid-route block now sits between the tag line and the anchor.
+    body = SRC[SRC.index("    suffix = date_sfx\n") - 900:SRC.index("    suffix = date_sfx\n")]
     assert '#{_t}' in body and r'^-?\w+$' in body

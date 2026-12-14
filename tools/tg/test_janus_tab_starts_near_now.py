@@ -34,7 +34,9 @@ def test_fresh_selection_starts_at_latest_past_item_not_index_zero():
 
 def test_armed_selection_still_steps_by_one():
     for body in _tab_handler_bodies():
-        assert "keys.index(STATE.event_sel)" in body
+        # _cursor_index wraps keys.index(STATE.event_sel) since 2026-10-20
+        # (it also tolerates a running-row key that moved).
+        assert "_cursor_index(keys)" in body and ("cur + 1" in body or "cur - 1" in body)
 
 
 def test_functional_fresh_tab_lands_on_current_block_entry():

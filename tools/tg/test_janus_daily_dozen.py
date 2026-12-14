@@ -339,6 +339,10 @@ def test_fetch_peels_the_week_segment_and_drops_a_legacy_annual_one(monkeypatch)
     m = _load_tui()
     monkeypatch.setattr(m, "view_now", lambda: _dt.datetime(2026, 12, 12, 9, 0, tzinfo=m._tz()))
     monkeypatch.setattr(m.neon_book_reads, "habits", lambda *a, **k: None)
+    # The fetch passes the REAL date for the sheet's TODAY()-based hcbp charge;
+    # pin it to the fixture's Saturday (this test only passed on 12/12).
+    parse = m._parse_dozen_segment
+    monkeypatch.setattr(m, "_parse_dozen_segment", lambda *a: parse(*a[:5], SAT))
     reply = "||" + "||" + Q4_ROWS + ";" + Q3_ROWS + "^" + WEEK_RAW + "#-1974.9"
     monkeypatch.setattr(m.subprocess, "run", lambda *a, **k: _Proc(reply))
     m.fetch_habits_today()

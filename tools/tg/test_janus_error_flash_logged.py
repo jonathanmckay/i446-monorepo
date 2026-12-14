@@ -67,6 +67,11 @@ def test_the_whole_error_reaches_the_event_log(monkeypatch):
 
 def test_the_footer_stays_one_line():
     # Explicit 2026-10-20 decision: errors go to the log, the box does not grow.
-    assert "height=1" in SRC[SRC.index("footer_window = Window("):][:200]
-    body = SRC[SRC.index("def render_footer()"):SRC.index("def _current_block_lines(")]
-    assert body.count("return [") == 2 and "textwrap" not in body
+    # The footer grows only for a pending question (footer_height, 2026-11);
+    # a flash, however long, still gets exactly one line.
+    J.STATE.pending_ask = ""
+    J.flash(TOGGL_402)
+    h = J.footer_height()
+    assert (h.min, h.max, h.preferred) == (1, 1, 1)
+    body = SRC[SRC.index("def render_footer()"):SRC.index("def footer_height(")]
+    assert "textwrap" not in body

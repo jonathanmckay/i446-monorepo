@@ -49,6 +49,9 @@ def _resolve_part_fn():
         # did-fast (see test_janus_past_day_points.py); these tests cover
         # the ad-hoc-description case, which is still rejected.
         "_is_loggable_on_past_day": lambda part: False,
+        # A "set SHEET!COL VALUE" hand edit routes to did-fast; none of these
+        # tests types one (the resolver gained the call after this harness).
+        "_is_direct_0n_write": lambda part: False,
     }
     exec(compile(body, "<_resolve_part>", "exec"), ns)
     return ns["STATE"], ns["_resolve_part"], calls

@@ -12,15 +12,15 @@ sys.path.insert(0, str(Path(__file__).parent))
 import janus  # noqa: E402
 
 
-def _completed(tmp_path, monkeypatch, names):
+def _completed(tmp_path, monkeypatch, names, ids=None):
     ct = tmp_path / "completed-today.json"
     ct.write_text(json.dumps({"date": dt.datetime.now(janus._tz()).date().isoformat(),
-                              "names": names, "points": {}}))
+                              "names": names, "points": {}, "ids": ids or {}}))
     monkeypatch.setattr(janus, "_COMPLETED_TODAY", ct)
 
 
-def _setup(tmp_path, monkeypatch, names=(), task_pts=None, habits=()):
-    _completed(tmp_path, monkeypatch, list(names))
+def _setup(tmp_path, monkeypatch, names=(), task_pts=None, habits=(), ids=None):
+    _completed(tmp_path, monkeypatch, list(names), ids)
     monkeypatch.setattr(janus, "_resolvable_points",
                         lambda d: (task_pts or {}).get(janus._norm_done_name(d)))
     monkeypatch.setattr(janus, "_habit_tags",
@@ -52,8 +52,16 @@ def test_repeatable_habit_done_earlier_still_credits_minutes(tmp_path, monkeypat
 
 
 def test_task_crossed_off_in_dtd_adds_nothing(tmp_path, monkeypatch):
-    _setup(tmp_path, monkeypatch, names=["call steve"])
+    # Crossed off = the completion closed a Todoist task (an "ids" entry).
+    _setup(tmp_path, monkeypatch, names=["call steve"], ids={"call steve": "t1"})
     assert janus._done_points_path("call steve") == "credited"
+
+
+def test_name_only_completion_still_asks(tmp_path, monkeypatch):
+    """JM 2026-11-01: a name with no task id is an earlier session's points
+    log, so a second same-name entry asks instead of reading as credited."""
+    _setup(tmp_path, monkeypatch, names=["call steve"])
+    assert janus._done_points_path("call steve") == "ask"
 
 
 def test_unknown_entry_asks(tmp_path, monkeypatch):
