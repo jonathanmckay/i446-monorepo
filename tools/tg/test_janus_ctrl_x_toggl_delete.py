@@ -118,6 +118,39 @@ def test_ctrl_x_removes_every_id_of_a_merged_entry():
         "every constituent id of a merged row is removed, not just the first")
 
 
+def test_ctrl_x_moves_the_cursor_to_the_next_entry():
+    """JM 2026-12-14: after a delete the cursor goes to the next time entry,
+    not back to the command line. Gaps and calendar rows are skipped; with
+    nothing after it, the entry before; with no other entry, no selection."""
+    mod = _load_tui()
+    today = _midnight()
+
+    def row(h, i, kind="entry"):
+        return {"kind": kind, "start_dt": today.replace(hour=h), "entry_ids": [i],
+                "raw_desc": f"e{i}", "project_id": None, "dur_min": 30, "running": False}
+
+    a, b, c = row(9, 1), row(11, 2), row(13, 3)
+    gap = {"kind": "empty", "start_dt": today.replace(hour=10), "dur_min": 30}
+    cal = {"start_dt": today.replace(hour=12), "end_dt": today.replace(hour=12, minute=30),
+           "title": "mtg", "id": "x", "calendar": "c", "calendar_id": "c"}
+    _setup(mod, [{"id": i, "start_dt": today.replace(hour=h), "desc": f"e{i}",
+                  "project_id": None, "running": False} for i, h in ((1, 9), (2, 11), (3, 13))])
+    mod.STATE.visible_events = [a, gap, b, cal, c]
+    mod.STATE.event_sel = mod._sel_key(b)
+    _binding(mod, "c-x").handler(_FakeEvent())
+    assert mod.STATE.event_sel == mod._sel_key(c), "next entry, past the calendar row"
+
+    mod.STATE.visible_events = [a, gap, c]
+    mod.STATE.event_sel = mod._sel_key(c)
+    _binding(mod, "c-x").handler(_FakeEvent())
+    assert mod.STATE.event_sel == mod._sel_key(a), "nothing after it: the entry before, past the gap"
+
+    mod.STATE.visible_events = [a, gap]
+    mod.STATE.event_sel = mod._sel_key(a)
+    _binding(mod, "c-x").handler(_FakeEvent())
+    assert mod.STATE.event_sel is None, "no entry left to land on"
+
+
 def test_ctrl_x_still_requires_a_selection_of_the_right_kind():
     """Nothing selected, or a selected gap ('kind': 'empty') — neither an
     entry nor a calendar event — must be refused, not silently no-op into an

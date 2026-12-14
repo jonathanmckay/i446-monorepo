@@ -9286,6 +9286,31 @@ def _refund_auto_meeting(app, item: dict, ids) -> None:
     _enqueue_work(app, f"refund {rec['key']}", _refund, key=f"refund {journal}")
 
 
+def _select_after_delete(item, kinds=None) -> None:
+    """Put the cursor on the row after the one ^X just removed, instead of
+    dropping back to the command line (JM 2026-12-14: "after I delete an
+    entry, I want the focus to go to the next time entry"). The next row of
+    one of `kinds` (None = anything but an untracked gap), else the nearest
+    one before it, else no selection."""
+    items = STATE.visible_events
+
+    def ok(it):
+        if not isinstance(it, dict) or it is item:
+            return False
+        k = it.get("kind")
+        return k in kinds if kinds else k != "empty"
+
+    i = next((j for j, it in enumerate(items) if it is item), None)
+    nxt = None
+    if i is not None:
+        nxt = next((it for it in items[i + 1:] if ok(it)), None) \
+            or next((it for it in reversed(items[:i]) if ok(it)), None)
+    STATE.event_sel = _sel_key(nxt) if nxt else None
+    STATE.sel_heal = None
+    if nxt:
+        STATE.scroll_to_selection_until = time.monotonic() + 0.3
+
+
 @kb.add("c-x")
 def _(event):
     """^X on a selected calendar event: delete it — ctrl+x to match dtd's
@@ -9317,7 +9342,7 @@ def _(event):
             return
         desc = item.get("raw_desc") or "entry"
         STATE.entries = [e for e in STATE.entries if e.get("id") not in ids]
-        STATE.event_sel = None
+        _select_after_delete(item, ("entry", "current"))
         flash(f"deleting {desc}…", 3.0)
         _refund_auto_meeting(event.app, item, ids)
 
@@ -9343,7 +9368,7 @@ def _(event):
     _hide_event(ev)
     STATE.events = [e for e in STATE.events
                     if _hidden_event_key(e) != _hidden_event_key(ev)]
-    STATE.event_sel = None
+    _select_after_delete(ev)
     if _event_gcal_deletable(ev):
         flash(f"deleting {title}…", 3.0)
 
