@@ -978,7 +978,7 @@
     "tenant_name": "Lamberts, Abraham L.",
     "status": "Eligible",
     "lease_sign_date": "2025-12-09",
-    "move_in": "2026-01-15",
+    "move_in": "2026-06-03",
     "renewal_start_date": null,
     "last_lease_renewal": "2026-06-03",
     "rent": "1345.00"
@@ -1848,18 +1848,6 @@
     "rent": "1315.00"
   },
   {
-    "unit_id": 1103,
-    "property_name": "o155-Oak",
-    "unit": "A7",
-    "tenant_name": "Hernandez , Donald  A.",
-    "status": "Pending",
-    "lease_sign_date": "2026-03-31",
-    "move_in": "2026-04-10",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1075.00"
-  },
-  {
     "unit_id": 1104,
     "property_name": "o155-Oak",
     "unit": "A8",
@@ -2218,18 +2206,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": "2026-05-01",
     "rent": "1157.00"
-  },
-  {
-    "unit_id": 742,
-    "property_name": "c313",
-    "unit": "34",
-    "tenant_name": "Zavala, Kaden X.",
-    "status": "Notice Given",
-    "lease_sign_date": "2026-05-28",
-    "move_in": "2019-11-01",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-05-30",
-    "rent": "1371.00"
   },
   {
     "unit_id": 1404,
