@@ -3728,8 +3728,15 @@ echo "⏳ splitting: $clean" > "$HDR"
 # remainder kept on today shares the name, and a name-hide here kept it out
 # of dtd for the rest of the session (bug 2026-10-23: split task vanished
 # though it was still in Todoist). Same rule as the writer's own hide below.
+# By ID, never by name when the id is known (bug 2026-12-15: a no-remainder
+# split took a second open task of the same name off the list too; the list
+# drops every row whose name STARTS with a name entry).
 if [[ "$keep_rem" == 0 || ( "$rem_due" == [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] && "$rem_due" > "$(date +%Y-%m-%d)" ) ]]; then
-  echo "$clean" | tr '[:upper:]' '[:lower:]' >> "$REMOVED"
+  if [[ -n "$task_id" ]]; then
+    echo "$task_id" >> "${REMOVED}.ids"
+  else
+    echo "$clean" | tr '[:upper:]' '[:lower:]' >> "$REMOVED"
+  fi
 fi
 print -- "$EPOCHREALTIME\tsplit-bg\t$task_id" >> "$TIMING" 2>/dev/null
 {
@@ -3926,11 +3933,14 @@ didfast_bonus = _credit(f'{safe_name} {{{bonus_today}}}') if bonus_today > 0 els
 # dtd hides a name-only completion by NAME, which hid the remainder sharing
 # that name (bug 2026-10-22: a split remainder never showed up). Tie the name
 # to the completed done record's id: id-backed names hide by id only.
-if posthoc and keep_rem and (didfast_out or didfast_bonus):
+# No remainder (task closed): tie the name to the closed task's OWN id, so a
+# second open task of the same name stays listed (bug 2026-12-15).
+_tie_id = (posthoc['id'] if posthoc and (didfast_out or didfast_bonus) else None) if keep_rem else tid
+if _tie_id:
     try:
         _mspec = importlib.util.spec_from_file_location('mc_split', '$HOME/i446-monorepo/tools/did/mark-completed.py')
         _mc = importlib.util.module_from_spec(_mspec); _mspec.loader.exec_module(_mc)
-        _mc.append_names([safe_name.strip()], ids={safe_name.strip(): posthoc['id']})
+        _mc.append_names([safe_name.strip()], ids={safe_name.strip(): _tie_id})
     except Exception as _e:
         print(f'split: completed-today id tie failed: {_e}', file=sys.stderr)
 
@@ -3971,10 +3981,11 @@ subprocess.run(['python3', '$HOME/i446-monorepo/tools/did/undo-fast.py',
                capture_output=True, timeout=10)
 
 # Write results
-# Hide the name only when the task leaves today (closed or deferred); a
-# remainder kept on today shares the name and must stay listed.
+# Hide only when the task leaves today (closed or deferred); a remainder
+# kept on today must stay listed. By id: a name entry also hid any other
+# open task sharing the name (bug 2026-12-15).
 if not keep_rem or rem_date > date.today().isoformat():
-    with open(removed_file, 'a') as f: f.write(clean.lower() + '\n')
+    with open(removed_file + '.ids', 'a') as f: f.write(str(tid) + '\n')
 _got = ' '.join(t for t in ([f'[{pts_today}]'] if pts_today > 0 else []) + ([f'{{{bonus_today}}}'] if bonus_today > 0 else [])) or '0'
 _left = ' '.join(_tags[1:] if _tags and _tags[0].startswith('(') else _tags) or 'nothing'
 _where = 'kept for today' if rem_date <= date.today().isoformat() else f'deferred to {rem_date}'
@@ -3988,7 +3999,13 @@ if _lost:
     msg = '⚠ split: ' + ' '.join(_lost) + ' NOT logged / ' + msg[2:]
 with open(hdr_file, 'w') as f: f.write(msg)
 " "$clean" "$pts_today" "${total:-?}" "${done_desc:-}" "${remaining_desc:-}" "${duration:-}" "$HDR" "$REMOVED" "$task_id" "${bonus_today:-}" "${bonus_total:-}" "${remaining_override:-}" "${minutes_done:-}" "${remaining_min_override:-}" "${done_short:-}" "${rem_short:-}" "${rem_bonus_override:-}" "${rem_due:-}" "${keep_rem:-1}"
-print -- "$EPOCHREALTIME\tsplit-bg-end\t$task_id rc=$?" >> "$TIMING" 2>/dev/null
+_split_rc=$?
+print -- "$EPOCHREALTIME\tsplit-bg-end\t$task_id rc=$_split_rc" >> "$TIMING" 2>/dev/null
+# A failed write must not leave the (still open) task hidden by its id.
+if [[ $_split_rc -ne 0 && -n "$task_id" ]]; then
+  grep -v -x -F -- "$task_id" "${REMOVED}.ids" > "${REMOVED}.ids.tmp" 2>/dev/null
+  mv "${REMOVED}.ids.tmp" "${REMOVED}.ids" 2>/dev/null
+fi
 "/tmp/dtd-PLACEHOLDER_SID.bgrefresh.sh"   # pull Todoist + reload so the split shows (2026-10-22)
 } </dev/null >> "/tmp/dtd-split.log" 2>&1 &!
 print -- "$EPOCHREALTIME\tsplit-end\t$task_id" >> "$TIMING" 2>/dev/null

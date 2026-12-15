@@ -113,9 +113,10 @@ def test_split_remainder_stays_on_today_by_default():
     assert "rem_date = date.today().isoformat()" in body
     assert "timedelta(days=1)" not in body
     assert "'due_date': rem_date," in body
-    guard = "if not keep_rem or rem_date > date.today().isoformat():\n    with open(removed_file, 'a') as f: f.write(clean.lower()"
+    # by id since 2026-12-15 (a name entry hid a same-named open task too)
+    guard = "if not keep_rem or rem_date > date.today().isoformat():\n    with open(removed_file + '.ids', 'a') as f: f.write(str(tid)"
     assert guard in body
-    assert body.count("with open(removed_file, 'a')") == 1
+    assert body.count("with open(removed_file") == 1
 
 
 def test_split_ties_the_done_name_to_the_done_record_id():
@@ -127,9 +128,11 @@ def test_split_ties_the_done_name_to_the_done_record_id():
     id only (test_dtd_done_id_hide)."""
     body = _split()
     credit = body.index("didfast_bonus = _credit(")
-    tie = body.index("_mc.append_names([safe_name.strip()], ids={safe_name.strip(): posthoc['id']})")
+    tie = body.index("_mc.append_names([safe_name.strip()], ids={safe_name.strip(): _tie_id})")
     assert credit < tie
-    assert "if posthoc and keep_rem and (didfast_out or didfast_bonus):" in body
+    # keep: the done record's id; no remainder: the closed task's own id
+    # (2026-12-15: a second open task of the same name left dtd too)
+    assert "_tie_id = (posthoc['id'] if posthoc and (didfast_out or didfast_bonus) else None) if keep_rem else tid" in body
     assert "mark-completed.py" in body[credit:tie]
 
 

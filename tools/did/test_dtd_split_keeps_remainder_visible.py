@@ -40,3 +40,33 @@ def test_no_unconditional_name_hide_left_in_split():
     for line in BODY.splitlines():
         if ">> \"$REMOVED\"" in line:
             assert line.startswith("  "), f"unguarded REMOVED write: {line!r}"
+
+
+def _run_id(tmp_path, keep, due):
+    removed = tmp_path / "removed"
+    removed.write_text("")
+    ids = tmp_path / "removed.ids"
+    ids.write_text("")
+    script = (f'task_id="T42"; clean="300 fen"; keep_rem="{keep}"; rem_due="{due}"; '
+              f'REMOVED="{removed}"\n' + HIDE)
+    subprocess.run(["zsh", "-c", script], check=True)
+    return removed.read_text(), ids.read_text()
+
+
+def test_closed_split_hides_by_id_not_by_name(tmp_path):
+    """Bug 2026-12-15: "I split a task and didn't leave the remainder, but
+    then it took off both tasks of the same name". The hide named the task,
+    and the list drops every row whose name starts with a REMOVED entry."""
+    assert _run_id(tmp_path, "0", "") == ("", "T42\n")
+    tomorrow = (dt.date.today() + dt.timedelta(days=1)).isoformat()
+    assert _run_id(tmp_path, "1", tomorrow) == ("", "T42\n")
+    assert _run_id(tmp_path, "1", "") == ("", "")
+
+
+def test_split_writer_hides_and_ties_by_id():
+    # the background writer must not re-add the name hide a moment later
+    assert "f.write(clean.lower()" not in BODY
+    assert "open(removed_file + '.ids', 'a')" in BODY
+    # no remainder: the done name is tied to the closed task's own id
+    assert "if keep_rem else tid" in BODY
+    assert "if posthoc and keep_rem and (didfast_out or didfast_bonus):" not in BODY

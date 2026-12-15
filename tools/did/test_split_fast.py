@@ -67,10 +67,15 @@ def test_run_keep_renames_remainder_and_credits(tmp_path):
 def test_run_no_keep_closes_task(tmp_path):
     task = {"id": "A1", "content": "write memo (60) [40]", "labels": [], "project_id": "P"}
     api, calls = _fake(task)
+    tied = []
     res = sf.run("A1", cache_file=tmp_path / "none.json", pts=10, keep=False, api=api,
                  credit=lambda item: {"results": [{}]}, label_for=lambda l: "@g245",
-                 tie=lambda n, i: None)
+                 tie=lambda n, i: tied.append((n, i)))
     assert res["closed"] and ("POST", "/tasks/A1/close", None) in calls
+    # Bug 2026-12-15: with no remainder the done name stayed name-only in
+    # completed-today, so dtd hid a SECOND open task of the same name too.
+    # The name is tied to the closed task's own id: only that one hides.
+    assert tied == [("write memo", "A1")]
     assert not any(c[0] == "POST" and c[1] == "/tasks/A1" for c in calls)
     assert "task closed" in res["message"]
 

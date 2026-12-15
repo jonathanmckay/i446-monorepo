@@ -12,8 +12,9 @@ SPLITEOF heredoc), with the same inputs and the same Todoist + did-fast work:
      and kept on the do-date (default today), or closed when --no-keep
   3. did-fast --points-only credits [pts] with the task's 0分 domain label
      (个's label when it has none) and {bonus} alone (0g column)
-  4. completed-today ties the done name to the posthoc id, so a remainder
-     sharing the name is not hidden by name on other dtds
+  4. completed-today ties the done name to an id (the posthoc's, or the
+     closed task's own when --no-keep), so a remainder or a second open task
+     sharing the name is not hidden by name
 
 dtd.sh is untouched; keep the two in step when either changes. Differences,
 all deliberate: the Todoist token comes from ~/.config/todoist/token (the
@@ -211,12 +212,13 @@ def domain_label(labels: list[str]) -> str:
     return lab or "@g245"
 
 
-def tie_completed(name: str, posthoc_id: str) -> None:
-    """completed-today: the done name hides by the posthoc's id only."""
+def tie_completed(name: str, done_id: str) -> None:
+    """completed-today: the done name hides by this id only (the posthoc's,
+    or the closed task's own when the split kept no remainder)."""
     spec = importlib.util.spec_from_file_location("mc_split", MARK_COMPLETED)
     mc = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mc)
-    mc.append_names([name], ids={name: posthoc_id})
+    mc.append_names([name], ids={name: done_id})
 
 
 def _cache_content(cache_file: Path, task_id: str) -> str:
@@ -277,9 +279,13 @@ def run(task_id: str, *, cache_file: Path = CACHE, pts=None, bonus=None, minutes
     if p["bonus_today"] > 0:
         didfast_bonus = credit(f"{p['safe_name']} {{{p['bonus_today']}}}")
     # 4. tie the done name to the posthoc id (split.sh bug 2026-10-22)
-    if posthoc and p["keep"] and (didfast_out or didfast_bonus):
+    #    No remainder: the task's OWN id, so a second open task of the same
+    #    name stays listed (bug 2026-12-15: both left dtd).
+    tie_id = ((posthoc["id"] if posthoc and (didfast_out or didfast_bonus) else None)
+              if p["keep"] else tid)
+    if tie_id:
         try:
-            tie(p["safe_name"].strip(), posthoc["id"])
+            tie(p["safe_name"].strip(), tie_id)
         except Exception as e:  # noqa: BLE001
             print(f"split: completed-today id tie failed: {e}", file=sys.stderr)
     # 5. the same 分 on the time entry they were earned in (2026-11-23). Only
