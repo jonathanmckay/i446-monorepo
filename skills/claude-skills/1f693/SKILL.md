@@ -19,7 +19,9 @@ entry is the source of truth:
 Status is 🟢 good · 🟡 needs attention · 🟠 pipeline not going well · 🔴 at
 risk / leaving · ⚪ TBH. `tools/f693/org_chart.py` draws it: JM on top, one
 column per Group, one box per person coloured by status with the note under
-the name, a `Reports to` name indenting the box under that person. Output is
+the name, a `Reports to` name indenting the box under that person. An optional
+`Staff` column (★ = on JM's staff) puts a gold star on the box's top-left
+corner; it is written back only when someone is starred. Output is
 `vault/z_asts/h335--f693-org-stoplight--YYYY-MM-DD.excalidraw` (editable) and
 a same-named `.svg`, which the entry embeds. There is no drawio diagram, no
 pasted screenshot and no image-reading step any more (retired 2026-12-15).
