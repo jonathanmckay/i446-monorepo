@@ -147,7 +147,9 @@ struct JanusView: View {
                                     }
                                 }
                             }
-                            .disabled(store.busy)
+                            // Not disabled while a write is in flight
+                            // (2026-12-15): the store queues the next one and
+                            // the row answers at once (JanusStore.act).
                     }
                 }
                 if store.rows.isEmpty && store.loadedOnce {
@@ -184,7 +186,9 @@ struct JanusView: View {
             }
         }
         .task {
-            if !store.loadedOnce { await store.load() }
+            // Not while one is already out: the launch foreground refresh
+            // may have started it (JanusStore.refreshIfStale).
+            if !store.loadedOnce && !store.loading { await store.load() }
             // Lite poll every 60 s while this screen is up (2026-11-12: JM "any
             // way to keep janus more up to date in the background?"); the
             // store gates each tick (today, idle, no sheet, online).
@@ -245,7 +249,7 @@ struct JanusBottomBar: View {
     var body: some View {
         VStack(spacing: 0) {
             if let r = store.running {
-                CurrentTimerCard(row: r, busy: store.busy || r.isPending,
+                CurrentTimerCard(row: r, busy: r.isPending,
                                  onDone: { t in store.onRight(t) }, onEdit: onEdit)
             }
             // Command bar + "start now" at the bottom right (2026-10-20).

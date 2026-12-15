@@ -575,7 +575,10 @@ public enum OptimisticEdit: Equatable {
     case logged(id: String)
     /// A timer started (typed command, start-now, resume): whatever was
     /// running stops at `at` ("HH:MM") and an inert "pending-…" row runs.
-    case started(pendingId: String, desc: String, project: String, at: String)
+    /// `replacing` is the id of the entry that was running when the command
+    /// was sent ("" = none): any other running Toggl entry in a later
+    /// payload is the real one, whatever the server named it.
+    case started(pendingId: String, desc: String, project: String, at: String, replacing: String)
     /// /api/done-current: the running entry stops at `at`, logged.
     case stopped(id: String, at: String)
     /// Delete / hide: the row with this `listKey` leaves.
@@ -586,6 +589,23 @@ public enum OptimisticEdit: Equatable {
     /// prior payload's): that one waits for the full pass.
     public var settlesOnLite: Bool {
         if case .removed(let key) = self { return !key.hasPrefix("v:") }
+        return true
+    }
+
+    /// False for a typed command that tools/janus/mobile.py run_command
+    /// routes away from "start a timer named this": a batch (, ; ， ；), a
+    /// slash command, a points grant ("+15 @i9", "-10 0g", "read deck +10"),
+    /// a Neon hand edit ("set 0n!X 5"), "stop", or anything carrying a 3-4
+    /// digit run (a time or a range, which tg-fast reads its own way). Such
+    /// a command gets no placeholder timer; the reload shows what it did.
+    public static func isPlainStart(_ text: String) -> Bool {
+        let t = text.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty || t.hasPrefix("/") || t.hasSuffix(" /d") || t.lowercased() == "stop" { return false }
+        if t.contains(where: { ",;，；".contains($0) }) { return false }
+        if t.range(of: #"\d{3,4}"#, options: .regularExpression) != nil { return false }
+        if t.range(of: #"^[+-]\d+(\s|$)"#, options: .regularExpression) != nil { return false }
+        if t.range(of: #"(^|\s)\+\d+\b"#, options: .regularExpression) != nil { return false }
+        if t.range(of: #"^set\s+\S+!\S+\s"#, options: [.regularExpression, .caseInsensitive]) != nil { return false }
         return true
     }
 
@@ -603,17 +623,15 @@ public enum OptimisticEdit: Equatable {
             }
         case .removed(let key):
             return rows.filter { $0.listKey != key }
-        case .started(let pendingId, let desc, let project, let at):
+        case .started(let pendingId, let desc, let project, let at, let replacing):
             // Already there: the placeholder itself, or the real Toggl entry
-            // (running, started after `at`, or in the same minute under the
-            // same name: a retyped command inside one minute is a different
-            // timer and still gets its placeholder).
-            let name = desc.lowercased()
+            // (a running entry that is not the one this start replaced; no
+            // guessing by name or minute, the server may rename).
             let present = rows.contains { r in
                 guard r.isEntry, r.running else { return false }
                 if r.isPending { return r.id == pendingId }
                 if r.isLocal { return false }
-                return r.start > at || (r.start == at && r.desc.lowercased() == name)
+                return r.id != replacing
             }
             if present { return rows }
             var out = rows.filter { !$0.isPending }.map { r -> TimelineRow in

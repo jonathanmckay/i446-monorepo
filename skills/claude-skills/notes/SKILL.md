@@ -252,6 +252,12 @@ stop its 😈 spinner). Harmless no-op if nothing is claimed:
 python3 ~/i446-monorepo/tools/did/agent_claims.py release >/dev/null 2>&1
 ```
 
+`release` drops every claim the session holds, not only `notes`. When Step 1b
+ran `/inkwelltodo` and its lanes are still building, claim those tasks again
+straight after (`claim "<words>"` for the first, `claim --also "<words>"` for
+the rest) so dtd keeps showing them in progress (2026-12-15: all six lane
+claims went to 🕐 mid-build).
+
 ## Rules
 
 - **Raw notes only** — never summarize, rewrite, or edit the note content. Copy as-is.

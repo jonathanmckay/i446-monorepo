@@ -266,6 +266,91 @@ def test_drop_put_stale_queued_put_after_merge_does_not_drop_desktop_text(client
     assert j.get("merged") and "desktop journal" in p.read_text() and "more" in p.read_text()
 
 
+def _put_body(cid, body, base, created="2026-12-11T19:30:00"):
+    return {"id": cid, "created_at": created, "body": body, "target": "z_ibx/new-notes.md",
+            "mode": "put", "base_sha": base}
+
+
+def test_drop_put_stale_queued_put_does_not_resurrect_filed_lines(client, vault):
+    """2026-12-12 ("when notes are read here and put into DTD, they should be
+    deleted from here"): the phone landed P1, P2 (+ request X). A later put
+    was queued offline still carrying P1 as its base. /notes filed X into
+    Todoist and cleared the inbox. The queued put, and a second one behind
+    it, must add only what the phone typed after P2; X stays deleted."""
+    import hashlib
+    v, _ = vault
+    p = v / "z_ibx/new-notes.md"
+    p.write_text("h\n")
+    sha = lambda t: hashlib.sha256(t.encode()).hexdigest()
+    client.get("/file", query_string={"p": "z_ibx/new-notes.md"})
+    assert client.post("/drop", json=_put_body("aaaa2222-0000-0000-0000-000000000001", "h\n\ntodos\n", sha("h\n"))).status_code == 201
+    assert client.post("/drop", json=_put_body("aaaa2222-0000-0000-0000-000000000002", "h\n\ntodos\n1. X filed\n", sha("h\n"))).status_code == 201
+    assert p.read_text() == "h\n\ntodos\n1. X filed\n"
+    p.write_text("h\n\n")                                        # /notes: filed + cleared
+    q1 = _put_body("aaaa2222-0000-0000-0000-000000000003", "h\n\ntodos\n1. X filed\n2. Y typed\n", sha("h\n\ntodos\n"),
+                   created="2026-12-11T19:30:24")
+    j = client.post("/drop", json=q1).get_json()
+    assert j["merged"] and j["filtered"] == 1
+    assert p.read_text() == "h\n\n2. Y typed\n" == j["body"]
+    q2 = _put_body("aaaa2222-0000-0000-0000-000000000004", "h\n\ntodos\n1. X filed\n2. Y typed\n3. Z\n", sha("h\n\ntodos\n"),
+                   created="2026-12-11T19:30:30")
+    client.post("/drop", json=q2)
+    assert p.read_text() == "h\n\n2. Y typed\n3. Z\n"            # no X, Y once, Z kept
+
+
+def test_drop_put_stale_queued_put_on_a_byte_identical_cleared_base(client, vault):
+    """Same incident, the path with no merge at all: the phone started from
+    the cleared inbox, landed X, /notes cleared back to the very same bytes,
+    and a put queued on that base arrived. base_sha == live sha is a plain
+    replace, which would write X straight back."""
+    import hashlib
+    v, _ = vault
+    p = v / "z_ibx/new-notes.md"
+    p.write_text("h\n")
+    base = hashlib.sha256(b"h\n").hexdigest()
+    client.get("/file", query_string={"p": "z_ibx/new-notes.md"})
+    assert client.post("/drop", json=_put_body("bbbb2222-0000-0000-0000-000000000001", "h\nX filed\n", base)).status_code == 201
+    p.write_text("h\n")
+    j = client.post("/drop", json=_put_body("bbbb2222-0000-0000-0000-000000000002", "h\nX filed\nY typed\n", base,
+                                            created="2026-12-11T19:30:24")).get_json()
+    assert j["filtered"] == 1 and "merged" not in j
+    assert p.read_text() == "h\nY typed\n" == j["body"]
+
+
+def test_drop_put_retyping_a_filed_line_after_fetching_the_cleared_inbox_keeps_it(client, vault):
+    """The filter is for stale buffers only. Once the phone has fetched the
+    cleared file, a put it creates afterwards is fresh typing: the same words
+    typed again (a heading JM uses every day) must land."""
+    import hashlib
+    from datetime import datetime, timedelta
+    v, _ = vault
+    p = v / "z_ibx/new-notes.md"
+    p.write_text("h\n")
+    base = hashlib.sha256(b"h\n").hexdigest()
+    client.get("/file", query_string={"p": "z_ibx/new-notes.md"})
+    assert client.post("/drop", json=_put_body("cccc2222-0000-0000-0000-000000000001", "h\nInkwell todos\n", base)).status_code == 201
+    p.write_text("h\n")
+    client.get("/file", query_string={"p": "z_ibx/new-notes.md"})   # the phone adopts the cleared text
+    later = (datetime.now() + timedelta(minutes=5)).isoformat(timespec="seconds")
+    j = client.post("/drop", json=_put_body("cccc2222-0000-0000-0000-000000000002", "h\nInkwell todos\n", base,
+                                            created=later)).get_json()
+    assert "filtered" not in j and p.read_text() == "h\nInkwell todos\n"
+
+
+def test_append_keeps_the_sent_and_adopted_ledger_maps(client, vault):
+    import hashlib
+    v, server = vault
+    p = v / "z_ibx/new-notes.md"
+    p.write_text("h\n")
+    client.get("/file", query_string={"p": "z_ibx/new-notes.md"})
+    client.post("/drop", json=_put_body("dddd2222-0000-0000-0000-000000000001", "h\nA\n", hashlib.sha256(b"h\n").hexdigest()))
+    sent = server._load_ledger()["sent"]
+    assert sent
+    client.post("/drop", json={"id": "dddd2222-0000-0000-0000-000000000002", "created_at": "2026-12-11T20:00:00",
+                               "body": "appended", "target": "z_ibx/new-notes.md"})
+    assert server._load_ledger()["sent"] == sent
+
+
 def test_drop_put_unknown_base_keeps_phone_text_and_archives_server_copy(client, vault):
     """A base this server never served or wrote cannot be merged: the phone's
     text wins (as before 2026-10-21) and the server copy is archived."""

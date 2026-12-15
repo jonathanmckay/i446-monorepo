@@ -686,7 +686,7 @@ do {
     check(lg.settlesOnLite && st.settlesOnLite, "log / stop settle on lite")
 
     // started: the running row closes at `at`, a pending row runs.
-    let sd = OptimisticEdit.started(pendingId: "pending-x", desc: "lunch", project: "xk87", at: "13:05")
+    let sd = OptimisticEdit.started(pendingId: "pending-x", desc: "lunch", project: "xk87", at: "13:05", replacing: "2")
     let a1 = sd.apply(rows)
     eq(a1.count, rows.count + 1, "started appends one row")
     check(!a1[3].running && a1[3].end == "13:05", "previous timer closed at the new start")
@@ -700,19 +700,34 @@ do {
     // A payload that already holds the real entry: nothing added.
     let real = [div, entry("1", "email", "12:00", "12:40"), ev, entry("2", "coffee", "12:40", "13:05"),
                 entry("3", "lunch", "13:05", "now", running: true)]
-    eq(sd.apply(real), real, "no placeholder beside the real entry (same minute, same name)")
-    let realLater = [div, entry("2", "coffee", "12:40", "13:06"), entry("3", "Lunch w/ LX", "13:06", "now", running: true)]
-    eq(sd.apply(realLater), realLater, "a later-starting running entry is the real one whatever its name")
-    // Retyped inside one minute: the old timer shares the minute, not the name.
+    eq(sd.apply(real), real, "no placeholder beside the real entry")
+    let realRenamed = [div, entry("2", "coffee", "12:40", "13:05"), entry("3", "Lunch w/ LX", "13:05", "now", running: true)]
+    eq(sd.apply(realRenamed), realRenamed, "another running entry is the real one whatever the server named it")
+    // Retyped inside one minute: the replaced timer shares the minute; it is
+    // told apart by id, so it still closes and the placeholder shows.
     let sameMinute = [entry("2", "lunhc", "13:05", "now", running: true)]
     let sm = sd.apply(sameMinute)
-    check(sm.count == 2 && !sm[0].running && sm[1].isPending, "same-minute other timer still gets replaced")
+    check(sm.count == 2 && !sm[0].running && sm[1].isPending, "same-minute replaced timer still closes")
+    // Started from idle (replacing ""): any running Toggl entry is the real one.
+    let idle = OptimisticEdit.started(pendingId: "pending-i", desc: "lunch", project: "", at: "13:05", replacing: "")
+    eq(idle.apply(rows), rows, "from idle, a running entry means it already landed")
+    // An offline (local-) timer is never mistaken for the server's entry.
+    let localRun = [entry("local-9", "⇡ nap", "12:50", "now", running: true)]
+    check(sd.apply(localRun).last!.isPending, "a local timer does not count as the real entry")
     // A newer start replaces an older placeholder rather than stacking.
-    let sd2 = OptimisticEdit.started(pendingId: "pending-y", desc: "walk", project: "", at: "13:07")
+    let sd2 = OptimisticEdit.started(pendingId: "pending-y", desc: "walk", project: "", at: "13:07", replacing: "pending-x")
     let a2 = sd2.apply(a1)
     eq(a2.filter(\.isPending).map(\.id), ["pending-y"], "one placeholder at a time")
     // Nothing running before: just the placeholder.
     eq(sd.apply([div]).map(\.type), ["divider", "entry"], "start from idle")
+    // Which typed commands may show a placeholder timer (mobile.py run_command).
+    for t in ["coffee", "coffee @epcn", "新闻 @hcmc #-1", "read deck [30]", "-1g review", "0l"] {
+        check(OptimisticEdit.isPlainStart(t), "plain start: \(t)")
+    }
+    for t in ["", "stop", "Stop", "/d cook @xk87", "cook @xk87 /d", "/s 3", "+15 @i9", "-10 0g", "read COD deck +10",
+              "set 0n!X 5", "1400 coffee", "coffee 1400-1415 @epcn", "600-607 walk", "a, b", "睡觉，xk22", "a; b"] {
+        check(!OptimisticEdit.isPlainStart(t), "not a plain start: \(t)")
+    }
     // Rollback is dropping the edit: the server rows are untouched by apply.
     check(!rows[1].logged && rows[3].running && rows.count == 4, "apply never mutates its input")
 }

@@ -1364,8 +1364,9 @@ def fetch_gcal(force=False):
         outlook_events = []
         try:
             outlook_events = outlook_client.list_events(day_start, day_end, force=force)
+            _outlook_fetch_ok()
         except Exception as e:
-            flash(f"outlook err: {e}", 10.0)
+            _outlook_fetch_failed(e)
         # Merge and sort by start time
         combined = gcal_events + outlook_events
         combined.sort(key=lambda e: e["start_dt"])
@@ -2452,16 +2453,54 @@ ERROR_NOTES = Path.home() / "vault" / "z_ibx" / "new-notes.md"
 ERROR_NOTES_FORCE = False
 ERROR_NOTE_EVERY = 3600.0
 ERROR_NOTE_TYPED_WITHIN = 120.0
-_ERROR_NOTE_LINE = re.compile(r"^janus error \d\d-\d\d \d\d:\d\d: (.*?)(?:  \(last typed: .*\))?$")
+_ERROR_NOTE_LINE = re.compile(
+    r"^janus (?:error|needs you) \d\d-\d\d \d\d:\d\d: (.*?)(?:  \(last typed: .*\))?$")
+
+# An unfinished Microsoft sign-in is a state that needs JM, not a crash
+# (12/14: three identical hourly "janus error … outlook err …" lines). The
+# Agency guard refuses to open a second sign-in tab and says so; janus says
+# it once, as "janus needs you", and stays quiet until a fetch gets through.
+# janus never tries to complete the sign-in.
+_SIGNIN_WAITING = "sign-in tab is already waiting"
+SIGNIN_NOTE = ("Outlook calendar is off: a Microsoft sign-in tab is already waiting in a browser. "
+               "Finish that sign-in; janus will not open another.")
+_OUTLOOK_SIGNIN_TOLD = False
 
 
 def _error_note_key(msg: str) -> str:
-    return re.sub(r"\d+", "#", msg)[:160]
+    """What makes two failure lines "the same": digits and URLs ignored (a
+    sign-in URL differs per attempt), and every wording of the waiting
+    sign-in is one key, so the old crash-style lines suppress the new one."""
+    if _SIGNIN_WAITING in msg:
+        return "outlook sign-in waiting"
+    return re.sub(r"\d+", "#", re.sub(r"https?://\S+", "<url>", msg))[:160]
 _ERROR_NOTED: dict = {}
 
 
-def _note_error(msg: str) -> None:
-    """Append a failure flash to new-notes. Never raises."""
+def _outlook_fetch_failed(exc: Exception) -> None:
+    """Surface a failed Outlook fetch. A waiting sign-in is told once per
+    episode (flash + one new-notes line); anything else is an error flash."""
+    global _OUTLOOK_SIGNIN_TOLD
+    if _SIGNIN_WAITING not in str(exc):
+        flash(f"outlook err: {exc}", 10.0)
+        return
+    if _OUTLOOK_SIGNIN_TOLD:
+        return
+    _OUTLOOK_SIGNIN_TOLD = True
+    JE.emit("outcome", "needs_user", (), SIGNIN_NOTE)
+    _note_error(SIGNIN_NOTE, label="janus needs you", blame=False, hourly=False)
+    flash(SIGNIN_NOTE, 10.0)
+
+
+def _outlook_fetch_ok() -> None:
+    global _OUTLOOK_SIGNIN_TOLD
+    _OUTLOOK_SIGNIN_TOLD = False
+
+
+def _note_error(msg: str, label: str = "janus error", blame: bool = True, hourly: bool = True) -> None:
+    """Append a failure flash to new-notes. Never raises. `blame` names the
+    last command typed; `hourly`=False leaves the once-an-hour gate to the
+    caller (which then owns "once")."""
     try:
         hist = globals().get("HIST")
         if not (ERROR_NOTES_FORCE or getattr(hist, "persist", False)):
@@ -2469,7 +2508,7 @@ def _note_error(msg: str) -> None:
         msg = " ".join((msg or "").split())
         key = _error_note_key(msg)
         now = time.monotonic()
-        if key in _ERROR_NOTED and now - _ERROR_NOTED[key] < ERROR_NOTE_EVERY:
+        if hourly and key in _ERROR_NOTED and now - _ERROR_NOTED[key] < ERROR_NOTE_EVERY:
             return
         _ERROR_NOTED[key] = now
         old = ERROR_NOTES.read_text() if ERROR_NOTES.exists() else ""
@@ -2478,9 +2517,9 @@ def _note_error(msg: str) -> None:
             if m and _error_note_key(m.group(1)) == key:
                 return
         last = (getattr(hist, "items", None) or [""])[-1]
-        if now - getattr(hist, "added_at", float("-inf")) > ERROR_NOTE_TYPED_WITHIN:
+        if not blame or now - getattr(hist, "added_at", float("-inf")) > ERROR_NOTE_TYPED_WITHIN:
             last = ""
-        line = f"janus error {dt.datetime.now():%m-%d %H:%M}: {msg}" + (f"  (last typed: {last})" if last else "")
+        line = f"{label} {dt.datetime.now():%m-%d %H:%M}: {msg}" + (f"  (last typed: {last})" if last else "")
         with open(ERROR_NOTES, "a") as f:
             f.write(("" if not old or old.endswith("\n") else "\n") + line + "\n")
     except Exception:  # noqa: BLE001 - a note that cannot be written must not break the flash

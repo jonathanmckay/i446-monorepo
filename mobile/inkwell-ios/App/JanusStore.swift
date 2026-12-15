@@ -4,8 +4,10 @@ import InkwellCore
 /// janus: today's timeline (Toggl entries, gaps, calendar events, 地支
 /// dividers). Leading swipe: entry → log 分, running → stop+log, event →
 /// convert to a Toggl entry, gap → fill dialog. Trailing swipe on an entry →
-/// edit/split · delete. Every action reloads the whole timeline (no optimism
-/// on 分 — the server owns the ledger; a started timer is shown at once).
+/// edit/split · delete. Every action reloads the whole timeline, lite pass
+/// first. No optimism on 分 (the server owns the ledger), but the row itself
+/// changes the moment the gesture fires (OptimisticEdit, 2026-12-15) and is
+/// put back if the write fails.
 @MainActor
 final class JanusStore: ObservableObject {
     @Published private(set) var rows: [TimelineRow] = []
@@ -13,7 +15,7 @@ final class JanusStore: ObservableObject {
     @Published private(set) var lastError: String? = nil
     @Published private(set) var loadedOnce = false
     @Published private(set) var loading = false
-    @Published private(set) var busy = false   // one action at a time; did-fast writes aren't idempotent
+    @Published private(set) var busy = false   // a write is on the wire; others wait in `waiting`
     /// 0 = today, -1 = yesterday, … (≤0). The back/forward day view (the CLI's
     /// ctrl+/ / ctrl+=). Rows on a past day swipe too (2026-10-26): each write
     /// carries the viewed date (see `dated`); the bottom bar (timer + command
@@ -33,7 +35,9 @@ final class JanusStore: ObservableObject {
     /// The server's needs_points answer (lib/janus_done.py, same rule as the
     /// CLI): neither a task with [N] nor a time-based habit/category, so the
     /// view asks for a total ("40") or a rate (".5/m") and re-sends.
-    @Published var pointsAsk: PointsAsk? = nil
+    /// While it is up, waiting writes hold: a second ask would replace this
+    /// one. Answering or cancelling (nil) lets them go.
+    @Published var pointsAsk: PointsAsk? = nil { didSet { if pointsAsk == nil { drain() } } }
     /// A sheet / confirm / alert is up (the view sets it): the background
     /// poll waits, so rows don't shift under a half-finished edit or fill.
     @Published var interacting = false
@@ -43,6 +47,30 @@ final class JanusStore: ObservableObject {
     private var loadedAt: Date? = nil
     private var cachedAt: Date? = nil
     private var loadSeq = 0
+    /// Edits shown ahead of the server (2026-12-15), oldest first. Applied
+    /// over every payload until settled: `inFlight` while the POST is out
+    /// (failure removes it = rollback), `queued` while the write sits in the
+    /// offline outbox, `confirmed` once the server has it. A confirmed edit
+    /// is retired by the first payload *requested after* confirmation, which
+    /// must already contain the change.
+    private struct PendingEdit {
+        enum State { case inFlight, queued, confirmed }
+        let token: Int
+        let edit: OptimisticEdit
+        var state: State
+    }
+    private var edits: [PendingEdit] = []
+    private var editSeq = 0
+    /// Writes asked for while another is in flight (one at a time: did-fast
+    /// is not idempotent), sent in order. They used to be dropped by
+    /// `guard !busy`, after the command bar had already cleared the typed
+    /// text, and the rows were disabled for the whole POST.
+    private var waiting: [() -> Void] = []
+    private var reloadOwed = false
+    /// Last full payload per ISO date, this launch only: stepping back to a
+    /// day already seen paints at once, then refreshes. Server data only,
+    /// never an optimistic row; a write forgets its day.
+    private var dayCache: [String: Timeline] = [:]
     private var base: String { InkwellConfig.janusBase }
     private let toast = Toaster.shared
 
@@ -70,8 +98,42 @@ final class JanusStore: ObservableObject {
     /// is coloured at once from the server's current palette (2026-11-12).
     private func show(_ t: Timeline) {
         timeline = t
-        rows = overlay(t.rows)
+        rows = visible(t.rows)
         ProjectColors.learn(from: t.rows)
+    }
+
+    /// Server rows as drawn: offline overlay, then every unsettled edit.
+    private func visible(_ server: [TimelineRow]) -> [TimelineRow] {
+        edits.reduce(overlay(server)) { $1.edit.apply($0) }
+    }
+
+    // ── optimistic edits ─────────────────────────────────────────────────
+    private func begin(_ edit: OptimisticEdit?) -> Int? {
+        guard let edit else { return nil }
+        editSeq += 1
+        edits.append(PendingEdit(token: editSeq, edit: edit, state: .inFlight))
+        rows = edit.apply(rows)
+        return editSeq
+    }
+    private func mark(_ token: Int?, _ state: PendingEdit.State) {
+        guard let token, let i = edits.firstIndex(where: { $0.token == token }) else { return }
+        edits[i].state = state
+    }
+    /// The write failed: take the edit back off the screen.
+    private func rollBack(_ token: Int?) {
+        guard let token, edits.contains(where: { $0.token == token }) else { return }
+        edits.removeAll { $0.token == token }
+        rows = visible(timeline?.rows ?? [])
+    }
+    /// Tokens a fetch that starts now may retire when its payload lands.
+    private var settleable: Set<Int> { Set(edits.filter { $0.state == .confirmed }.map(\.token)) }
+    private func settle(_ tokens: Set<Int>, lite: Bool) {
+        guard !tokens.isEmpty else { return }
+        edits.removeAll { tokens.contains($0.token) && (!lite || $0.edit.settlesOnLite) }
+    }
+    private func startedEdit(desc: String, project: String, at: Date) -> OptimisticEdit {
+        .started(pendingId: "pending-" + UUID().uuidString, desc: desc, project: project, at: Self.hhmm(at),
+                 replacing: rows.first { $0.running }?.id ?? "")
     }
 
     /// Stable ForEach ids for `rows` (TimelineRow.listKeys): a 60 s refresh
@@ -94,9 +156,27 @@ final class JanusStore: ObservableObject {
         return "◀ " + outF.string(from: date)
     }
 
-    func prevDay() { dayOffset -= 1; wantsDefaultScroll = true; Task { await load() } }
-    func nextDay() { guard dayOffset < 0 else { return }; dayOffset += 1; wantsDefaultScroll = true; Task { await load() } }
-    func goToday() { guard dayOffset != 0 else { return }; dayOffset = 0; wantsDefaultScroll = true; Task { await load() } }
+    func prevDay() { switchDay(to: dayOffset - 1) }
+    func nextDay() { guard dayOffset < 0 else { return }; switchDay(to: dayOffset + 1) }
+    func goToday() { guard dayOffset != 0 else { return }; switchDay(to: 0) }
+
+    /// A day already seen this launch paints from memory at once; the load
+    /// then refreshes it. Bumping loadSeq here (not only inside load) makes
+    /// the previous day's fetch stale the instant the tap lands, so a string
+    /// of ‹ taps can't have an older day's payload paint over a newer one.
+    /// Nothing is cancelled: a cancelled POST inside the outbox flush would
+    /// read as a rejection and drop the queued write.
+    private func switchDay(to offset: Int) {
+        dayOffset = offset
+        wantsDefaultScroll = true
+        loadSeq += 1
+        edits.removeAll()   // they describe the day being left
+        if let c = dayCache[expectedDate(offset)] {
+            show(c)
+            publishScrollIfWanted(); wantsDefaultScroll = false
+        }
+        Task { await load() }
+    }
 
     /// The default list position: the most recent completed entry (not the
     /// running timer, not a gap); else the last row. Index into `rows`.
@@ -149,12 +229,14 @@ final class JanusStore: ObservableObject {
     /// follows only when the last full load is older than cacheTTL. Neither
     /// moves the list (no requestDefaultScroll).
     func refreshIfStale() {
+        // A load already out (launch fires this beside the view's own first
+        // load) covers it; a second full pass only slows both (two concurrent
+        // full builds measured 3.9 s each against 1.9 s for one, 2026-12-15).
+        guard !loading else { return }
         if lastError != nil || !loadedOnce { Task { await load() }; return }
         let stale = loadedAt.map { Date().timeIntervalSince($0) > Self.cacheTTL } ?? true
-        Task {
-            await refreshLite()
-            if stale { await load() }
-        }
+        // load() runs the lite pass itself, beside the full one.
+        Task { if stale { await load() } else { await refreshLite() } }
     }
 
     /// Lite-only refresh: the Toggl rows, with everything the lite payload
@@ -166,8 +248,10 @@ final class JanusStore: ObservableObject {
         guard !loading else { return }
         loadSeq += 1
         let seq = loadSeq
+        let settling = settleable
         let q = ["lite=1", dayOffset != 0 ? "offset=\(dayOffset)" : ""].filter { !$0.isEmpty }.joined(separator: "&")
         if case .ok(let j) = await api.get(base + "/api/timeline?" + q), seq == loadSeq, !loading {
+            settle(settling, lite: true)
             show(Parsers.timeline(j).carrying(from: timeline))
         }
     }
@@ -207,40 +291,54 @@ final class JanusStore: ObservableObject {
         guard outbox.count > 0 else { return }
         let r = await outbox.flush(api)
         pending = outbox.count
-        if pending == 0 { localTimers = []; stoppedServer = [:] }
+        if pending == 0 {
+            localTimers = []; stoppedServer = [:]
+            // The queued writes have landed (or been refused): their edits
+            // now wait for the next payload like any confirmed one. Not
+            // before, or a payload fetched while the write is still queued
+            // would wipe the ✓.
+            for i in edits.indices where edits[i].state == .queued { edits[i].state = .confirmed }
+        }
         if !r.rejected.isEmpty { toast.show("sync refused: " + r.rejected.joined(separator: "; ")) }
         else if r.sent > 0 { toast.show("synced \(r.sent) offline change\(r.sent == 1 ? "" : "s") ✓") }
     }
 
     func load() async {
-        await flushOutbox()
         loading = true
         loadSeq += 1
         let seq = loadSeq
+        await flushOutbox()
+        // Superseded during the flush (a day tap, a newer reload): that one
+        // owns the screen and the `loading` flag.
+        guard seq == loadSeq else { return }
+        let settling = settleable
         let offsetQ = dayOffset != 0 ? "offset=\(dayOffset)" : ""
-        // Two-phase first paint (mirrors the web, 2026-10-22): on a cold load
-        // or a day switch, a lite pass (Toggl entries + gaps only — no calendar
-        // subprocesses, no Neon reads, ~0.3 s vs ~15 s) paints fast, then the
-        // full payload replaces it. A warm reload after an action skips lite so
-        // calendar events / points don't flicker out and back. A newer load()
-        // (another day tap) bumps loadSeq and supersedes this one's writes.
-        let fresh = timeline?.date != expectedDate(dayOffset)
-        if fresh {
-            let liteQ = ["lite=1", offsetQ].filter { !$0.isEmpty }.joined(separator: "&")
-            if case .ok(let j) = await api.get(base + "/api/timeline?" + liteQ) {
-                if seq == loadSeq {
-                    // The lite payload has no events, Neon 分 or habit strip;
-                    // keep the same day's (cached full payload) until the full
-                    // pass lands (Timeline.carrying, 2026-11-12).
-                    show(Parsers.timeline(j).carrying(from: timeline))
-                    publishScrollIfWanted()
-                }
-            }
-        }
+        let liteURL = base + "/api/timeline?" + ["lite=1", offsetQ].filter { !$0.isEmpty }.joined(separator: "&")
         let fullURL = base + "/api/timeline" + (offsetQ.isEmpty ? "" : "?" + offsetQ)
-        switch await api.get(fullURL) {
+        // Two passes on every load (2026-12-15; before, only on a cold load
+        // or a day switch): lite (Toggl entries + gaps, ~0.25 s) and full
+        // (calendar + Neon, 1.3-2.2 s today, ~6.5 s for a past day). The
+        // reload after a write used to wait for the full pass alone, so a
+        // new entry or a ✓ took POST + ~2 s to show. The lite payload keeps
+        // the on-screen day's events, 分 and habit strip (Timeline.carrying),
+        // so nothing flickers out and back. Today both go out together; a
+        // past day waits for lite first, so a day that is tapped past never
+        // costs the server a full build.
+        let today = dayOffset == 0
+        async let fullToday: ApiResult? = today ? api.get(fullURL) : nil
+        if case .ok(let j) = await api.get(liteURL), seq == loadSeq {
+            settle(settling, lite: true)
+            show(Parsers.timeline(j).carrying(from: timeline))
+            // Once per request: the full pass must not yank a list the user
+            // has moved since the lite paint.
+            publishScrollIfWanted(); wantsDefaultScroll = false
+        }
+        var full = await fullToday
+        guard seq == loadSeq else { return }
+        if full == nil { full = await api.get(fullURL) }
+        guard seq == loadSeq, let full else { return }
+        switch full {
         case .ok(let j):
-            guard seq == loadSeq else { loading = false; return }
             loadedOnce = true; lastError = nil; loadedAt = Date()
             var t = Parsers.timeline(j)
             // Σ分 null = the server's Excel reads failed (every divider's pts
@@ -248,13 +346,15 @@ final class JanusStore: ObservableObject {
             // rather than blank the day (2026-11-12). A full pass that did
             // read Excel is taken as is — a nil there is a real 0-分 block.
             if t.points == nil { t = t.carrying(from: timeline) }
+            settle(settling, lite: false)
             show(t)
             publishScrollIfWanted(); wantsDefaultScroll = false
+            if !t.date.isEmpty { dayCache[t.date] = t }
             // Only today's payload is restored on next launch (see init); never
             // cache a past-day view under the "janus" key.
             if t.isToday { PayloadCache.save("janus", j) }
         case .error(let m):
-            if seq == loadSeq { lastError = m }
+            lastError = m
         }
         loading = false
     }
@@ -270,7 +370,8 @@ final class JanusStore: ObservableObject {
         } else if r.running && (r.isLocal || !NetWatch.shared.online) {
             stopOffline(r)
         } else if r.running {
-            act("/api/done-current", Bodies.doneCurrent(r)) { d in
+            act("/api/done-current", Bodies.doneCurrent(r),
+                edit: .stopped(id: r.id, at: Self.hhmm(Date()))) { d in
                 d.bool("credited") ? "stopped · already crossed off ✓"
                     : "stopped + " + Self.loggedToast(d, fallback: "logged → \(d.string("step", "neon"))") }
         } else if r.isLocal {
@@ -288,8 +389,7 @@ final class JanusStore: ObservableObject {
                 d.bool("unchanged") ? "points unchanged"
                     : "points → \(d.int("points")) (\(d.int("delta") >= 0 ? "+" : "")\(d.int("delta"))) ✓" }
         } else {
-            act("/api/log", dated(Bodies.log(r)), offline: "log \(r.desc)", optimistic: { [weak self] in
-                self?.markLogged(r) }) { d in
+            act("/api/log", dated(Bodies.log(r)), offline: "log \(r.desc)", edit: .logged(id: r.id)) { d in
                 if d.bool("credited") { return "already crossed off — no extra 分" }
                 if d.bool("already") { return "already logged" }
                 let extra = d.strings("tag_steps").joined(separator: ", ")
@@ -313,22 +413,47 @@ final class JanusStore: ObservableObject {
         (Parsers.creditsSummary(d).map { "logged: " + $0 } ?? fallback) + " ✓"
     }
 
-    /// One POST, then a full reload. `needs_agent` is the server saying it
-    /// has no route for this description — the web sends you to desktop /did.
-    /// `offline`: a label → this write may be queued when the phone has no
-    /// route to Ix (only replay-safe writes pass one), and `optimistic` then
-    /// applies its effect to the visible rows. Haptics: a light tick when the
-    /// swipe fires, a success buzz once the server has registered it
-    /// (round 3 #2: "give haptic feedback when registered").
-    /// `onOk` runs on success *before* the reload, for effects the user should
-    /// see at once (2026-10-25: a just-started timer fills the timer card
-    /// immediately instead of after the up-to-15 s full timeline fetch).
+    /// One POST, then a reload (lite pass first). `needs_agent` is the server
+    /// saying it has no route for this description — the web sends you to
+    /// desktop /did. `offline`: a label → this write may be queued when the
+    /// phone has no route to Ix (only replay-safe writes pass one).
+    /// `edit`: what the write will do to the rows, drawn now, before the POST
+    /// (2026-12-15: /api/log runs 3.5 s at the median, done-current 4.5 s,
+    /// and the screen sat still for all of it); it is taken back if the
+    /// server refuses or asks for points, kept if the write is queued.
+    /// Haptics: a light tick when the swipe fires, a success buzz once the
+    /// server has registered it (round 3 #2: "give haptic feedback when
+    /// registered"). `onOk` runs on success before the reload.
+    /// One write on the wire at a time (did-fast is not idempotent); one
+    /// asked for meanwhile has its edit drawn at once and its POST sent when
+    /// the line is free, so three rows can be swiped in a row without
+    /// waiting ~4 s on each.
     func act(_ path: String, _ body: [String: Any], offline: String? = nil, queuedBody: [String: Any]? = nil,
-             optimistic: (() -> Void)? = nil, onOk: ((JSON) -> Void)? = nil,
+             edit: OptimisticEdit? = nil, onOk: ((JSON) -> Void)? = nil,
              toastText: @escaping (JSON) -> String) {
-        guard !busy else { return }
-        busy = true
         Platform.haptic(.commit)
+        let token = begin(edit)
+        if let d = timeline?.date { dayCache[d] = nil }
+        let go = { [weak self] in
+            guard let self else { return }
+            self.send(path, body, offline: offline, queuedBody: queuedBody, token: token, onOk: onOk,
+                      toastText: toastText)
+        }
+        if busy {
+            waiting.append(go)
+            // With an edit the row has already answered; without one, say so.
+            if edit == nil { toast.show("queued · sends after the current write") }
+        } else { go() }
+    }
+
+    private func drain() {
+        guard !busy, pointsAsk == nil, !waiting.isEmpty else { return }
+        waiting.removeFirst()()
+    }
+
+    private func send(_ path: String, _ body: [String: Any], offline: String?, queuedBody: [String: Any]?,
+                      token: Int?, onOk: ((JSON) -> Void)?, toastText: @escaping (JSON) -> String) {
+        busy = true
         Task {
             let r: ApiResult = NetWatch.shared.online
                 ? await Platform.keepAlive { await api.post(base + path, body) }
@@ -337,27 +462,27 @@ final class JanusStore: ObservableObject {
             switch r {
             case .ok(let j) where j.bool("needs_points"):
                 Platform.haptic(.commit)
+                rollBack(token)
                 pointsAsk = PointsAsk(path: path, body: body, desc: j.string("desc"),
                                       minutes: j.int("minutes"), current: nil, toastText: toastText)
-            case .ok(let j): Platform.haptic(.success); toast.show(toastText(j)); onOk?(j); await load()
+            case .ok(let j):
+                Platform.haptic(.success); toast.show(toastText(j))
+                mark(token, .confirmed); onOk?(j); reloadOwed = true
             case .error(let m) where offline != nil && Outbox.isOffline(m):
                 outbox.enqueue(url: base + path, body: queuedBody ?? body, label: offline!)
                 pending = outbox.count
-                optimistic?()
+                mark(token, .queued)
                 Platform.haptic(.success)
                 toast.show("offline · queued ⇡\(pending), syncs when back online")
             case .error(let m):
                 Platform.haptic(.failure)
+                rollBack(token)
                 toast.show(m.contains("needs_agent") ? "no route — use /did on desktop" : m)
             }
-        }
-    }
-
-    /// Offline log: show the row as ✓ until the queued write lands.
-    private func markLogged(_ r: TimelineRow) {
-        rows = rows.map { x in
-            guard x.isEntry, x.id == r.id else { return x }
-            var y = x; y.logged = true; return y
+            // The next waiting write goes out now; the reload follows the
+            // last of them (each one in between would only be superseded).
+            drain()
+            if !busy && reloadOwed { reloadOwed = false; await load() }
         }
     }
 
@@ -386,12 +511,12 @@ final class JanusStore: ObservableObject {
         if !NetWatch.shared.online, let (desc, at) = Self.parseStart(t, now: Date()) {
             startOffline(desc: desc, project: "", at: at); return
         }
-        let started = Self.optimisticStart(t, now: Date())
+        // The timer card and its row switch as the command is sent, not when
+        // tg-fast answers (2026-12-15); a refusal puts the old timer back.
+        let started = Self.optimisticStart(t, now: Date()).map { startedEdit(desc: $0.0, project: $0.1, at: $0.2) }
         requestDefaultScroll()   // a new time resets the list (2026-10-26)
         act("/api/run", ["text": t], offline: t, queuedBody: ["text": Self.pinStart(t, now: Date())],
-            onOk: { [weak self] _ in
-                if let (desc, project, at) = started { self?.showStarted(desc: desc, project: project, at: at) }
-            }) { d in d.string("msg", "ok ✓") }
+            edit: started) { d in d.string("msg", "ok ✓") }
     }
 
     func fill(desc: String, start: String, end: String, project: String = "") {
@@ -401,14 +526,13 @@ final class JanusStore: ObservableObject {
         // A closed range is replay-safe; an ongoing start-now is not (its
         // start is fixed in the body, but a duplicate would start twice).
         requestDefaultScroll()
+        // Start-now on today: the placeholder timer shows at once.
+        let (bare, atCode) = Self.stripAt(desc)
+        let started = end.isEmpty && viewingToday
+            ? startedEdit(desc: bare, project: project.isEmpty ? atCode : project, at: Self.todayAt(start) ?? Date())
+            : nil
         act("/api/fill", dated(Bodies.fill(desc: desc, start: start, end: end, project: project)),
-            offline: end.isEmpty ? nil : "fill \(desc)",
-            onOk: { [weak self] d in
-                guard end.isEmpty, d.bool("running") else { return }
-                let p = d.string("project")
-                self?.showStarted(desc: Self.stripAt(desc).0, project: p.isEmpty ? project : p,
-                                  at: Self.todayAt(start) ?? Date())
-            }) { d in
+            offline: end.isEmpty ? nil : "fill \(desc)", edit: started) { d in
             d.bool("running") ? "▶ started" + (d.string("project").isEmpty ? "" : " → " + d.string("project")) + " ✓" : "saved ✓" }
     }
     func edit(_ r: TimelineRow, desc: String, start: String, end: String, project: String) {
@@ -430,10 +554,12 @@ final class JanusStore: ObservableObject {
         requestDefaultScroll()
         // Resumed from a past day: the new timer runs today, so go there.
         act("/api/fill", Bodies.fill(desc: r.desc, start: now, end: "", project: r.project),
+            edit: viewingToday ? startedEdit(desc: r.desc, project: r.project, at: Date()) : nil,
             onOk: { [weak self] _ in
-                guard let self else { return }
-                if self.dayOffset != 0 { self.dayOffset = 0; return }
-                self.showStarted(desc: r.desc, project: r.project, at: Date()) }) { _ in
+                guard let self, self.dayOffset != 0 else { return }
+                self.dayOffset = 0
+                if let c = self.dayCache[self.expectedDate(0)] { self.show(c) }
+            }) { _ in
             "▶ resumed" + (r.project.isEmpty ? "" : " → " + r.project) + " ✓" }
     }
     func split(_ r: TimelineRow, mode: String) {
@@ -448,11 +574,11 @@ final class JanusStore: ObservableObject {
         if r.isEvent {
             // Calendar event (2026-10-25): Google-hosted ones are deleted from the
             // calendar, Outlook ones hidden from janus (read-only from here).
-            act("/api/delete-event", dated(Bodies.deleteEvent(r))) { d in
+            act("/api/delete-event", dated(Bodies.deleteEvent(r)), edit: .removed(key: r.listKey)) { d in
                 (d.string("mode") == "deleted" ? "deleted from calendar: " : "hidden: ") + r.title + " ✓" }
             return
         }
-        act("/api/delete", dated(["id": r.id])) { _ in "deleted " + r.desc + " ✓" }
+        act("/api/delete", dated(["id": r.id]), edit: .removed(key: r.listKey)) { _ in "deleted " + r.desc + " ✓" }
     }
 
     // ── optimistic start (2026-10-25: "when new time entry created, if it is
@@ -462,10 +588,11 @@ final class JanusStore: ObservableObject {
     /// "stop", and any 3-4 digit run (a trailing start time; mobile.py's
     /// _is_plain_switch uses the same test). /d and batches reconcile on reload.
     static func optimisticStart(_ t: String, now: Date) -> (String, String, Date)? {
-        guard let (raw, at) = parseStart(t, now: now) else { return nil }
+        // Shown before the server answers now (2026-12-15), so only for what
+        // run_command certainly routes to "start a timer named this".
+        guard OptimisticEdit.isPlainStart(t), let (raw, at) = parseStart(t, now: now) else { return nil }
         let (desc, project) = stripAt(raw)
-        if desc.isEmpty || desc.lowercased() == "stop" || desc.hasSuffix(" /d") { return nil }
-        if desc.range(of: #"\d{3,4}"#, options: .regularExpression) != nil { return nil }
+        if desc.isEmpty || desc.lowercased() == "stop" { return nil }
         return (desc, project, at)
     }
     /// "coffee @epcn" → ("coffee", "epcn"). The server resolves the code; this
@@ -478,25 +605,6 @@ final class JanusStore: ObservableObject {
         }
         return (words.joined(separator: " "), project)
     }
-    /// Put the just-started timer on screen now: the previous running row
-    /// stops at `at`, a placeholder running row (id "pending-…", inert until
-    /// the reload swaps in the real Toggl entry) makes `running` non-nil.
-    func showStarted(desc: String, project: String, at: Date) {
-        let now = Self.hhmm(at)
-        var out = rows.map { x -> TimelineRow in
-            guard x.running else { return x }
-            var y = x; y.running = false; y.end = now; return y
-        }
-        var r = TimelineRow(type: "entry")
-        r.id = "pending-" + UUID().uuidString; r.desc = desc; r.project = project
-        // Local palette, not a scan of today's rows (2026-11-12: JM "janus
-        // color should be a local hashmap lookup and instantaneous").
-        r.color = ProjectColors.hex(for: project)
-        r.start = now; r.end = "now"; r.running = true
-        out.append(r)
-        rows = out
-    }
-
     func projectCodes() async -> [String] {
         if case .ok(let j) = await api.get(base + "/api/projects") { return Parsers.projectCodes(j) }
         return []
@@ -605,7 +713,7 @@ extension JanusStore {
     }
 
     private func rowsChangedOffline(_ msg: String) {
-        rows = overlay((timeline?.rows ?? rows).filter { !$0.isLocal })
+        rows = visible((timeline?.rows ?? rows).filter { !$0.isLocal })
         Platform.haptic(.success)
         toast.show(msg)
     }

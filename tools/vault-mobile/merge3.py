@@ -56,6 +56,53 @@ def _phone_additions(base: List[str], side: List[str], keep: List[str]) -> List[
     return out
 
 
+def drop_delivered(base: str, theirs: str, delivered: str) -> Tuple[str, int]:
+    """Take out of the phone's text the lines it is re-sending from a stale
+    buffer. 2026-12-12: a put queued offline carried a base two puts behind
+    the phone's last landed one; /notes had since filed those lines into
+    Todoist and cleared the inbox, and the merge read them as newly typed and
+    put a filed request back. `delivered` is the text this phone last sent
+    that the server took. A line `theirs` adds relative to `base` which
+    `delivered` already held (beyond what `base` holds) reached ix before:
+    ix has it or has deleted it, and either way the phone must not add it
+    again. Blank lines stay. A date header stays unless every line it heads
+    was dropped. Returns (text, lines dropped); `theirs` untouched when 0."""
+    b = _nl(base).splitlines(keepends=True)
+    c = _nl(theirs).splitlines(keepends=True)
+    have: Dict[str, int] = {}
+    for ln in _nl(delivered).splitlines(keepends=True):
+        if ln.strip():
+            have[ln] = have.get(ln, 0) + 1
+    for ln in b:
+        if have.get(ln):
+            have[ln] -= 1
+    out: List[str] = []
+    dropped = 0
+    for tag, _i1, _i2, j1, j2 in SequenceMatcher(None, b, c, autojunk=False).get_opcodes():
+        if tag == "equal":
+            out.extend(c[j1:j2])
+            continue
+        run = c[j1:j2]
+        gone = [False] * len(run)
+        for k, ln in enumerate(run):
+            if ln.strip() and not _DATE_HDR.match(ln) and have.get(ln):
+                have[ln] -= 1
+                gone[k] = True
+        for k, ln in enumerate(run):
+            if not (_DATE_HDR.match(ln) and have.get(ln)):
+                continue
+            end = next((m for m in range(k + 1, len(run)) if _DATE_HDR.match(run[m])), len(run))
+            under = range(k + 1, end)
+            if any(gone[m] for m in under) and not any(run[m].strip() and not gone[m] for m in under):
+                have[ln] -= 1
+                gone[k] = True
+        dropped += sum(gone)
+        out.extend(ln for k, ln in enumerate(run) if not gone[k])
+    if not dropped:
+        return theirs, 0
+    return "".join(out), dropped
+
+
 def merge3(base: str, ours: str, theirs: str, ours_label: str = "ix", theirs_label: str = "phone",
            info: Optional[dict] = None) -> Tuple[str, bool]:
     """Returns (merged_text, had_conflict). Output always ends in a newline.

@@ -44,8 +44,17 @@ server never saw falls back to the phone's text winning. Responses carry
 `sha` and `body` (the file as written) so the phone adopts the merged text
 without waiting for the next manifest. The ledger
 `~/.config/vault-mobile/appends.json` is `{"ids": [...], "last": {"<device>
-<target>": sha}}`. All in-place writes take one lock and invalidate the
-manifest cache.
+<target>": sha}}`, plus `sent` (sha of the text that device last sent,
+merged or not) and `adopted` (when it was last handed text it did not
+write). All in-place writes take one lock and invalidate the manifest cache.
+
+Stale resend (2026-12-12): a put queued offline can carry a base older than
+the phone's last landed put. Lines it adds relative to that base which the
+`sent` text already held were delivered before; if `/notes` has since filed
+and deleted them they must not return, so the server drops them before the
+replace or merge (`filtered: n` in the response, `drop_delivered` in
+merge3.py). Skipped for a put created after the device fetched newer text,
+so the same words typed again still land.
 
 ## Capture contract
 

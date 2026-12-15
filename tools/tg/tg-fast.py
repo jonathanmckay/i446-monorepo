@@ -438,6 +438,53 @@ def cmd_create_range(desc, project, tags, start_t, end_t):
     return out
 
 
+# A backdated start shortens whatever it lands on by deleting the entry and
+# creating it again with an earlier end. The copy was built from toggl_cli's
+# one-line text, which has no tags, so it came back untagged (2026-12-14:
+# "1705 bball" over a running hiit #其他人 left hiit 16:40-17:04 with no tag).
+# The tags are now read from the entry itself BEFORE it is deleted and handed
+# to `create` as --tag. (toggl_api.trim_range, the range path, always did.)
+
+def _running_tags(entry_id):
+    """Tag names of the running entry `entry_id`, or None when they cannot be
+    read. `current --json` is the shared cache: no extra Toggl request."""
+    try:
+        cur = json.loads(_run_cli("current", "--json") or "{}")
+        if isinstance(cur, dict) and str(cur.get("id")) == str(entry_id):
+            return [str(t) for t in cur.get("tags") or []]
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _entry_tags(entry_id):
+    """Tag names of one of today's completed entries, or None when unreadable."""
+    try:
+        for e in _toggl_api().get_entries() or []:
+            if str(e.get("id")) == str(entry_id):
+                return [str(t) for t in e.get("tags") or []]
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def _recreate_shorter(entry_id, desc, start_s, trim_end, proj, tags, results):
+    """Replace entry `entry_id` with a copy ending at `trim_end`, keeping its
+    project and tags. `tags` None = they could not be read: the trim still
+    happens (the new entry needs the room) and the output says so."""
+    _run_cli("delete", entry_id)
+    create_args = ["create", desc, start_s, trim_end]
+    if proj:
+        create_args.append(proj)
+    for tag in tags or []:
+        create_args.extend(["--tag", tag])
+    _run_cli(*create_args)
+    results.append("Trimmed: %s %s-%s @%s" % (desc, start_s, trim_end, proj or ""))
+    if tags is None:
+        results.append("warn: could not read the tags of %s %s-%s; retag it if it had any"
+                       % (desc, start_s, trim_end))
+
+
 def _trim_overlapping(back_min, results):
     """Find and trim any completed entries that overlap the backdate time."""
     today_out = _run_cli("today")
@@ -457,12 +504,8 @@ def _trim_overlapping(back_min, results):
             entry_id = id_match.group(1)
             trim_end_min = back_min - 1
             trim_end = "%02d:%02d" % (trim_end_min // 60, trim_end_min % 60)
-            _run_cli("delete", entry_id)
-            create_args = ["create", e_desc, start_s, trim_end]
-            if e_proj:
-                create_args.append(e_proj)
-            _run_cli(*create_args)
-            results.append("Trimmed: %s %s-%s @%s" % (e_desc, start_s, trim_end, e_proj))
+            _recreate_shorter(entry_id, e_desc, start_s, trim_end, e_proj,
+                              _entry_tags(entry_id), results)
 
 
 def cmd_backdated(backtime, desc, project, tags):
@@ -484,6 +527,7 @@ def cmd_backdated(backtime, desc, project, tags):
         old_desc = desc_match.group(1).strip() if desc_match else None
         old_proj = desc_match.group(2) if desc_match and desc_match.group(2) else None
 
+        old_tags = _running_tags(old_id) if old_id else None   # before the stop: afterwards nothing is "current"
         stop_out = _run_cli("stop")
         results.append(stop_out)
 
@@ -493,12 +537,8 @@ def cmd_backdated(backtime, desc, project, tags):
             old_min = old_h * 60 + old_m
             if old_min < back_min:
                 trim_end = "%02d:%02d" % ((back_min - 1) // 60, (back_min - 1) % 60)
-                _run_cli("delete", old_id)
-                create_args = ["create", old_desc or "unknown", old_start, trim_end]
-                if old_proj:
-                    create_args.append(old_proj)
-                _run_cli(*create_args)
-                results.append("Trimmed: %s %s-%s @%s" % (old_desc, old_start, trim_end, old_proj or ""))
+                _recreate_shorter(old_id, old_desc or "unknown", old_start, trim_end, old_proj,
+                                  old_tags, results)
 
     # Also trim any completed entries that overlap the backdate time
     _trim_overlapping(back_min, results)

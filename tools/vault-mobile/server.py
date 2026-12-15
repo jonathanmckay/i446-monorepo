@@ -57,7 +57,7 @@ from flask import Flask, Response, abort, g, jsonify, request, send_file
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from manifest import ManifestService, SubsetTooLarge  # noqa: E402
-from merge3 import merge3  # noqa: E402
+from merge3 import drop_delivered, merge3  # noqa: E402
 
 VAULT = Path(os.environ.get("VAULT_MOBILE_VAULT", Path.home() / "vault"))
 TOKENS_FILE = Path(os.environ.get("VAULT_MOBILE_TOKENS", Path.home() / ".config" / "vault-mobile" / "tokens.json"))
@@ -221,6 +221,7 @@ def file():
     sha = hashlib.sha256(data).hexdigest()
     if rel in APPEND_TARGETS:
         _snapshot(rel, data, sha)
+        _note_adopted(rel, sha)
     resp = Response(data, mimetype="text/markdown; charset=utf-8")
     resp.headers["X-Sha256"] = sha
     resp.headers["X-Manifest-Sha256"] = entry["h"]  # differs if an agent wrote mid-sync; client re-pulls
@@ -301,14 +302,48 @@ def drop():
 
 def _load_ledger() -> dict:
     """{"ids": [capture ids applied], "last": {"<device> <target>": sha of
-    the last put that device made}}. Older files were a bare id list."""
+    the last put that device made, when it landed as sent}, "sent": {same
+    key: sha of the last text that device sent, landed as sent or not},
+    "adopted": {same key: ISO time the device was last handed text it did
+    not write}}. Older files were a bare id list, or had no sent/adopted."""
     try:
         j = json.loads(APPEND_LEDGER.read_text())
     except (OSError, ValueError):
-        return {"ids": set(), "last": {}}
+        return {"ids": set(), "last": {}, "sent": {}, "adopted": {}}
     if isinstance(j, list):
-        return {"ids": set(j), "last": {}}
-    return {"ids": set(j.get("ids", [])), "last": dict(j.get("last", {}))}
+        return {"ids": set(j), "last": {}, "sent": {}, "adopted": {}}
+    return {"ids": set(j.get("ids", [])), "last": dict(j.get("last", {})),
+            "sent": dict(j.get("sent", {})), "adopted": dict(j.get("adopted", {}))}
+
+
+def _note_adopted(target: str, sha: str) -> None:
+    """The device just fetched an append target. If that is not the text it
+    last sent, its buffer now starts from the server's copy, and a put it
+    creates from here on is fresh typing, not a stale resend (_stale_resend)."""
+    key = f"{g.device} {target}"
+    with _edit_lock:
+        ledger = _load_ledger()
+        if ledger["sent"].get(key) in (None, sha):
+            return
+        ledger["adopted"][key] = datetime.now().isoformat(timespec="seconds")
+        _save_ledger(ledger["ids"], ledger["last"], ledger["sent"], ledger["adopted"])
+
+
+def _stale_resend(ledger: dict, key: str, target: str, cur_sha: str, created: datetime) -> Optional[bytes]:
+    """The text this device last sent, when the incoming put may be re-sending
+    parts of it from a stale buffer: the file has moved on from that text and
+    the put was created before the device was handed anything newer."""
+    sent = ledger["sent"].get(key)
+    if not sent or sent == cur_sha:
+        return None
+    adopted = ledger["adopted"].get(key)
+    if adopted:
+        try:
+            if created > datetime.fromisoformat(adopted):
+                return None
+        except ValueError:
+            pass
+    return _snapshot_read(target, sent)
 
 
 def _append_ledger() -> set:
@@ -428,15 +463,32 @@ def _put_locked(target: str, cid: str, body: str, base_sha: str, created: dateti
         return jsonify({"error": f"read failed: {e}"}), 500
     cur_sha = hashlib.sha256(cur).hexdigest()
     new_bytes = body.encode("utf-8")
+    raw_bytes = new_bytes                 # the phone's text exactly as sent
     last_key = f"{g.device} {target}"
     out = {"ok": True, "path": target, "existing": False, "put": True}
     if new_bytes == cur:
         seen.add(cid)
-        _save_ledger(seen, ledger["last"])
+        ledger["sent"][last_key] = cur_sha
+        _save_ledger(seen, ledger["last"], ledger["sent"], ledger["adopted"])
         out.update(unchanged=True, sha=cur_sha)
         return jsonify(out)
     conflict = None
     how = ""
+    # Lines this phone already delivered, re-sent from a stale buffer, come
+    # out before the text is written or merged (2026-12-12: a request /notes
+    # had filed into Todoist and deleted came back with a queued put).
+    filtered = 0
+    delivered = _stale_resend(ledger, last_key, target, cur_sha, created) if cur and base_sha else None
+    if delivered is not None:
+        base_bytes = cur if base_sha == cur_sha else _snapshot_read(target, base_sha)
+        if base_bytes is not None:
+            body, filtered = drop_delivered(base_bytes.decode("utf-8", "replace"), body,
+                                            delivered.decode("utf-8", "replace"))
+    if filtered:
+        new_bytes = body.encode("utf-8")   # the text as sent is snapshotted below
+        out["filtered"] = filtered
+        how = f", {filtered} already-delivered line(s) not re-added"
+    sent_sha = hashlib.sha256(raw_bytes).hexdigest()
     if cur and base_sha and base_sha != cur_sha and ledger["last"].get(last_key) != cur_sha:
         arc = VAULT / "z_ibx" / "archive" / created.strftime("%Y-%m")
         arc.mkdir(parents=True, exist_ok=True)
@@ -450,7 +502,7 @@ def _put_locked(target: str, cid: str, body: str, base_sha: str, created: dateti
                                         body, ours_label="ix", theirs_label=g.device, info=info)
             new_bytes = merged.encode("utf-8")
             out["merged"] = True
-            how = ", merged with conflict markers" if conflicted else ", merged"
+            how += ", merged with conflict markers" if conflicted else ", merged"
             if conflicted:
                 out["conflicted"] = True
             if info.get("lossy"):
@@ -459,7 +511,7 @@ def _put_locked(target: str, cid: str, body: str, base_sha: str, created: dateti
                 out["lossy"] = True
                 how += " (lossy: stale phone lines dropped)"
         else:
-            how = ", base unknown: phone text kept, server copy archived"
+            how += ", base unknown: phone text kept, server copy archived"
     tmp = path.with_name("." + path.name + ".tmp")
     tmp.write_bytes(new_bytes)
     os.replace(tmp, path)
@@ -471,12 +523,19 @@ def _put_locked(target: str, cid: str, body: str, base_sha: str, created: dateti
     # carries the old base, and treating that as a strict successor replaced
     # the merge with the stale buffer (2026-12-05: an o314 fragment and a draft
     # email vanished from new-notes). Forget it, so that put merges again.
-    if conflict:
+    # `sent` is the phone's own text either way: what a later queued put is
+    # compared against (_stale_resend). A file that differs from it is text
+    # the response hands the phone, so later puts are fresh from now on.
+    ledger["sent"][last_key] = sent_sha
+    if conflict or filtered:
         ledger["last"].pop(last_key, None)
+        _snapshot(target, raw_bytes, sent_sha)
+        ledger["adopted"][last_key] = datetime.now().isoformat(timespec="seconds")
     else:
         ledger["last"][last_key] = sha
-    _save_ledger(seen, ledger["last"])
-    _snapshot_prune(target, set(ledger["last"].values()) | {sha, cur_sha})
+        ledger["adopted"].pop(last_key, None)
+    _save_ledger(seen, ledger["last"], ledger["sent"], ledger["adopted"])
+    _snapshot_prune(target, set(ledger["last"].values()) | set(ledger["sent"].values()) | {sha, cur_sha})
     manifests.invalidate()
     log.info("put %s -> %s (%d bytes%s)", g.device, target, len(new_bytes), how)
     out.update(sha=sha, body=new_bytes.decode("utf-8", "replace"))
@@ -485,12 +544,17 @@ def _put_locked(target: str, cid: str, body: str, base_sha: str, created: dateti
     return jsonify(out), 201
 
 
-def _save_ledger(seen: set, last: Optional[dict] = None) -> None:
-    if last is None:
-        last = _load_ledger()["last"]
+def _save_ledger(seen: set, last: Optional[dict] = None, sent: Optional[dict] = None,
+                 adopted: Optional[dict] = None) -> None:
+    if last is None or sent is None or adopted is None:
+        old = _load_ledger()
+        last = old["last"] if last is None else last
+        sent = old["sent"] if sent is None else sent
+        adopted = old["adopted"] if adopted is None else adopted
     try:
         APPEND_LEDGER.parent.mkdir(parents=True, exist_ok=True)
-        APPEND_LEDGER.write_text(json.dumps({"ids": sorted(seen), "last": last}))
+        APPEND_LEDGER.write_text(json.dumps({"ids": sorted(seen), "last": last, "sent": sent,
+                                             "adopted": adopted}))
     except OSError:
         pass
 

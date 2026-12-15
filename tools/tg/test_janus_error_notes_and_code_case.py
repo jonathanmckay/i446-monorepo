@@ -84,3 +84,74 @@ def test_project_codes_ignore_case():
     assert J._fix_project_codes("call @家 @m5x2", known) == ("call @家 @m5x2", [], [])
     # a near miss in the wrong case is still fixed, and still reported
     assert J._fix_project_codes("sync @M5X", known) == ("sync @m5x2", [("M5X", "m5x2")], [])
+
+
+# ── 12/14: a waiting Microsoft sign-in is a state that needs JM, not a crash ──
+
+SIGNIN = ("outlook fetch failed: not calling calendar/ListCalendarView: a Microsoft sign-in tab is "
+          "already waiting in a browser (https://login.microsoftonline.com/72f988bf/oauth2/v2.0/authorize?"
+          "client_id=abc&state=%s...) - finish that sign-in instead of opening another")
+
+
+def _notes(tmp_path, monkeypatch, text="note: header\n"):
+    notes = tmp_path / "new-notes.md"
+    notes.write_text(text)
+    monkeypatch.setattr(J, "ERROR_NOTES", notes)
+    monkeypatch.setattr(J, "ERROR_NOTES_FORCE", True)
+    monkeypatch.setattr(J, "_ERROR_NOTED", {})
+    monkeypatch.setattr(J, "_OUTLOOK_SIGNIN_TOLD", False)
+    monkeypatch.setattr(J.HIST, "items", ["1717-1752 unsure @infra"])
+    monkeypatch.setattr(J.HIST, "added_at", J.time.monotonic())      # typed just now: still not blamed
+    return notes
+
+
+def test_waiting_signin_is_one_needs_you_line_until_it_clears(tmp_path, monkeypatch):
+    notes = _notes(tmp_path, monkeypatch)
+    monkeypatch.setattr(J.gcal_client, "list_events", lambda *a, **k: [])
+    state = {"n": 0, "fail": True}
+
+    def outlook(*a, **k):
+        state["n"] += 1
+        if state["fail"]:
+            raise RuntimeError(SIGNIN % ("x%dy" % state["n"]))
+        return []
+
+    monkeypatch.setattr(J.outlook_client, "list_events", outlook)
+    J.STATE.flash = ""
+    J.fetch_gcal()
+    assert J.STATE.flash == J.SIGNIN_NOTE and not J._FLASH_FAIL.search(J.STATE.flash)   # not an error flash
+    J.STATE.flash = ""
+    for _ in range(3):                                   # hourly refreshes while it waits
+        monkeypatch.setattr(J, "_ERROR_NOTED", {})      # (an hour passed)
+        J.fetch_gcal()
+    assert J.STATE.flash == ""                          # told once, then quiet
+    lines = notes.read_text().splitlines()
+    assert len(lines) == 2, lines
+    assert lines[1].startswith("janus needs you ") and lines[1].endswith(J.SIGNIN_NOTE)
+    assert "last typed" not in lines[1] and "janus error" not in lines[1]
+
+    state["fail"] = False                               # JM finished the sign-in
+    J.fetch_gcal()
+    state["fail"] = True                                # a new episode, the old line still in new-notes
+    J.fetch_gcal()
+    assert J.STATE.flash == J.SIGNIN_NOTE               # told again on screen
+    assert len(notes.read_text().splitlines()) == 2     # but new-notes already says so
+    notes.write_text("note: header\n")                  # /notes cleared it, sign-in still waiting
+    J.fetch_gcal()
+    assert len(notes.read_text().splitlines()) == 1     # same episode: not written again
+
+
+def test_old_crash_style_signin_lines_suppress_the_new_one(tmp_path, monkeypatch):
+    old = "janus error 12-14 09:19: outlook err: " + SIGNIN % "aaa" + "  (last typed: 0900 standup @i9)\n"
+    notes = _notes(tmp_path, monkeypatch, "note: header\n" + old)
+    J._outlook_fetch_failed(RuntimeError(SIGNIN % "bbb"))
+    assert notes.read_text() == "note: header\n" + old
+
+
+def test_other_outlook_failures_are_still_errors_and_urls_do_not_defeat_dedup(tmp_path, monkeypatch):
+    notes = _notes(tmp_path, monkeypatch)
+    J._outlook_fetch_failed(RuntimeError("outlook fetch failed: agency timeout at https://x.example/a1b"))
+    monkeypatch.setattr(J, "_ERROR_NOTED", {})
+    J._outlook_fetch_failed(RuntimeError("outlook fetch failed: agency timeout at https://x.example/zzq"))
+    lines = notes.read_text().splitlines()
+    assert len(lines) == 2 and lines[1].startswith("janus error ") and "outlook err:" in lines[1]

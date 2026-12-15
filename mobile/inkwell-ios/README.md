@@ -63,8 +63,11 @@ ledger makes it idempotent), running entry → stop + log, calendar event →
 convert to a Toggl entry, gap → fill sheet (all three reveal-then-tap). Swipe
 left on an entry: full swipe → resume; reveal → edit · split (one sheet:
 desc/time/project + split ▲/▼) · delete (confirmed; not running/logged).
-Already-logged rows are inert on the right. A started timer shows in the timer
-card at once (placeholder until the reload). Rows show 分 only when recorded. Header **+** starts something "now".
+Already-logged rows are inert on the right. Every write draws its effect when
+the gesture fires (`OptimisticEdit` in InkwellCore, 2026-12-15: ✓ on log, the
+timer card on start / stop, the row gone on delete) and takes it back if the
+server refuses; writes go out one at a time, in order, and the reload after
+them paints the lite pass (~0.25 s) before the full one. Rows show 分 only when recorded. Header **+** starts something "now".
 
 **janus Neon tabs (2026-12-12)** — a chip strip under the header: janus, then
 every Neon sheet (the TUI's ^T tabs). A sheet replaces the timeline with a web
