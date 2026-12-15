@@ -8,7 +8,11 @@
     "get tasks to 80": {
       "todoist_id": "6j9V5jrcMh6jChg2",
       "minutes": 50
+    },
+    "finish f694 so it's not pending this week": {
+      "todoist_id": "6j9Vph3HwMFG9GPr",
+      "minutes": 20
     }
   },
-  "last_sync": "2026-12-14T14:00:09.743092-08:00"
+  "last_sync": "2026-12-14T16:00:04.432399-08:00"
 }
