@@ -1,10 +1,5 @@
 {
   "version": 1,
-  "tasks": {
-    "finish f694 so it's not pending this week": {
-      "todoist_id": "6j9Vph3HwMFG9GPr",
-      "minutes": 20
-    }
-  },
-  "last_sync": "2026-12-15T03:55:02.381681-08:00"
+  "tasks": {},
+  "last_sync": "2026-12-15T04:00:07.859484-08:00"
 }
