@@ -2950,6 +2950,19 @@ for t in unique:
         _em0 = re.search(r'(\s*(?:\(\d*\)|\[[\d.+]*(?:/m)?\]|\{\d*\}))+\s*$', display)
         _cut0 = _em0.start() if _em0 else len(display)
         display = display[:_cut0].rstrip() + ' \u2709' + str(_bd['count']) + ('\u2022' if _bd.get('dot') else '') + display[_cut0:]
+    # Texts (2026-12-15): the Messages unread count rides on ibx s897 as m:N
+    # (inbox_counts.imsg_label_for owns which cards and when), after the
+    # envelope and ahead of the estimates. Its own lookup, so it still shows
+    # when the Gmail ping behind the envelope failed.
+    if _ibx_badges and not is_ritual:
+        try:
+            _ml = _ic.imsg_label_for(clean, _ibx_badges)
+        except Exception:
+            _ml = ''
+        if _ml:
+            _em1 = re.search(r'(\s*(?:\(\d*\)|\[[\d.+]*(?:/m)?\]|\{\d*\}))+\s*$', display)
+            _cut1 = _em1.start() if _em1 else len(display)
+            display = display[:_cut1].rstrip() + ' ' + _ml + display[_cut1:]
     # -1ibx ritual card (2026-11-15): Slack total across the inbox habits
     # (inbox_counts.card_badge; all comms later). Ritual cards carry no
     # estimates, so a plain append, like the -1g prefill above.

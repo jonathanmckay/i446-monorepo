@@ -254,14 +254,37 @@ def badge_text(rec: dict | None) -> str:
 # search for numbers"). Was the e/s sums over ibx s897, ibx m5x2 and slack m5x2 (2026-11-22);
 # i9 Slack is back in.
 RITUAL_HABITS: tuple[tuple[str, str], ...] = (
-    ("ibx m5x2", "em"), ("ibx s897", "e个"), ("slack m5x2", "sm"), ("slack i9", "si"),
+    ("ibx m5x2", "em"), ("ibx s897", "e个"), ("imsg", "m"), ("slack m5x2", "sm"), ("slack i9", "si"),
 )
+
+# Apple Messages (2026-12-15): not a habit of its own. imsg_badge_count.py on
+# Ix reads the unread count off the Messages Dock badge (no chat.db: Full Disk
+# Access is ruled out there) and writes it as the record "imsg" in its own
+# snapshot file. It is the `m` label on the -1ibx card above and rides along
+# on the habit cards listed here. Display only: the badge is unread-on-Ix, a
+# looser test than ibx's own "not yet handled", so it never closes a habit.
+IMSG_KEY = "imsg"
+IMSG_LABEL = "m"
+IMSG_HABITS: frozenset[str] = frozenset({"ibx s897"})
+
+
+def imsg_label_for(name: str, badges: dict[str, dict]) -> str:
+    """'m:2' for a card that carries the texts count, '' otherwise (another
+    card, no fresh record, failed read). Independent of the card's own badge:
+    it shows even when that inbox's ping failed."""
+    if not badges or norm(name.replace("\U0001F608", " ")) not in IMSG_HABITS:
+        return ""
+    rec = badges.get(IMSG_KEY)
+    if not rec or not rec.get("ok"):
+        return ""
+    return "%s:%d" % (IMSG_LABEL, int(rec["count"]))
 
 
 def card_badge(name: str, badges: dict[str, dict]) -> str:
     """Badge for any dtd card name (annotations already stripped).
 
-    An inbox habit gets its own count. The -1ibx ritual card gets each
+    An inbox habit gets its own count, plus the texts count on the cards in
+    IMSG_HABITS ('\u27093 m:2'). The -1ibx ritual card gets each
     RITUAL_HABITS inbox under its label. An inbox no host reports, or whose
     ping failed, is left out: with separate counts nothing is summed, so a
     missing part can no longer pass for a full total (the reason the old sum
@@ -275,7 +298,7 @@ def card_badge(name: str, badges: dict[str, dict]) -> str:
                                      "\u2022" if badges[h].get("dot") else "")
                         for h, label in RITUAL_HABITS
                         if h in badges and badges[h].get("ok"))
-    return badge_text(badges.get(key))
+    return " ".join(x for x in (badge_text(badges.get(key)), imsg_label_for(key, badges)) if x)
 
 
 def zero_habits(snap: dict) -> list[str]:
