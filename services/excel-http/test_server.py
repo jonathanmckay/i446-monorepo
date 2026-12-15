@@ -205,7 +205,7 @@ class TestExplicitSaveWatchdog:
         assert "time.sleep(SAVE_INTERVAL)" in src, (
             "save_loop must force a save periodically, not just once at startup"
         )
-        assert "with EXCEL_LOCK:" in src, (
+        assert "with side_lock():" in src, (
             "save_loop must serialize its save call with other Excel-touching "
             "requests via EXCEL_LOCK"
         )
@@ -587,7 +587,7 @@ def test_save_loop_survives_a_save_timeout():
         return 0, "", ""
 
     ns = {"time": type("T", (), {"sleep": staticmethod(sleep)}), "SAVE_INTERVAL": 0,
-          "EXCEL_LOCK": threading.Lock(), "save_workbook": save_workbook,
+          "side_lock": threading.Lock, "save_workbook": save_workbook,
           "ensure_events_on": lambda: None, "ping_macro": lambda: None,
           "recalc_guard": lambda: "ok", "sys": __import__("sys")}
     exec(textwrap.dedent(_load_func_source("save_loop")), ns)
@@ -619,7 +619,7 @@ def test_save_loop_runs_the_recalc_guard_and_survives_its_failure():
         return "STALE 1099.0 1382.0"
 
     ns = {"time": type("T", (), {"sleep": staticmethod(sleep)}), "SAVE_INTERVAL": 0,
-          "EXCEL_LOCK": threading.Lock(), "save_workbook": lambda: (0, "", ""),
+          "side_lock": threading.Lock, "save_workbook": lambda: (0, "", ""),
           "ensure_events_on": lambda: None, "ping_macro": lambda: None,
           "recalc_guard": guard, "sys": __import__("sys")}
     exec(textwrap.dedent(_load_func_source("save_loop")), ns)

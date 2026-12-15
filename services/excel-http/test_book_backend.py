@@ -310,3 +310,24 @@ def test_a_failed_batch_leaves_no_index_behind(bk, monkeypatch):
         bk._run_write("/batch_write", {"sheet": "0分", "date": bk.md, "writes": [{"col": "P", "value": 1},
                                                                                {"col": "Q", "value": 2}]})
     assert not bk.CHAIN_INDEX and not bk.IDEM_INDEX and not bk.APPLIED
+
+
+def test_a_book_write_does_not_wait_behind_a_hung_excel_mirror(bk):
+    """2026-12-14: Excel hung on AppleEvents; the mirror held the lock book
+    writes take through its osascript timeouts, and `/out 10` came back
+    "queued, Excel is not answering" although the write needs no Excel."""
+    import threading
+    bk.QUEUE_ENABLED = True
+    bk.INTENTS = bk.intents_store.Intents(str(bk.tmp / "intents.jsonl"))
+    assert bk.side_lock() is not bk.EXCEL_LOCK
+    out = {}
+
+    def write():
+        out["r"] = bk.queued_write("/append", {"sheet": "0分", "col": "R", "date": bk.md,
+                                              "value": "+4", "rid": "hung"})
+    with bk.side_lock():                       # the mirror, stuck in osascript
+        t = threading.Thread(target=write, daemon=True)
+        t.start()
+        t.join(5)
+        assert not t.is_alive(), "the book write waited on the mirror's lock"
+    assert out["r"][0] == 200 and out["r"][1]["ok"]

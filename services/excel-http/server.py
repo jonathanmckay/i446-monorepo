@@ -49,9 +49,23 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.18.1"
+VERSION = "1.18.2"
 ADDR = ("127.0.0.1", 9876)
 EXCEL_LOCK = threading.Lock()  # serialize actual Excel/osascript calls across threads
+# Book primary: a write never touches Excel, so it must not wait behind one
+# that does. The mirror, the save loop and a read forced to Excel take this
+# lock instead, and EXCEL_LOCK then only orders book commits. 2026-12-14: Excel
+# hung on AppleEvents, the mirror held EXCEL_LOCK through its 15 s timeouts and
+# a book write (/out) was reported "queued, Excel is not answering".
+EXCEL_SIDE_LOCK = threading.Lock()
+
+
+def side_lock() -> threading.Lock:
+    """The lock for background Excel work: its own under the book, EXCEL_LOCK
+    while Excel is primary (there it must exclude the request path)."""
+    return EXCEL_SIDE_LOCK if BOOK_PRIMARY else EXCEL_LOCK
+
+
 TIMEOUT = 15  # osascript hard timeout
 WORKBOOK = "Neon分v12.2.xlsx"
 # Regression (2026-07-19, 07-20, 08-13, 08-14/15): every /write and /append
@@ -434,7 +448,7 @@ def save_loop() -> None:
         # co-authoring upload stopped at 13:26, so the web copy went stale while
         # the daemon looked healthy. A failed pass just waits for the next one.
         try:
-            with EXCEL_LOCK:
+            with side_lock():
                 rc, _, err = save_workbook()
                 ensure_events_on()
                 try:
@@ -1788,7 +1802,7 @@ def mirror_pass() -> int:
     n = 0
     for e, after_pos in todo:
         try:
-            with EXCEL_LOCK:
+            with side_lock():
                 ok = mirror_cell(e)
         except Exception as ex:  # noqa: BLE001 — timeouts included: retry next pass
             _mirror_error(f"{type(ex).__name__}: {ex}")
@@ -2162,6 +2176,7 @@ class Handler(BaseHTTPRequestHandler):
                 status, result = queued_write(self.path, body)
                 return self._send(status, result)
             else:
+                excel_read = False
                 with EXCEL_LOCK:
                     if QUEUE_ENABLED and INTENTS is not None:
                         # A read must not see Excel without the writes still
@@ -2180,12 +2195,19 @@ class Handler(BaseHTTPRequestHandler):
                             READ_SERVED.forced()
                         else:
                             result = READ_SERVED.answer(self.path, body)
-                    if result is None:
+                    if result is None and BOOK_PRIMARY and self.path in read_backend.PATHS:
+                        # A read Excel must answer (source "excel", or one the
+                        # book declined): not under the lock book writes need.
+                        excel_read = True
+                    elif result is None:
                         result = _run_write(self.path, body)
                         if READ_SHADOW is not None and self.path in read_backend.PATHS:
                             # Still inside EXCEL_LOCK: every write Excel holds is
                             # journaled, so the book is at the same point.
                             READ_SHADOW.judge(self.path, body, result)
+                if excel_read:
+                    with EXCEL_SIDE_LOCK:
+                        result = _run_write(self.path, body)
         except subprocess.TimeoutExpired:
             return self._send(504, {"ok": False, "error": "osascript_timeout"})
         except ExcelError as e:
