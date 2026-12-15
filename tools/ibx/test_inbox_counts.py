@@ -281,3 +281,48 @@ def test_local_slack_unread_channels_without_mentions_show_a_dot(tmp_path):
 def test_local_slack_nothing_unread_is_plain_zero(tmp_path):
     b = _local_slack(tmp_path, 0, 0)
     assert ic.card_badge("-1ibx", b) == "si:0"
+
+
+# ── Apple Messages: m:N from the Dock badge (2026-12-15) ─────────────────────
+# Full Disk Access is ruled out on Ix, so the texts count comes from the
+# Messages Dock badge (imsg_badge_count.py) as the record "imsg" in its own
+# file. JM: "integrate messages into my -1ibx and s897 ibx".
+def test_imsg_is_the_m_label_on_the_ritual_card():
+    b = {"ibx m5x2": _b(4), "ibx s897": _b(1), "imsg": _b(2), "slack m5x2": _b(0), "slack i9": _b(2)}
+    assert ic.card_badge("\U0001F608 -1ibx", b) == "em:4 e个:1 m:2 sm:0 si:2"
+    assert ic.card_badge("-1ibx", {"imsg": _b(0)}) == "m:0"
+    # a failed read is left out, never a 0
+    assert ic.card_badge("-1ibx", {"ibx m5x2": _b(4), "imsg": _b(3, ok=False)}) == "em:4"
+
+
+def test_imsg_rides_on_ibx_s897_only():
+    b = {"ibx s897": _b(3), "ibx m5x2": _b(1), "imsg": _b(2)}
+    assert ic.card_badge("ibx s897", b) == "✉3 m:2"
+    assert ic.card_badge("ibx - s897", b) == "✉3 m:2"
+    assert ic.card_badge("ibx m5x2", b) == "✉1"
+    assert ic.card_badge("imsg", b) == "✉2"          # no such card; nothing special
+    # its own lookup: shows when the Gmail ping failed, and vice versa
+    assert ic.card_badge("ibx s897", {"ibx s897": _b(3, ok=False), "imsg": _b(2)}) == "m:2"
+    assert ic.card_badge("ibx s897", {"ibx s897": _b(3), "imsg": _b(2, ok=False)}) == "✉3"
+    assert ic.card_badge("ibx s897", {"ibx s897": _b(3)}) == "✉3"
+    assert ic.imsg_label_for("ibx s897", {}) == ""
+
+
+def test_imsg_record_never_closes_a_habit():
+    # the badge is unread-on-Ix, looser than ibx's own test: it is display
+    # only, so it is not a channel of any habit and zero_habits ignores its file
+    assert "imsg" not in ic.HABIT_CHANNELS
+    assert ic.HABIT_CHANNELS["ibx s897"] == ("gmail:gmail", "imsg")   # chat.db channel, unchanged
+    assert ic.BADGE_CHANNELS["ibx s897"] == ("gmail:gmail",)
+
+
+def test_imsg_snapshot_file_merges_with_the_main_one(tmp_path):
+    ic.write_snapshot({"ts": 1000.0, "host": "ix-local",
+                       "habits": {"ibx s897": {"count": 1, "ok": True}}}, tmp_path)
+    ic.write_snapshot({"ts": 1000.0, "host": "ix-local-imsg",
+                       "habits": {"imsg": {"count": 4, "ok": True}}}, tmp_path)
+    b = ic.read_badges(tmp_path, now=1001.0)
+    assert ic.card_badge("ibx s897", b) == "✉1 m:4"
+    # the texts file going stale drops only the m label
+    b = ic.read_badges(tmp_path, now=1000.0 + ic.MAX_AGE_S + 1)
+    assert ic.card_badge("ibx s897", b) == ""
