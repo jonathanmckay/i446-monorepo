@@ -118,3 +118,13 @@ def test_org_size_column_is_drawn_as_a_pill_and_round_trips():
     chris = next(b for b in lay["boxes"] if b["name"] == "Chris St.Amand")
     assert chris["x"] < pills[0]["x"] < chris["x"] + chris["w"] and pills[0]["y"] < chris["y"] + 10
     assert oc.to_svg(lay).count(">24<") == 1
+
+
+def test_levels_two_draws_directs_and_their_directs_only():
+    doc = ("## Current Org\n| Group | Person | Status | Note | Reports to | Org |\n|---|---|---|---|---|---|\n"
+           "| A | Josh B | | lead |  | 25 |\n| A | Deepak Jain | | DS mgmt | Josh B | 11 |\n"
+           "| A | Anup Shah | | DS | Deepak Jain |  |\n| A | Deeper Still | | x | Anup Shah |  |\n| A | Will M | | | Josh B |  |\n")
+    rows = oc.parse_table(doc)
+    assert [b["name"] for b in oc.layout(rows, "t", levels=2)["boxes"]] == ["Josh B", "Deepak Jain", "Will M"]
+    assert len(oc.layout(rows, "t")["boxes"]) == 5, "no limit by default"
+    assert [b["name"] for b in oc.layout(rows, "t", levels=1)["boxes"]] == ["Josh B"]

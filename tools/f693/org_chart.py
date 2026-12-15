@@ -137,8 +137,10 @@ def wrap_note(note: str, width: float = BOX_W) -> list[str]:
 
 
 # ── layout (shared by both outputs) ─────────────────────────────────────────
-def layout(rows: list[dict], title: str, root: str = "JM") -> dict:
-    """Positions for everything, in px. Pure: no files, no clock."""
+def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0) -> dict:
+    """Positions for everything, in px. Pure: no files, no clock. levels > 0
+    draws only that many layers below the top box (2 = directs and their
+    directs); deeper rows stay in the table and are left off the picture."""
     groups: list[str] = []
     for r in rows:
         if r["group"] not in groups:
@@ -162,7 +164,12 @@ def layout(rows: list[dict], title: str, root: str = "JM") -> dict:
         for r in [r for r in rows if r["group"] == g]:
             emoji = status_emoji(r["status"])
             boss = (r.get("boss") or reports_to(r["note"])).lower()
-            level = min(depth[boss] + 1, MAX_DEPTH) if boss in depth else 0
+            level = depth[boss] + 1 if boss in depth else 0
+            depth.setdefault(r["person"].split()[0].lower(), level)
+            depth[r["person"].lower()] = level
+            if levels and level >= levels:
+                continue
+            level = min(level, MAX_DEPTH)
             indent = INDENT * level
             note = wrap_note(r["note"], BOX_W - indent)
             h = BOX_PAD * 2 + NAME_H + LINE_H * len(note)
@@ -170,8 +177,6 @@ def layout(rows: list[dict], title: str, root: str = "JM") -> dict:
                           "name": r["person"], "note": note, "status": emoji, "level": level,
                           "org": (r.get("org") or "").strip(),
                           "fill": STATUS.get(emoji, (UNKNOWN_FILL,))[0], "group": g})
-            depth.setdefault(r["person"].split()[0].lower(), level)
-            depth[r["person"].lower()] = level
             y += h + BOX_GAP
         ch = y - col_top + PAD - BOX_GAP
         columns.append({"x": cx, "y": col_top, "w": COL_W, "h": ch,
@@ -322,11 +327,11 @@ def newest_svg(assets: Path | None = None) -> Path | None:
 
 
 def build(rows: list[dict], d: _dt.date, assets: Path | None = None, *, stem: str = "",
-          title: str = "", root: str = "JM") -> tuple[Path, Path]:
+          title: str = "", root: str = "JM", levels: int = 0) -> tuple[Path, Path]:
     """Write both files from table rows. Returns (excalidraw, svg). The weekly
     stoplight is named by date d; a named chart (stem) is a one-off such as a
     planned org and never becomes "last week's chart"."""
-    lay = layout(rows, title or f"f693 org stoplight | {d.year}.{d.month:02d}.{d.day:02d}", root)
+    lay = layout(rows, title or f"f693 org stoplight | {d.year}.{d.month:02d}.{d.day:02d}", root, levels)
     if stem:
         base = (assets or ASSETS) / stem
         exc, svg = base.with_name(base.name + ".excalidraw"), base.with_name(base.name + ".svg")
@@ -349,6 +354,8 @@ def main(argv=None) -> int:
     ap.add_argument("--stem", default="", help="file name without extension, for a one-off chart")
     ap.add_argument("--title", default="")
     ap.add_argument("--root", default="JM", help="text of the top box")
+    ap.add_argument("--levels", type=int, default=0,
+                    help="draw only this many layers below the top box (2 = directs and their directs)")
     a = ap.parse_args(argv)
     doc = Path(a.doc).read_text()
     rows = parse_table(doc, a.anchor)
@@ -363,7 +370,7 @@ def main(argv=None) -> int:
             print(f'{r["group"]:6} {r["status"]} {r["person"]:16} {r["note"]}')
         return 0
     d = _dt.date.fromisoformat(a.date) if a.date else _dt.date.today()
-    exc, svg = build(rows, d, stem=a.stem, title=a.title, root=a.root)
+    exc, svg = build(rows, d, stem=a.stem, title=a.title, root=a.root, levels=a.levels)
     print(f"{len(rows)} people → {exc}\n{' ' * (len(str(len(rows))) + 10)}{svg}")
     return 0
 
