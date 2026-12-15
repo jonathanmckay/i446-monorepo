@@ -1,5 +1,10 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-15T06:00:06.999044-08:00"
+  "tasks": {
+    "1600分": {
+      "todoist_id": "6j9gxVgGVJh5JCg6",
+      "minutes": 80
+    }
+  },
+  "last_sync": "2026-12-15T08:00:08.204839-08:00"
 }
