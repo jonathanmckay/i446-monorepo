@@ -15,8 +15,9 @@ in a pane, so the command must print nothing.
 Writes ~/vault/z_ibx/inbox-counts-<host>-imsg.json in inbox_counts' snapshot
 format with one record, "imsg"; inbox_counts.card_badge draws it as `m:N` on
 the -1ibx ritual card and after the envelope on ibx s897. A failed read, or Messages
-not running, writes nothing, so the record expires (inbox_counts.MAX_AGE_S) and the label drops
-out: never a misleading 0.
+not running, writes the record with ok false, and dtd draws m:? (a dead
+counter shows the same once its file goes stale): never a misleading 0 and
+never silently blank.
 
 The badge is only as fresh as Messages on Ix: with no Messages window open it
 sat at 5 while the phone showed 1, and matched once a window was opened
@@ -119,19 +120,21 @@ def main() -> int:
         wins, _ = via_tmux(WINDOWS_SCRIPT)
         print("badge=%r -> %r (%s); Messages windows=%r" % (out, count, why, wins))
     if count is None:
-        print(json.dumps({"failed": why if out is None else out[:200]}))
-        return 0
-    rec = {"count": count, "ok": True}
+        # Written, not skipped: dtd draws a failed record as m:? at once,
+        # where a missing file would take MAX_AGE_S to show.
+        rec = {"count": 0, "ok": False, "why": (why if out is None else out)[:200]}
+    else:
+        rec = {"count": count, "ok": True}
     try:
         prev = json.loads(path.read_text(encoding="utf-8"))
         if (prev.get("habits") == {KEY: rec}
                 and 0 <= now - float(prev.get("ts", 0)) < UNCHANGED_REWRITE_S):
-            print(json.dumps({"skipped": "unchanged", KEY: count}))
+            print(json.dumps({"skipped": "unchanged", KEY: rec}))
             return 0
     except Exception:
         pass
     _ic.write_snapshot({"ts": now, "host": host, "habits": {KEY: rec}})
-    print(json.dumps({"path": str(path), KEY: count}))
+    print(json.dumps({"path": str(path), KEY: rec}))
     return 0
 
 

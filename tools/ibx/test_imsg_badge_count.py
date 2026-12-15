@@ -1,6 +1,6 @@
 """imsg_badge_count (2026-12-15): Messages unread count from the Dock badge on
 Ix, read through the tmux server because that is what holds the Accessibility
-grant. A failed read must write nothing, never a 0."""
+grant. A failed read is written as failed (m:? in dtd), never a 0."""
 import json
 
 import imsg_badge_count as m
@@ -32,11 +32,21 @@ def test_writes_the_imsg_record(monkeypatch, tmp_path):
     assert m._ic.card_badge("-1ibx", m._ic.read_badges(tmp_path)) == "m:4"
 
 
-def test_failures_write_nothing(monkeypatch, tmp_path):
-    assert _run(monkeypatch, tmp_path, True, (None, "tmux server did not run it")) is None
-    assert _run(monkeypatch, tmp_path, True, ("execution error: not allowed (-1719)", "ok")) is None
-    # Messages quit: its Dock icon has no badge, which is not a zero
-    assert _run(monkeypatch, tmp_path, False, ("missing value", "ok")) is None
+def test_failures_write_a_failed_record(monkeypatch, tmp_path):
+    # JM 2026-12-15: "a failed read shows ? rather than nothing"
+    for running, hop in ((True, (None, "tmux server did not run it")),
+                         (True, ("execution error: not allowed (-1719)", "ok")),
+                         # Messages quit: its Dock icon has no badge, which is not a zero
+                         (False, ("missing value", "ok"))):
+        snap = _run(monkeypatch, tmp_path, running, hop)
+        rec = snap["habits"]["imsg"]
+        assert rec["ok"] is False and rec["count"] == 0 and rec["why"]
+        b = m._ic.read_badges(tmp_path)
+        assert m._ic.card_badge("-1ibx", b) == "m:?"
+        assert m._ic.card_badge("ibx s897", b) == "m:?"
+    # and it recovers on the next good read
+    _run(monkeypatch, tmp_path, True, ("2", "ok"))
+    assert m._ic.card_badge("-1ibx", m._ic.read_badges(tmp_path)) == "m:2"
 
 
 def test_unchanged_count_is_not_rewritten(monkeypatch, tmp_path):

@@ -261,23 +261,33 @@ RITUAL_HABITS: tuple[tuple[str, str], ...] = (
 # Ix reads the unread count off the Messages Dock badge (no chat.db: Full Disk
 # Access is ruled out there) and writes it as the record "imsg" in its own
 # snapshot file. It is the `m` label on the -1ibx card above and rides along
-# on the habit cards listed here. Display only: the badge is unread-on-Ix, a
+# on the habit cards listed here; an unknown count is drawn as m:?, not left out. Display only: the badge is unread-on-Ix, a
 # looser test than ibx's own "not yet handled", so it never closes a habit.
 IMSG_KEY = "imsg"
 IMSG_LABEL = "m"
 IMSG_HABITS: frozenset[str] = frozenset({"ibx s897"})
 
 
-def imsg_label_for(name: str, badges: dict[str, dict]) -> str:
-    """'m:2' for a card that carries the texts count, '' otherwise (another
-    card, no fresh record, failed read). Independent of the card's own badge:
-    it shows even when that inbox's ping failed."""
-    if not badges or norm(name.replace("\U0001F608", " ")) not in IMSG_HABITS:
+def imsg_text(badges: dict[str, dict]) -> str:
+    """'m:2', or 'm:?' when the count is unknown: the read failed, or no
+    fresh record exists at all (counter dead, file stale). JM 2026-12-15:
+    "a failed read shows ? rather than nothing ... I don't like silent
+    failures". '' only when there are no badges at all to draw."""
+    if not badges:
         return ""
     rec = badges.get(IMSG_KEY)
     if not rec or not rec.get("ok"):
-        return ""
+        return IMSG_LABEL + ":?"
     return "%s:%d" % (IMSG_LABEL, int(rec["count"]))
+
+
+def imsg_label_for(name: str, badges: dict[str, dict]) -> str:
+    """imsg_text for a card that carries the texts count, '' for any other
+    card. Independent of the card's own badge: it shows even when that
+    inbox's ping failed."""
+    if norm(name.replace("\U0001F608", " ")) not in IMSG_HABITS:
+        return ""
+    return imsg_text(badges)
 
 
 def card_badge(name: str, badges: dict[str, dict]) -> str:
@@ -294,10 +304,12 @@ def card_badge(name: str, badges: dict[str, dict]) -> str:
         return ""
     key = norm(name.replace("\U0001F608", " "))
     if "-1ibx" in key.split():
-        return " ".join("%s:%d%s" % (label, int(badges[h]["count"]),
+        # Texts are the exception to "left out": unknown shows as m:?.
+        return " ".join(imsg_text(badges) if h == IMSG_KEY else
+                        "%s:%d%s" % (label, int(badges[h]["count"]),
                                      "\u2022" if badges[h].get("dot") else "")
                         for h, label in RITUAL_HABITS
-                        if h in badges and badges[h].get("ok"))
+                        if h == IMSG_KEY or (h in badges and badges[h].get("ok")))
     return " ".join(x for x in (badge_text(badges.get(key)), imsg_label_for(key, badges)) if x)
 
 

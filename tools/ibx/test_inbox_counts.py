@@ -148,9 +148,9 @@ def test_card_badge_ritual_one_count_per_inbox():
     # and i9 Slacks; Outlook and Teams stay off this card
     badges = {"slack m5x2": _b(2), "ibx m5x2": _b(42), "ibx s897": _b(3),
               "slack i9": _b(7), "ibx i9": _b(11), "teams": _b(5)}
-    assert ic.card_badge("\U0001F608 -1ibx", badges) == "em:42 e个:3 sm:2 si:7"
+    assert ic.card_badge("\U0001F608 -1ibx", badges) == "em:42 e个:3 m:? sm:2 si:7"
     # an inbox no host reports is left out
-    assert ic.card_badge("\U0001F608 -1ibx", {"slack m5x2": _b(0)}) == "sm:0"
+    assert ic.card_badge("\U0001F608 -1ibx", {"slack m5x2": _b(0)}) == "m:? sm:0"
 
 
 def test_card_badge_ritual_matches_the_numbers_on_the_inbox_cards(tmp_path):
@@ -159,16 +159,17 @@ def test_card_badge_ritual_matches_the_numbers_on_the_inbox_cards(tmp_path):
     ok = {"gmail:gmail": True, "imsg": False, "gmail:m5c7": True, "slack:m5x2": True}
     ic.write_snapshot(ic.build_snapshot(items, ok, host="h", now=1000.0), tmp_path)
     b = ic.read_badges(tmp_path, now=1001.0)
-    assert [ic.card_badge(h, b) for h in ("ibx m5x2", "ibx s897", "slack m5x2")] == ["\u27091"] * 3
-    assert ic.card_badge("-1ibx", b) == "em:1 e个:1 sm:1"
+    assert [ic.card_badge(h, b) for h in ("ibx m5x2", "ibx s897", "slack m5x2")] == ["\u27091", "\u27091 m:?", "\u27091"]
+    assert ic.card_badge("-1ibx", b) == "em:1 e个:1 m:? sm:1"
 
 
 def test_card_badge_ritual_leaves_out_a_failed_ping():
     # separate counts, so a failed inbox drops out instead of blanking the card
-    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "ibx m5x2": _b(0, ok=False)}) == "sm:2"
-    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "slack i9": _b(0, ok=False)}) == "sm:2"
-    assert ic.card_badge("-1ibx", {"ibx i9": _b(50)}) == ""
+    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "ibx m5x2": _b(0, ok=False)}) == "m:? sm:2"
+    assert ic.card_badge("-1ibx", {"slack m5x2": _b(2), "slack i9": _b(0, ok=False)}) == "m:? sm:2"
+    assert ic.card_badge("-1ibx", {"ibx i9": _b(50)}) == "m:?"
     assert ic.card_badge("-1ibx", {}) == ""
+    # texts are the one inbox drawn when unknown (m:?), see imsg_text; nothing at all stays blank
 
 
 # ── ibx s897 badge = personal Gmail only (2026-11-21) ───────────────────────
@@ -182,7 +183,7 @@ def test_s897_badge_from_email_alone_when_imsg_unreadable(tmp_path):
     b = ic.read_badges(tmp_path, now=1010.0)
     # terminal dtd reads rec['ok'] / rec['count'] inline; card_badge is web dtd
     assert b["ibx s897"]["ok"] is True and b["ibx s897"]["count"] == 0
-    assert ic.card_badge("ibx - s897", b) == "\u27090"
+    assert ic.card_badge("ibx - s897", b) == "\u27090 m:?"
 
 
 def test_s897_unreadable_imsg_never_autocloses():
@@ -199,10 +200,10 @@ def test_s897_badge_ignores_imessages_and_blanks_on_gmail_failure(tmp_path):
     snap = ic.build_snapshot(items, {"gmail:gmail": True, "imsg": True}, host="h", now=1000.0)
     assert snap["habits"]["ibx s897"] == {"count": 3, "ok": True, "badge_count": 1, "badge_ok": True}
     ic.write_snapshot(snap, tmp_path)
-    assert ic.card_badge("ibx s897", ic.read_badges(tmp_path, now=1001.0)) == "\u27091"
+    assert ic.card_badge("ibx s897", ic.read_badges(tmp_path, now=1001.0)) == "\u27091 m:?"
     bad = ic.build_snapshot([], {"gmail:gmail": False, "imsg": True}, host="h", now=1000.0)
     ic.write_snapshot(bad, tmp_path)
-    assert ic.card_badge("ibx s897", ic.read_badges(tmp_path, now=1001.0)) == ""
+    assert ic.card_badge("ibx s897", ic.read_badges(tmp_path, now=1001.0)) == "m:?"   # no envelope; texts unknown
 
 
 # ── carry_forward / ok-first ranking (2026-12-03: slack m5x2 badge blanked
@@ -268,19 +269,19 @@ def _local_slack(tmp_path, flag, hl, now=1000.0):
 def test_local_slack_mentions_are_the_count(tmp_path):
     b = _local_slack(tmp_path, 1, 3)
     assert "dot" not in b["slack i9"]
-    assert ic.card_badge("-1ibx", b) == "si:3"
+    assert ic.card_badge("-1ibx", b) == "m:? si:3"
     assert ic.card_badge("slack i9", b) == "✉3"
 
 
 def test_local_slack_unread_channels_without_mentions_show_a_dot(tmp_path):
     b = _local_slack(tmp_path, 1, 0)
-    assert ic.card_badge("-1ibx", b) == "si:0•"
+    assert ic.card_badge("-1ibx", b) == "m:? si:0•"
     assert ic.card_badge("slack i9", b) == "✉0•"
 
 
 def test_local_slack_nothing_unread_is_plain_zero(tmp_path):
     b = _local_slack(tmp_path, 0, 0)
-    assert ic.card_badge("-1ibx", b) == "si:0"
+    assert ic.card_badge("-1ibx", b) == "m:? si:0"
 
 
 # ── Apple Messages: m:N from the Dock badge (2026-12-15) ─────────────────────
@@ -291,8 +292,8 @@ def test_imsg_is_the_m_label_on_the_ritual_card():
     b = {"ibx m5x2": _b(4), "ibx s897": _b(1), "imsg": _b(2), "slack m5x2": _b(0), "slack i9": _b(2)}
     assert ic.card_badge("\U0001F608 -1ibx", b) == "em:4 e个:1 m:2 sm:0 si:2"
     assert ic.card_badge("-1ibx", {"imsg": _b(0)}) == "m:0"
-    # a failed read is left out, never a 0
-    assert ic.card_badge("-1ibx", {"ibx m5x2": _b(4), "imsg": _b(3, ok=False)}) == "em:4"
+    # a failed read, or no record at all, is m:? (JM: no silent failures), never a 0
+    assert ic.card_badge("-1ibx", {"ibx m5x2": _b(4), "imsg": _b(3, ok=False)}) == "em:4 m:?"
 
 
 def test_imsg_rides_on_ibx_s897_only():
@@ -303,8 +304,8 @@ def test_imsg_rides_on_ibx_s897_only():
     assert ic.card_badge("imsg", b) == "✉2"          # no such card; nothing special
     # its own lookup: shows when the Gmail ping failed, and vice versa
     assert ic.card_badge("ibx s897", {"ibx s897": _b(3, ok=False), "imsg": _b(2)}) == "m:2"
-    assert ic.card_badge("ibx s897", {"ibx s897": _b(3), "imsg": _b(2, ok=False)}) == "✉3"
-    assert ic.card_badge("ibx s897", {"ibx s897": _b(3)}) == "✉3"
+    assert ic.card_badge("ibx s897", {"ibx s897": _b(3), "imsg": _b(2, ok=False)}) == "✉3 m:?"
+    assert ic.card_badge("ibx s897", {"ibx s897": _b(3)}) == "✉3 m:?"
     assert ic.imsg_label_for("ibx s897", {}) == ""
 
 
