@@ -1,14 +1,10 @@
 {
   "version": 1,
   "tasks": {
-    "get tasks to 80": {
-      "todoist_id": "6j9V5jrcMh6jChg2",
-      "minutes": 50
-    },
     "finish f694 so it's not pending this week": {
       "todoist_id": "6j9Vph3HwMFG9GPr",
       "minutes": 20
     }
   },
-  "last_sync": "2026-12-14T20:00:04.884267-08:00"
+  "last_sync": "2026-12-14T22:00:03.872443-08:00"
 }
