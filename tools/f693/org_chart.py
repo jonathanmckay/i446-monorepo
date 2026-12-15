@@ -13,7 +13,9 @@ turns it into two files in vault/z_asts/:
 
 Both come from one layout, so they always agree. JM sits on top, one dashed
 column per Group, one box per person coloured by status with the note under
-the name. A name in the `Reports to` column indents the box under that person.
+the name. A name in the `Reports to` column indents the box under that person
+(to any depth); a number in the `Org` column is that person's org size, drawn as
+a pill on the box's top-right corner.
 
 2026-12-15: replaces the drawio diagram + pasted screenshot + "Claude reads
 the picture" step of /1f693. Edit the table (or let the 1f693 form do it),
@@ -62,6 +64,7 @@ COL_W, COL_GAP, PAD = 320, 20, 20          # a group column
 BOX_W, BOX_GAP, INDENT = 280, 14, 24       # a person box
 NAME_H, LINE_H, BOX_PAD = 22, 18, 12
 NOTE_CHARS, NOTE_LINES = 38, 4
+MAX_DEPTH = 4                              # deeper reports share the fourth indent
 LEFT, TOP = 20, 20
 
 
@@ -70,7 +73,7 @@ def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
     """Rows of the first (newest) stoplight table under the anchor heading, in
     order: [{group, person, status, note, boss}]. ⚪ rows are kept (drawn)."""
     start = doc.find(anchor)
-    out, in_table, boss_i = [], False, None
+    out, in_table, boss_i, org_i = [], False, None, None
     for ln in doc[start if start >= 0 else 0:].splitlines():
         cells = ([c.strip() for c in ln.strip().strip("|").split("|")]
                  if ln.lstrip().startswith("|") else None)
@@ -79,6 +82,7 @@ def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
                 in_table = True
                 heads = [c.lower() for c in cells]
                 boss_i = heads.index("reports to") if "reports to" in heads else None
+                org_i = heads.index("org") if "org" in heads else None
             continue
         if cells is None:
             break
@@ -92,12 +96,13 @@ def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
             # tables before 2026-12-15 kept the hierarchy in the note
             boss = reports_to(note)
             note = re.sub(r"[;,.]?\s*reports to [\w.'-]+[;,.]?\s*", " ", note, flags=re.I).strip()
+        org = cells[org_i] if org_i is not None and len(cells) > org_i else ""
         out.append({"group": cells[0], "person": cells[1], "status": cells[2],
-                    "note": note, "boss": boss})
+                    "note": note, "boss": boss, "org": org})
     return out
 
 
-TABLE_HEAD = "| Group | Person | Status | Note | Reports to |\n|---|---|---|---|---|"
+TABLE_HEAD = "| Group | Person | Status | Note | Reports to | Org |\n|---|---|---|---|---|---|"
 
 
 def render_table(rows: list[dict]) -> str:
@@ -106,7 +111,7 @@ def render_table(rows: list[dict]) -> str:
     cell = lambda t: (t or "").replace("|", "/").replace("\n", " ").strip()
     return "\n".join([TABLE_HEAD] + [
         f'| {cell(r["group"])} | {cell(r["person"])} | {cell(r["status"])} | '
-        f'{cell(r.get("note"))} | {cell(r.get("boss"))} |' for r in rows])
+        f'{cell(r.get("note"))} | {cell(r.get("boss"))} | {cell(r.get("org"))} |' for r in rows])
 
 
 def status_emoji(cell: str) -> str:
@@ -121,11 +126,13 @@ def reports_to(note: str) -> str:
     return m.group(1) if m else ""
 
 
-def wrap_note(note: str) -> list[str]:
-    lines = textwrap.wrap(note.strip(), NOTE_CHARS) if note.strip() else []
+def wrap_note(note: str, width: float = BOX_W) -> list[str]:
+    """Note lines for a box this wide (an indented box holds fewer characters)."""
+    chars = max(16, int(NOTE_CHARS * width / BOX_W))
+    lines = textwrap.wrap(note.strip(), chars) if note.strip() else []
     if len(lines) > NOTE_LINES:
         lines = lines[:NOTE_LINES]
-        lines[-1] = lines[-1][:NOTE_CHARS - 1].rstrip() + "…"
+        lines[-1] = lines[-1][:chars - 1].rstrip() + "…"
     return lines
 
 
@@ -151,18 +158,20 @@ def layout(rows: list[dict], title: str, root: str = "JM") -> dict:
     for gi, g in enumerate(groups):
         cx = LEFT + gi * (COL_W + COL_GAP)
         y = col_top + 44
-        firsts = {}
+        depth: dict[str, int] = {}      # name (full, and first word) → levels below JM's directs
         for r in [r for r in rows if r["group"] == g]:
             emoji = status_emoji(r["status"])
-            boss = r.get("boss") or reports_to(r["note"])
-            indent = INDENT if boss and boss.lower() in firsts else 0
-            note = wrap_note(r["note"])
+            boss = (r.get("boss") or reports_to(r["note"])).lower()
+            level = min(depth[boss] + 1, MAX_DEPTH) if boss in depth else 0
+            indent = INDENT * level
+            note = wrap_note(r["note"], BOX_W - indent)
             h = BOX_PAD * 2 + NAME_H + LINE_H * len(note)
             boxes.append({"x": cx + PAD + indent, "y": y, "w": BOX_W - indent, "h": h,
-                          "name": r["person"], "note": note, "status": emoji,
+                          "name": r["person"], "note": note, "status": emoji, "level": level,
+                          "org": (r.get("org") or "").strip(),
                           "fill": STATUS.get(emoji, (UNKNOWN_FILL,))[0], "group": g})
-            firsts[r["person"].split()[0].lower()] = True
-            firsts[r["person"].lower()] = True
+            depth.setdefault(r["person"].split()[0].lower(), level)
+            depth[r["person"].lower()] = level
             y += h + BOX_GAP
         ch = y - col_top + PAD - BOX_GAP
         columns.append({"x": cx, "y": col_top, "w": COL_W, "h": ch,
@@ -173,6 +182,15 @@ def layout(rows: list[dict], title: str, root: str = "JM") -> dict:
     return {"title": title, "title_xy": (LEFT, TOP), "legend": legend, "root": root,
             "columns": columns, "boxes": boxes, "spine_y": spine_y,
             "width": LEFT * 2 + width, "height": bottom + LEFT}
+
+
+BADGE_H = 20
+
+
+def badge_xy(b: dict) -> tuple[float, float, float]:
+    """Where a box's org-size pill sits: straddling its top-right corner."""
+    bw = 16 + 9 * len(b["org"])
+    return b["x"] + b["w"] - bw - 8, b["y"] - BADGE_H / 2, bw
 
 
 # ── excalidraw ──────────────────────────────────────────────────────────────
@@ -238,6 +256,9 @@ def to_excalidraw(lay: dict) -> dict:
     for i, b in enumerate(lay["boxes"]):
         els += _boxed(f"p{i}-{b['name']}", b["x"], b["y"], b["w"], b["h"], b["fill"],
                       "\n".join([b["name"]] + b["note"]))
+        if b.get("org"):
+            bx, by, bw = badge_xy(b)
+            els += _boxed(f"n{i}-{b['name']}", bx, by, bw, BADGE_H, "#ffffff", b["org"], 13)
     return {"type": "excalidraw", "version": 2, "source": "tools/f693/org_chart.py",
             "elements": els, "appState": {"viewBackgroundColor": "#ffffff", "gridSize": None},
             "files": {}}
@@ -280,6 +301,11 @@ def to_svg(lay: dict) -> str:
         for ln in b["note"]:
             y += LINE_H
             o.append(f'<text x="{cx}" y="{y}" font-size="13" text-anchor="middle" fill="{INK}">{esc(ln)}</text>')
+        if b.get("org"):
+            bx, by, bw = badge_xy(b)
+            o.append(f'<rect x="{bx}" y="{by}" width="{bw}" height="{BADGE_H}" rx="10" fill="#ffffff" stroke="{INK}"/>')
+            o.append(f'<text x="{bx + bw / 2}" y="{by + 14.5}" font-size="13" font-weight="bold" '
+                     f'text-anchor="middle" fill="{INK}">{esc(b["org"])}</text>')
     o.append("</svg>")
     return "\n".join(o) + "\n"
 

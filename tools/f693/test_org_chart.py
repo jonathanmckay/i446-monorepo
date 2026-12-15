@@ -91,3 +91,30 @@ def test_named_chart_from_another_section_with_groups_from_current_org(tmp_path)
     blank = next(e for e in els if e["id"] == next(t for t in els if t.get("text", "").startswith("Josh B"))["containerId"])
     assert blank["backgroundColor"] == oc.UNKNOWN_FILL, "no status yet: uncoloured, not grey"
     assert oc.newest_svg(tmp_path) is None, "a named chart is never last week's stoplight"
+
+
+def test_reports_nest_as_deep_as_the_table_says():
+    doc = ("## Current Org\n| Group | Person | Status | Note | Reports to |\n|---|---|---|---|---|\n"
+           "| A | Josh B | | lead |  |\n| A | Deepak Jain | | DS mgmt · 11 | Josh B |\n"
+           "| A | Anup Shah | | Principal Data Scientist, a title long enough to wrap | Deepak Jain |\n"
+           "| A | Will M | | | Josh B |\n")
+    by = {b["name"]: b for b in oc.layout(oc.parse_table(doc), "t")["boxes"]}
+    assert [by[n]["level"] for n in ("Josh B", "Deepak Jain", "Anup Shah", "Will M")] == [0, 1, 2, 1]
+    assert by["Anup Shah"]["x"] == by["Josh B"]["x"] + 2 * oc.INDENT
+    assert by["Anup Shah"]["x"] + by["Anup Shah"]["w"] == by["Josh B"]["x"] + by["Josh B"]["w"], "right edges line up"
+    assert all(len(ln) <= int(oc.NOTE_CHARS * by["Anup Shah"]["w"] / oc.BOX_W) for ln in by["Anup Shah"]["note"])
+
+
+def test_org_size_column_is_drawn_as_a_pill_and_round_trips():
+    doc = ("## Current Org\n| Group | Person | Status | Note | Reports to | Org |\n|---|---|---|---|---|---|\n"
+           "| CS | Chris St.Amand | | Partner, Xbox Live Engineering |  | 24 |\n| CS | Steve Gricci | | IC |  |  |\n")
+    rows = oc.parse_table(doc)
+    assert [r["org"] for r in rows] == ["24", ""]
+    assert oc.parse_table("## Current Org\n" + oc.render_table(rows) + "\n") == rows
+    lay = oc.layout(rows, "t")
+    els = oc.to_excalidraw(lay)["elements"]
+    pills = [e for e in els if e["type"] == "text" and e["text"] == "24"]
+    assert len(pills) == 1, "one pill, only for the person with a number"
+    chris = next(b for b in lay["boxes"] if b["name"] == "Chris St.Amand")
+    assert chris["x"] < pills[0]["x"] < chris["x"] + chris["w"] and pills[0]["y"] < chris["y"] + 10
+    assert oc.to_svg(lay).count(">24<") == 1
