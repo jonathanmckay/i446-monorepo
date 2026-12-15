@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""f693 org chart: the newest stoplight table in f693.md, drawn.
+
+The table under `## Current Org` in vault/h335/f693/f693.md is the source of
+truth (`| Group | Person | Status | Note |`, status = 🟢 🟡 🟠 🔴 ⚪). This
+turns it into two files in vault/z_asts/:
+
+  h335--f693-org-stoplight--YYYY-MM-DD.excalidraw   editable (excalidraw.com
+                                                    › Open, or the desktop app)
+  h335--f693-org-stoplight--YYYY-MM-DD.svg          what f693.md embeds
+                                                    (Obsidian has no
+                                                    Excalidraw plugin here)
+
+Both come from one layout, so they always agree. JM sits on top, one dashed
+column per Group, one box per person coloured by status with the note under
+the name. A name in the `Reports to` column indents the box under that person.
+
+2026-12-15: replaces the drawio diagram + pasted screenshot + "Claude reads
+the picture" step of /1f693. Edit the table (or let the 1f693 form do it),
+then run this.
+
+Usage:
+  org_chart.py                 build today's chart from the newest table
+  org_chart.py --date 2026-12-14
+  org_chart.py --print         print the parsed rows and exit (writes nothing)
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as _dt
+import hashlib
+import html
+import json
+import re
+import sys
+import textwrap
+from pathlib import Path
+
+VAULT = Path.home() / "vault"
+F693_DOC = VAULT / "h335/f693/f693.md"
+ASSETS = VAULT / "z_asts"
+ANCHOR = "## Current Org"
+STEM = "h335--f693-org-stoplight--"
+
+# status → (fill, legend label). Excalidraw's own pastel palette.
+STATUS = {
+    "🟢": ("#b2f2bb", "good"),
+    "🟡": ("#ffec99", "needs attention"),
+    "🟠": ("#ffd8a8", "pipeline not going well"),
+    "🔴": ("#ffc9c9", "at risk / leaving"),
+    "⚪": ("#e9ecef", "TBH"),
+}
+UNKNOWN_FILL = "#ffffff"
+GROUP_TITLES = {"LX": "LX HOUSEHOLD"}
+INK, GREY, ROOT_FILL = "#1e1e1e", "#868e96", "#a5d8ff"
+
+COL_W, COL_GAP, PAD = 320, 20, 20          # a group column
+BOX_W, BOX_GAP, INDENT = 280, 14, 24       # a person box
+NAME_H, LINE_H, BOX_PAD = 22, 18, 12
+NOTE_CHARS, NOTE_LINES = 38, 4
+LEFT, TOP = 20, 20
+
+
+# ── the table ───────────────────────────────────────────────────────────────
+def parse_table(doc: str) -> list[dict]:
+    """Rows of the newest stoplight table under ## Current Org, in order:
+    [{group, person, status, note}]. ⚪ rows are kept (they are drawn)."""
+    start = doc.find(ANCHOR)
+    out, in_table, boss_i = [], False, None
+    for ln in doc[start if start >= 0 else 0:].splitlines():
+        cells = ([c.strip() for c in ln.strip().strip("|").split("|")]
+                 if ln.lstrip().startswith("|") else None)
+        if not in_table:
+            if cells and len(cells) >= 3 and cells[1].lower() == "person" and cells[2].lower() == "status":
+                in_table = True
+                heads = [c.lower() for c in cells]
+                boss_i = heads.index("reports to") if "reports to" in heads else None
+            continue
+        if cells is None:
+            break
+        if len(cells) < 3 or set(cells[1]) <= set("-: "):
+            continue
+        if not cells[1]:
+            continue
+        note = cells[3] if len(cells) > 3 else ""
+        boss = cells[boss_i] if boss_i is not None and len(cells) > boss_i else ""
+        if not boss and reports_to(note):
+            # tables before 2026-12-15 kept the hierarchy in the note
+            boss = reports_to(note)
+            note = re.sub(r"[;,.]?\s*reports to [\w.'-]+[;,.]?\s*", " ", note, flags=re.I).strip()
+        out.append({"group": cells[0], "person": cells[1], "status": cells[2],
+                    "note": note, "boss": boss})
+    return out
+
+
+TABLE_HEAD = "| Group | Person | Status | Note | Reports to |\n|---|---|---|---|---|"
+
+
+def render_table(rows: list[dict]) -> str:
+    """The table parse_table reads back. Hierarchy has its own column, so a
+    weekly note can never erase it."""
+    cell = lambda t: (t or "").replace("|", "/").replace("\n", " ").strip()
+    return "\n".join([TABLE_HEAD] + [
+        f'| {cell(r["group"])} | {cell(r["person"])} | {cell(r["status"])} | '
+        f'{cell(r.get("note"))} | {cell(r.get("boss"))} |' for r in rows])
+
+
+def status_emoji(cell: str) -> str:
+    for e in STATUS:
+        if e in cell:
+            return e
+    return ""
+
+
+def reports_to(note: str) -> str:
+    m = re.search(r"reports to ([\w.'-]+)", note or "", re.I)
+    return m.group(1) if m else ""
+
+
+def wrap_note(note: str) -> list[str]:
+    lines = textwrap.wrap(note.strip(), NOTE_CHARS) if note.strip() else []
+    if len(lines) > NOTE_LINES:
+        lines = lines[:NOTE_LINES]
+        lines[-1] = lines[-1][:NOTE_CHARS - 1].rstrip() + "…"
+    return lines
+
+
+# ── layout (shared by both outputs) ─────────────────────────────────────────
+def layout(rows: list[dict], title: str) -> dict:
+    """Positions for everything, in px. Pure: no files, no clock."""
+    groups: list[str] = []
+    for r in rows:
+        if r["group"] not in groups:
+            groups.append(r["group"])
+    width = max(1, len(groups)) * COL_W + (max(1, len(groups)) - 1) * COL_GAP
+    legend_y = TOP + 44
+    root = {"x": LEFT + width / 2 - 90, "y": legend_y + 44, "w": 180, "h": 44, "text": "JM"}
+    col_top = root["y"] + root["h"] + 40
+
+    legend, lx = [], LEFT
+    for emoji, (fill, label) in STATUS.items():
+        legend.append({"x": lx, "y": legend_y, "fill": fill, "label": label})
+        lx += 34 + len(label) * 8 + 24
+
+    columns, boxes, bottom = [], [], col_top
+    for gi, g in enumerate(groups):
+        cx = LEFT + gi * (COL_W + COL_GAP)
+        y = col_top + 44
+        firsts = {}
+        for r in [r for r in rows if r["group"] == g]:
+            emoji = status_emoji(r["status"])
+            boss = r.get("boss") or reports_to(r["note"])
+            indent = INDENT if boss and boss.lower() in firsts else 0
+            note = wrap_note(r["note"])
+            h = BOX_PAD * 2 + NAME_H + LINE_H * len(note)
+            boxes.append({"x": cx + PAD + indent, "y": y, "w": BOX_W - indent, "h": h,
+                          "name": r["person"], "note": note, "status": emoji,
+                          "fill": STATUS.get(emoji, (UNKNOWN_FILL,))[0], "group": g})
+            firsts[r["person"].split()[0].lower()] = True
+            firsts[r["person"].lower()] = True
+            y += h + BOX_GAP
+        ch = y - col_top + PAD - BOX_GAP
+        columns.append({"x": cx, "y": col_top, "w": COL_W, "h": ch,
+                        "title": GROUP_TITLES.get(g, g)})
+        bottom = max(bottom, col_top + ch)
+
+    spine_y = root["y"] + root["h"] + 20
+    return {"title": title, "title_xy": (LEFT, TOP), "legend": legend, "root": root,
+            "columns": columns, "boxes": boxes, "spine_y": spine_y,
+            "width": LEFT * 2 + width, "height": bottom + LEFT}
+
+
+# ── excalidraw ──────────────────────────────────────────────────────────────
+def _seed(key: str) -> int:
+    return int(hashlib.sha1(key.encode()).hexdigest()[:8], 16)
+
+
+def _base(kind: str, key: str, x, y, w, h, **kw) -> dict:
+    el = {"id": f"{kind}-{hashlib.sha1(key.encode()).hexdigest()[:8]}", "type": kind,
+          "x": x, "y": y, "width": w, "height": h, "angle": 0,
+          "strokeColor": INK, "backgroundColor": "transparent", "fillStyle": "solid",
+          "strokeWidth": 1, "strokeStyle": "solid", "roughness": 0, "opacity": 100,
+          "groupIds": [], "frameId": None, "roundness": None, "seed": _seed(key),
+          "version": 1, "versionNonce": _seed("n" + key), "isDeleted": False,
+          "boundElements": [], "updated": 0, "link": None, "locked": False}
+    el.update(kw)
+    return el
+
+
+def _text(key, x, y, w, text, size=16, align="left", container=None, color=INK) -> dict:
+    n = text.count("\n") + 1
+    return _base("text", key, x, y, w, n * size * 1.25, strokeColor=color, text=text,
+                 originalText=text, fontSize=size, fontFamily=2, textAlign=align,
+                 verticalAlign="middle" if container else "top", containerId=container,
+                 lineHeight=1.25, autoResize=True)
+
+
+def _boxed(key, x, y, w, h, fill, text, size=16, **kw) -> list[dict]:
+    rect = _base("rectangle", key, x, y, w, h, backgroundColor=fill,
+                 roundness={"type": 3}, **kw)
+    n = text.count("\n") + 1
+    th = n * size * 1.25
+    label = _text("t" + key, x + 8, y + (h - th) / 2, w - 16, text, size, "center", rect["id"])
+    rect["boundElements"] = [{"type": "text", "id": label["id"]}]
+    return [rect, label]
+
+
+def _line(key, x1, y1, x2, y2) -> dict:
+    return _base("line", key, x1, y1, abs(x2 - x1), abs(y2 - y1), strokeColor=GREY,
+                 points=[[0, 0], [x2 - x1, y2 - y1]], lastCommittedPoint=None,
+                 startBinding=None, endBinding=None, startArrowhead=None, endArrowhead=None)
+
+
+def to_excalidraw(lay: dict) -> dict:
+    els: list[dict] = []
+    tx, ty = lay["title_xy"]
+    els.append(_text("title", tx, ty, 700, lay["title"], 28))
+    for i, lg in enumerate(lay["legend"]):
+        els += _boxed(f"lg{i}", lg["x"], lg["y"], 22, 22, lg["fill"], "")
+        els.append(_text(f"lgt{i}", lg["x"] + 30, lg["y"] + 1, len(lg["label"]) * 8, lg["label"]))
+    r = lay["root"]
+    els += _boxed("root", r["x"], r["y"], r["w"], r["h"], ROOT_FILL, r["text"], 20)
+    mid, sy = r["x"] + r["w"] / 2, lay["spine_y"]
+    els.append(_line("stem", mid, r["y"] + r["h"], mid, sy))
+    cols = lay["columns"]
+    if cols:
+        els.append(_line("spine", cols[0]["x"] + COL_W / 2, sy, cols[-1]["x"] + COL_W / 2, sy))
+    for i, c in enumerate(cols):
+        els.append(_line(f"drop{i}", c["x"] + COL_W / 2, sy, c["x"] + COL_W / 2, c["y"]))
+        els.append(_base("rectangle", f"col{i}", c["x"], c["y"], c["w"], c["h"], strokeColor=GREY,
+                         strokeStyle="dashed", roundness={"type": 3}))
+        els.append(_text(f"colt{i}", c["x"] + PAD, c["y"] + 12, 280, c["title"], 20, color=GREY))
+    for i, b in enumerate(lay["boxes"]):
+        els += _boxed(f"p{i}-{b['name']}", b["x"], b["y"], b["w"], b["h"], b["fill"],
+                      "\n".join([b["name"]] + b["note"]))
+    return {"type": "excalidraw", "version": 2, "source": "tools/f693/org_chart.py",
+            "elements": els, "appState": {"viewBackgroundColor": "#ffffff", "gridSize": None},
+            "files": {}}
+
+
+# ── svg ─────────────────────────────────────────────────────────────────────
+def to_svg(lay: dict) -> str:
+    esc = html.escape
+    o = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{lay["width"]:.0f}" height="{lay["height"]:.0f}" '
+         f'viewBox="0 0 {lay["width"]:.0f} {lay["height"]:.0f}" font-family="Helvetica, Arial, sans-serif">',
+         '<rect width="100%" height="100%" fill="#ffffff"/>']
+    tx, ty = lay["title_xy"]
+    o.append(f'<text x="{tx}" y="{ty + 26}" font-size="28" fill="{INK}">{esc(lay["title"])}</text>')
+    for lg in lay["legend"]:
+        o.append(f'<rect x="{lg["x"]}" y="{lg["y"]}" width="22" height="22" rx="5" '
+                 f'fill="{lg["fill"]}" stroke="{INK}"/>')
+        o.append(f'<text x="{lg["x"] + 30}" y="{lg["y"] + 16}" font-size="16" fill="{INK}">{esc(lg["label"])}</text>')
+    r = lay["root"]
+    mid, sy = r["x"] + r["w"] / 2, lay["spine_y"]
+    cols = lay["columns"]
+    o.append(f'<path d="M{mid} {r["y"] + r["h"]} V{sy}" stroke="{GREY}" fill="none"/>')
+    if cols:
+        o.append(f'<path d="M{cols[0]["x"] + COL_W / 2} {sy} H{cols[-1]["x"] + COL_W / 2}" stroke="{GREY}" fill="none"/>')
+    o.append(f'<rect x="{r["x"]}" y="{r["y"]}" width="{r["w"]}" height="{r["h"]}" rx="8" '
+             f'fill="{ROOT_FILL}" stroke="{INK}"/>')
+    o.append(f'<text x="{mid}" y="{r["y"] + r["h"] / 2 + 7}" font-size="20" text-anchor="middle" '
+             f'fill="{INK}">{esc(r["text"])}</text>')
+    for c in cols:
+        o.append(f'<path d="M{c["x"] + COL_W / 2} {sy} V{c["y"]}" stroke="{GREY}" fill="none"/>')
+        o.append(f'<rect x="{c["x"]}" y="{c["y"]}" width="{c["w"]}" height="{c["h"]}" rx="8" '
+                 f'fill="#ffffff" stroke="{GREY}" stroke-dasharray="6 4"/>')
+        o.append(f'<text x="{c["x"] + PAD}" y="{c["y"] + 30}" font-size="20" fill="{GREY}">{esc(c["title"])}</text>')
+    for b in lay["boxes"]:
+        cx = b["x"] + b["w"] / 2
+        o.append(f'<rect x="{b["x"]}" y="{b["y"]}" width="{b["w"]}" height="{b["h"]}" rx="8" '
+                 f'fill="{b["fill"]}" stroke="{INK}"/>')
+        y = b["y"] + BOX_PAD + 16
+        o.append(f'<text x="{cx}" y="{y}" font-size="16" font-weight="bold" text-anchor="middle" '
+                 f'fill="{INK}">{esc(b["name"])}</text>')
+        for ln in b["note"]:
+            y += LINE_H
+            o.append(f'<text x="{cx}" y="{y}" font-size="13" text-anchor="middle" fill="{INK}">{esc(ln)}</text>')
+    o.append("</svg>")
+    return "\n".join(o) + "\n"
+
+
+# ── files ───────────────────────────────────────────────────────────────────
+def chart_paths(d: _dt.date, assets: Path | None = None) -> tuple[Path, Path]:
+    base = (assets or ASSETS) / f"{STEM}{d.isoformat()}"
+    return base.with_suffix(".excalidraw"), base.with_suffix(".svg")
+
+
+def newest_svg(assets: Path | None = None) -> Path | None:
+    found = sorted((assets or ASSETS).glob(f"{STEM}*.svg"))
+    return found[-1] if found else None
+
+
+def build(rows: list[dict], d: _dt.date, assets: Path | None = None) -> tuple[Path, Path]:
+    """Write both files for date d from table rows. Returns (excalidraw, svg)."""
+    lay = layout(rows, f"f693 org stoplight | {d.year}.{d.month:02d}.{d.day:02d}")
+    exc, svg = chart_paths(d, assets)
+    exc.parent.mkdir(parents=True, exist_ok=True)
+    exc.write_text(json.dumps(to_excalidraw(lay), ensure_ascii=False, indent=1) + "\n")
+    svg.write_text(to_svg(lay))
+    return exc, svg
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--date", help="YYYY-MM-DD for the file name and title (default today)")
+    ap.add_argument("--doc", default=str(F693_DOC))
+    ap.add_argument("--print", action="store_true", dest="show")
+    a = ap.parse_args(argv)
+    rows = parse_table(Path(a.doc).read_text())
+    if not rows:
+        print(f"no stoplight table under {ANCHOR} in {a.doc}", file=sys.stderr)
+        return 1
+    if a.show:
+        for r in rows:
+            print(f'{r["group"]:6} {r["status"]} {r["person"]:16} {r["note"]}')
+        return 0
+    d = _dt.date.fromisoformat(a.date) if a.date else _dt.date.today()
+    exc, svg = build(rows, d)
+    print(f"{len(rows)} people → {exc}\n{' ' * (len(str(len(rows))) + 10)}{svg}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

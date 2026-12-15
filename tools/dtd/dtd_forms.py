@@ -306,8 +306,8 @@ def run_form(form: str, values: dict, tmpdir: Path) -> dict:
         slots = [{"initials": v.get(f"who{i}", ""), "task": v.get(f"what{i}", "")}
                  for i in range(1, n + 1)]
         jf.write_text(json.dumps(slots, ensure_ascii=False))
-        # --no-browser/--no-launch: the drawio tab, Obsidian and the cc
-        # stoplight tab are desk-side steps; the screenshot is pasted there.
+        # --no-browser/--no-launch: opening last week's chart and Obsidian
+        # are desk-side steps; the save itself redraws the chart.
         ok, msg = _cli([path, "--from-json", jf, "--no-browser", "--no-launch"])
     elif form in ("-1g", "0g"):
         jf.write_text(json.dumps({"goals": [v.get(f"goal{i}", "") for i in (1, 2, 3)]},

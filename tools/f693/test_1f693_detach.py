@@ -85,8 +85,7 @@ class Rig:
         # Desk-side steps record what the doc and header looked like when they ran.
         monkeypatch.setattr(m, "open_doc_in_obsidian",
                             lambda: self.events.append(("obsidian", self.entries())))
-        monkeypatch.setattr(m, "launch_stoplight_tab",
-                            lambda: self.events.append(("cc-tab",)) or "cc tab opened")
+        monkeypatch.setattr(m, "CHART_DIR", tmp_path / "z_asts")   # never the real vault
 
         def spawn(argv, log, env=None):
             # The row must already be hidden, and the slots on disk, when the child starts.
@@ -133,13 +132,14 @@ def rig(tmp_path, monkeypatch):
 # ── the form process ────────────────────────────────────────────────────────
 def test_detach_spawns_one_child_and_makes_no_todoist_or_habit_call(rig):
     assert m.main(["--detach"]) == 0
-    assert rig.kinds() == ["diagram", "spawn", "obsidian", "cc-tab"]
+    assert rig.kinds() == ["diagram", "spawn", "obsidian"]
     assert len(rig.spawned) == 1
     (f,) = rig.pending()
     assert rig.spawned[0][1:] == [str(Path(m.__file__).resolve()), "--from-json", str(f),
                                   "--report-hdr", "--no-browser", "--no-launch"]
     assert json.loads(f.read_text()) == {
-        "date": TODAY.isoformat(), "slots": SLOTS, "created": [], "doc_done": True, "no_mark": False}
+        "date": TODAY.isoformat(), "slots": SLOTS, "created": [], "doc_done": True, "no_mark": False,
+        "tasks": [0, 1]}
     assert rig.header() == "⏳ 1 f693 %s: saving in the background …" % LABEL
 
 
@@ -161,9 +161,9 @@ def test_spawn_failure_saves_inline_once_and_unhides(rig):
     rig.spawn_error = OSError("fork failed")
     assert m.main(["--detach"]) == 0
     assert rig.spawned == [] and rig.pending() == [] and not rig.hidden()
-    assert rig.kinds() == ["diagram", "spawn", "token", "todoist", "todoist", "mark", "obsidian", "cc-tab"]
+    assert rig.kinds() == ["diagram", "spawn", "token", "todoist", "todoist", "mark", "obsidian"]
     assert rig.entries() == 1, "the entry the hand-off already wrote is not appended again"
-    assert rig.header() == "1 f693 · +2 todoist · f693.md ✓ · %s · cc tab opened" % CLOSED
+    assert rig.header() == "1 f693 · +2 todoist · f693.md + chart ✓ · %s" % CLOSED
 
 
 def test_unwritable_recovery_dir_saves_inline(rig, tmp_path):
@@ -172,7 +172,7 @@ def test_unwritable_recovery_dir_saves_inline(rig, tmp_path):
     rig.monkeypatch.setattr(m, "RECOVERY_DIR", blocker / "sub")
     assert m.main(["--detach"]) == 0
     assert rig.spawned == [] and not rig.hidden() and rig.entries() == 1
-    assert rig.kinds() == ["diagram", "token", "todoist", "todoist", "mark", "obsidian", "cc-tab"]
+    assert rig.kinds() == ["diagram", "token", "todoist", "todoist", "mark", "obsidian"]
 
 
 def test_cancel_spawns_nothing(rig):
@@ -186,7 +186,7 @@ def test_empty_form_spawns_nothing_and_runs_todays_inline_path(rig):
     rig.form = [{"initials": "", "task": ""}] * 6
     assert m.main(["--detach"]) == 0
     assert rig.spawned == [] and rig.pending() == [] and not rig.hidden()
-    assert rig.kinds() == ["diagram", "mark", "obsidian", "cc-tab"]
+    assert rig.kinds() == ["diagram", "mark", "obsidian"]
     assert "_(none recorded)_" in rig.doc.read_text()
 
 
@@ -195,8 +195,8 @@ def test_without_detach_saves_inline_as_before(rig):
     assert rig.spawned == [] and rig.pending() == [] and not rig.hidden()
     assert rig.events[:5] == [("diagram",), ("token",), ("todoist", TASKS[0]), ("todoist", TASKS[1]),
                               ("mark",)]
-    assert rig.events[5:] == [("obsidian", 1), ("cc-tab",)]
-    assert rig.header() == "1 f693 · +2 todoist · f693.md ✓ · %s · cc tab opened" % CLOSED
+    assert rig.events[5:] == [("obsidian", 1)]
+    assert rig.header() == "1 f693 · +2 todoist · f693.md + chart ✓ · %s" % CLOSED
 
 
 def test_plain_slots_list_from_json_keeps_the_inline_path(rig, tmp_path):
