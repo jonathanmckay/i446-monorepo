@@ -70,3 +70,24 @@ def test_build_writes_a_loadable_excalidraw_and_an_escaped_svg(tmp_path):
     import xml.dom.minidom
     xml.dom.minidom.parseString(text)
     assert oc.newest_svg(tmp_path) == svg
+
+
+def test_named_chart_from_another_section_with_groups_from_current_org(tmp_path):
+    doc = tmp_path / "f693.md"
+    doc.write_text("## January 2027 Org\n\n| Group | Person | Status | Note | Reports to |\n|---|---|---|---|---|\n"
+                   "| Analytics | Josh B | | Head of Analytics |  |\n| Analytics | Bei Lu | 🟡 |  | Josh B |\n\n" + DOC)
+    assert [r["person"] for r in oc.parse_table(doc.read_text(), "## January 2027 Org")] == ["Josh B", "Bei Lu"]
+    assert [r["person"] for r in oc.parse_table(doc.read_text())][0] == "Gi", "Current Org is still its own table"
+    oc.ASSETS, keep = tmp_path, oc.ASSETS
+    try:
+        assert oc.main(["--doc", str(doc), "--anchor", "## January 2027 Org", "--with-groups", "LX,m5x2",
+                        "--stem", "h335--f693-org--2027-01--full", "--title", "Jan", "--root", "JM | Head of Data"]) == 0
+    finally:
+        oc.ASSETS = keep
+    els = json.loads((tmp_path / "h335--f693-org--2027-01--full.excalidraw").read_text())["elements"]
+    names = [e["text"].split("\n")[0] for e in els if e["type"] == "text"]
+    assert names.index("Gi") < names.index("Andi") < names.index("Josh B") < names.index("Bei Lu")
+    assert "JM | Head of Data" in names and "Agentic CoS" not in names
+    blank = next(e for e in els if e["id"] == next(t for t in els if t.get("text", "").startswith("Josh B"))["containerId"])
+    assert blank["backgroundColor"] == oc.UNKNOWN_FILL, "no status yet: uncoloured, not grey"
+    assert oc.newest_svg(tmp_path) is None, "a named chart is never last week's stoplight"

@@ -23,6 +23,10 @@ Usage:
   org_chart.py                 build today's chart from the newest table
   org_chart.py --date 2026-12-14
   org_chart.py --print         print the parsed rows and exit (writes nothing)
+  org_chart.py --anchor "## January 2027 Org" --stem h335--f693-org--2027-01--i9 \\
+               --title "…" --root "JM | Head of …"     a planned org, from its own table
+  org_chart.py --anchor "## January 2027 Org" --with-groups LX,m5x2 --stem …--full
+                               the same, with groups from ## Current Org in front
 """
 from __future__ import annotations
 
@@ -62,10 +66,10 @@ LEFT, TOP = 20, 20
 
 
 # ── the table ───────────────────────────────────────────────────────────────
-def parse_table(doc: str) -> list[dict]:
-    """Rows of the newest stoplight table under ## Current Org, in order:
-    [{group, person, status, note}]. ⚪ rows are kept (they are drawn)."""
-    start = doc.find(ANCHOR)
+def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
+    """Rows of the first (newest) stoplight table under the anchor heading, in
+    order: [{group, person, status, note, boss}]. ⚪ rows are kept (drawn)."""
+    start = doc.find(anchor)
     out, in_table, boss_i = [], False, None
     for ln in doc[start if start >= 0 else 0:].splitlines():
         cells = ([c.strip() for c in ln.strip().strip("|").split("|")]
@@ -126,7 +130,7 @@ def wrap_note(note: str) -> list[str]:
 
 
 # ── layout (shared by both outputs) ─────────────────────────────────────────
-def layout(rows: list[dict], title: str) -> dict:
+def layout(rows: list[dict], title: str, root: str = "JM") -> dict:
     """Positions for everything, in px. Pure: no files, no clock."""
     groups: list[str] = []
     for r in rows:
@@ -134,7 +138,8 @@ def layout(rows: list[dict], title: str) -> dict:
             groups.append(r["group"])
     width = max(1, len(groups)) * COL_W + (max(1, len(groups)) - 1) * COL_GAP
     legend_y = TOP + 44
-    root = {"x": LEFT + width / 2 - 90, "y": legend_y + 44, "w": 180, "h": 44, "text": "JM"}
+    rw = max(180, len(root) * 12 + 40)
+    root = {"x": LEFT + width / 2 - rw / 2, "y": legend_y + 44, "w": rw, "h": 44, "text": root}
     col_top = root["y"] + root["h"] + 40
 
     legend, lx = [], LEFT
@@ -286,14 +291,21 @@ def chart_paths(d: _dt.date, assets: Path | None = None) -> tuple[Path, Path]:
 
 
 def newest_svg(assets: Path | None = None) -> Path | None:
-    found = sorted((assets or ASSETS).glob(f"{STEM}*.svg"))
+    found = sorted((assets or ASSETS).glob(f"{STEM}[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].svg"))
     return found[-1] if found else None
 
 
-def build(rows: list[dict], d: _dt.date, assets: Path | None = None) -> tuple[Path, Path]:
-    """Write both files for date d from table rows. Returns (excalidraw, svg)."""
-    lay = layout(rows, f"f693 org stoplight | {d.year}.{d.month:02d}.{d.day:02d}")
-    exc, svg = chart_paths(d, assets)
+def build(rows: list[dict], d: _dt.date, assets: Path | None = None, *, stem: str = "",
+          title: str = "", root: str = "JM") -> tuple[Path, Path]:
+    """Write both files from table rows. Returns (excalidraw, svg). The weekly
+    stoplight is named by date d; a named chart (stem) is a one-off such as a
+    planned org and never becomes "last week's chart"."""
+    lay = layout(rows, title or f"f693 org stoplight | {d.year}.{d.month:02d}.{d.day:02d}", root)
+    if stem:
+        base = (assets or ASSETS) / stem
+        exc, svg = base.with_name(base.name + ".excalidraw"), base.with_name(base.name + ".svg")
+    else:
+        exc, svg = chart_paths(d, assets)
     exc.parent.mkdir(parents=True, exist_ok=True)
     exc.write_text(json.dumps(to_excalidraw(lay), ensure_ascii=False, indent=1) + "\n")
     svg.write_text(to_svg(lay))
@@ -305,17 +317,27 @@ def main(argv=None) -> int:
     ap.add_argument("--date", help="YYYY-MM-DD for the file name and title (default today)")
     ap.add_argument("--doc", default=str(F693_DOC))
     ap.add_argument("--print", action="store_true", dest="show")
+    ap.add_argument("--anchor", default=ANCHOR, help="heading whose first table to draw (default: %(default)s)")
+    ap.add_argument("--with-groups", default="", metavar="G1,G2",
+                    help="put these groups from the ## Current Org table in front (a full rollup)")
+    ap.add_argument("--stem", default="", help="file name without extension, for a one-off chart")
+    ap.add_argument("--title", default="")
+    ap.add_argument("--root", default="JM", help="text of the top box")
     a = ap.parse_args(argv)
-    rows = parse_table(Path(a.doc).read_text())
+    doc = Path(a.doc).read_text()
+    rows = parse_table(doc, a.anchor)
     if not rows:
-        print(f"no stoplight table under {ANCHOR} in {a.doc}", file=sys.stderr)
+        print(f"no stoplight table under {a.anchor} in {a.doc}", file=sys.stderr)
         return 1
+    if a.with_groups:
+        want = [g.strip() for g in a.with_groups.split(",") if g.strip()]
+        rows = [r for g in want for r in parse_table(doc) if r["group"] == g] + rows
     if a.show:
         for r in rows:
             print(f'{r["group"]:6} {r["status"]} {r["person"]:16} {r["note"]}')
         return 0
     d = _dt.date.fromisoformat(a.date) if a.date else _dt.date.today()
-    exc, svg = build(rows, d)
+    exc, svg = build(rows, d, stem=a.stem, title=a.title, root=a.root)
     print(f"{len(rows)} people → {exc}\n{' ' * (len(str(len(rows))) + 10)}{svg}")
     return 0
 
