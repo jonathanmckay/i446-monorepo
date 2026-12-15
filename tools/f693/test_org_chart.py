@@ -39,7 +39,7 @@ def test_table_round_trips():
 
 def test_layout_one_column_per_group_report_indented_under_boss():
     lay = oc.layout(oc.parse_table(DOC), "t")
-    assert [c["title"] for c in lay["columns"]] == ["LX HOUSEHOLD", "m5x2", "XBOX"]
+    assert [c["title"] for c in lay["columns"]] == ["XK HOUSEHOLD", "m5x2", "XBOX"]
     by = {b["name"]: b for b in lay["boxes"]}
     assert by["Andi"]["x"] == by["LX"]["x"] + oc.INDENT and by["Andi"]["y"] > by["LX"]["y"]
     assert by["LX"]["h"] > by["Gi"]["h"], "a wrapped note makes a taller box"

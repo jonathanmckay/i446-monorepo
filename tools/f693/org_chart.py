@@ -55,7 +55,7 @@ STATUS = {
     "⚪": ("#e9ecef", "TBH"),
 }
 UNKNOWN_FILL = "#ffffff"
-GROUP_TITLES = {"LX": "LX HOUSEHOLD"}
+GROUP_TITLES = {"XK": "XK HOUSEHOLD", "LX": "XK HOUSEHOLD"}   # LX: tables before 2026-12-15
 INK, GREY, ROOT_FILL = "#1e1e1e", "#868e96", "#a5d8ff"
 
 COL_W, COL_GAP, PAD = 320, 20, 20          # a group column
