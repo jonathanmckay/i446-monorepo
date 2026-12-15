@@ -403,3 +403,29 @@ def test_a_write_that_cannot_reach_the_daemon_fails_and_nobody_writes(monkeypatc
     assert excel.WRITE_FALLBACK is False
     assert call() == {"ok": False, "error": "daemon_unreachable", "fallback": True}
 
+
+
+# ── replayed intent (2026-12-14): "ok, already applied, no cells" ────────────
+
+def test_already_applied_stub_is_swapped_for_the_first_dispatchs_reply(monkeypatch):
+    """A read holding the daemon's Excel lock drained the just-recorded write;
+    the write's own thread then dispatched it again and answered with the
+    stub. janus read 0/1 cells as "xk22 +25分 NOT credited" though AK held 25.
+    The real echo is on the intent; fetching it writes nothing."""
+    stub = {"ok": True, "row": 349, "results": [], "skipped": "applied"}
+    real = {"ok": True, "row": 349, "results": [{"ok": True, "col": "AK", "value": "25.0", "before_value": ""}]}
+    calls = _queue_transport(monkeypatch, [(stub, False)], [{"ok": True, "state": "done", "result": real}])
+    r = excel.batch_write("0n", [{"col": "AK", "value": 25, "mode": "add"}], date="12/14", fallback=False)
+    assert r == real
+    assert [p for p, _ in calls] == ["/batch_write", "/intent"]      # one write, one read-only lookup
+    assert calls[1][1]["rid"] == calls[0][1]["rid"]
+
+
+@pytest.mark.parametrize("state", [None, {"ok": True, "state": "unknown"},
+                                   {"ok": True, "state": "done", "result": {"ok": True, "results": [], "skipped": "applied"}}])
+def test_already_applied_stub_without_a_better_answer_is_returned_as_is(monkeypatch, state):
+    stub = {"ok": True, "row": 349, "results": [], "skipped": "applied"}
+    calls = _queue_transport(monkeypatch, [(dict(stub), False)], [state])
+    r = excel.batch_write("0n", [{"col": "AK", "value": 25, "mode": "add"}], date="12/14", fallback=False)
+    assert r == stub
+    assert [p for p, _ in calls].count("/batch_write") == 1          # never re-sent

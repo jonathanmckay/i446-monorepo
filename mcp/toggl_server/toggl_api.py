@@ -2,11 +2,12 @@ import base64
 import json
 import sys
 import os
+import re
 import signal
 import time
 import urllib.request
 import urllib.error
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import throttle
@@ -170,7 +171,26 @@ _MAX_429_DELAY = float(os.environ.get("TOGGL_MAX_429_DELAY", "30"))
 _HTTP_TIMEOUT = float(os.environ.get("TOGGL_HTTP_TIMEOUT", "10"))
 
 
-def _request(method, path, body=None, base=None, want_headers=False):
+# A Toggl-side outage is not the caller's mistake (2026-12-14: a create came
+# back 400 with the body `Post "http://warehouse-api.track.svc.cluster.local/…":
+# dial tcp 10.129.127.54:80: connect: connection refused`, one of Toggl's own
+# services being down, and janus dropped the entry). A 5xx, or a 400 whose
+# body is an upstream connection failure, is retried a bounded number of
+# times with a short backoff. A genuine validation 400 is not.
+_TRANSIENT_RETRIES = int(os.environ.get("TOGGL_TRANSIENT_RETRIES", "2"))
+_TRANSIENT_DELAY = float(os.environ.get("TOGGL_TRANSIENT_DELAY", "0.5"))
+_UPSTREAM_DOWN = re.compile(
+    r"connection refused|dial tcp|\.svc\.cluster\.local|upstream connect|no healthy upstream"
+    r"|i/o timeout|context deadline exceeded", re.I)
+
+
+def _transient_failure(code, error_body):
+    if code in (500, 502, 503, 504):
+        return True
+    return code == 400 and bool(_UPSTREAM_DOWN.search(error_body or ""))
+
+
+def _request(method, path, body=None, base=None, want_headers=False, already=None):
     """One Toggl HTTP call. `path` is relative to BASE_URL (v9) or `base`.
 
     Quota handling (2026-10-20): the path's hourly-quota bucket is checked
@@ -181,7 +201,16 @@ def _request(method, path, body=None, base=None, want_headers=False):
     one and is retried. When a successful response says the bucket just hit
     zero (X-Toggl-Quota-Remaining: 0) the cooldown is armed proactively, so
     the next caller doesn't have to eat the 402 to learn it.
-    want_headers=True returns (result, headers) for paginated endpoints."""
+    want_headers=True returns (result, headers) for paginated endpoints.
+
+    Transient failures (_transient_failure) are retried up to
+    _TRANSIENT_RETRIES times. GET and PUT are safe to resend as they are. A
+    POST creates something, and the failed one may have landed all the same,
+    so it is only resent when the caller passes `already`: a callable that
+    looks for what the POST was creating and returns it (that entry is then
+    this call's result, nothing is sent again) or None (not there: resend).
+    If `already` itself fails, nothing is resent and the first error stands.
+    PATCH/DELETE and a POST without `already` are never resent."""
     url = f"{base or BASE_URL}{path}"
     data = json.dumps(body).encode() if body else None
     bucket = throttle.bucket_for(path, method)
@@ -200,7 +229,8 @@ def _request(method, path, body=None, base=None, want_headers=False):
     # capped exponential backoff). Without this a tripped limit raises straight
     # to the UI and the next poll re-trips it — the same pattern ibx/slack.py
     # and ibx/sync_external_replies.py already use for their APIs.
-    for attempt in range(_MAX_429_RETRIES):
+    attempt = transient = 0
+    while attempt < _MAX_429_RETRIES:
         _guard_network()
         throttle.acquire()  # client-side pacing, shared across all processes
         req = urllib.request.Request(url, data=data, method=method)
@@ -234,7 +264,21 @@ def _request(method, path, body=None, base=None, want_headers=False):
                     retry_after = e.headers.get("Retry-After")
                     delay = int(retry_after) if retry_after and retry_after.isdigit() else 2 ** attempt
                     time.sleep(min(delay, _MAX_429_DELAY))
+                    attempt += 1
                     continue
+            elif (_transient_failure(e.code, error_body) and transient < _TRANSIENT_RETRIES
+                  and (method in ("GET", "PUT") or (method == "POST" and already is not None))):
+                transient += 1
+                time.sleep(_TRANSIENT_DELAY * 2 ** (transient - 1))
+                if method == "POST":
+                    try:
+                        found = already()
+                    except Exception:  # noqa: BLE001 - cannot tell whether it landed: do not send it twice
+                        raise RuntimeError(f"Toggl API {method} {path} -> {e.code}: {error_body}") from None
+                    if found is not None:
+                        _notify_tui()
+                        return (found, None) if want_headers else found
+                continue
             raise RuntimeError(f"Toggl API {method} {path} -> {e.code}: {error_body}")
 
 
@@ -339,9 +383,56 @@ def create_entry(description, start_iso, stop_iso, duration_sec, project_id=None
         body["project_id"] = project_id
     if tags:
         body["tags"] = tags
-    entry = _request("POST", f"/workspaces/{TOGGL_WORKSPACE_ID}/time_entries", body)
+    entry = _request("POST", f"/workspaces/{TOGGL_WORKSPACE_ID}/time_entries", body,
+                     already=lambda: _find_created(body))
     _record_create(entry, **({"task_id": task_id} if task_id else {}))
     return entry
+
+
+def _instant(value):
+    """A tz-aware datetime from a Toggl/ISO timestamp, else None."""
+    try:
+        d = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return d if d.tzinfo is not None else d.replace(tzinfo=_local_tz())
+
+
+def _find_created(body):
+    """The entry a failed create/start POST was making, if Toggl has it after
+    all: same description, project and start (to the second), and the same
+    stop for a completed entry / still running for a timer. None when it is
+    not there. Raises when Toggl cannot be read (the caller then must not
+    resend). Always a live read: the store may predate the POST."""
+    start = _instant(body.get("start"))
+    if start is None:
+        return None
+    running = (body.get("duration") or 0) < 0
+    if running:
+        cur = _request("GET", "/me/time_entries/current")
+        candidates = [cur] if isinstance(cur, dict) else []
+    else:
+        from urllib.parse import quote
+        lo = (start - timedelta(days=1)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        hi = (start + timedelta(days=1)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        candidates = _request("GET", f"/me/time_entries?start_date={quote(lo)}&end_date={quote(hi)}") or []
+    stop = None if running else _instant(body.get("stop"))
+    for e in candidates:
+        if not isinstance(e, dict) or (e.get("description") or "") != (body.get("description") or ""):
+            continue
+        if (e.get("project_id") or None) != (body.get("project_id") or None):
+            continue
+        e_start = _instant(e.get("start"))
+        if e_start is None or abs((e_start - start).total_seconds()) >= 1:
+            continue
+        if running:
+            if (e.get("duration") or 0) < 0:
+                return e
+            continue
+        e_stop = _instant(e.get("stop"))
+        if stop is not None and e_stop is not None and abs((e_stop - stop).total_seconds()) < 1:
+            return e
+    return None
 
 
 def start_timer(description, project_id=None, tags=None, start_time=None, task_id=None):
@@ -363,7 +454,8 @@ def start_timer(description, project_id=None, tags=None, start_time=None, task_i
         body["tags"] = tags
     if start_time:
         _mark_store_dirty(start_time)  # a backdated start can reach a settled day
-    entry = _offset_times(_request("POST", f"/workspaces/{TOGGL_WORKSPACE_ID}/time_entries", body))
+    entry = _offset_times(_request("POST", f"/workspaces/{TOGGL_WORKSPACE_ID}/time_entries", body,
+                                   already=lambda: _find_created(body)))
     _record_create(entry, **({"task_id": task_id} if task_id else {}))
     if isinstance(entry, dict):
         _write_current_cache(entry)  # we KNOW what's running now: no re-read

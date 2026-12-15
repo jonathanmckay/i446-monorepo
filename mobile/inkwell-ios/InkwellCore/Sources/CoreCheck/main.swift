@@ -647,4 +647,74 @@ do {
     eq(ProjectColors.hex(for: "i9"), "#2979ff", "forget restores the static map")
 }
 
+// Optimistic janus edits (2026-12-15, "responsiveness of janus ios too low"):
+// the row changes when the swipe fires, survives a payload that lands while
+// the write is in flight, and is a no-op once the server shows the change.
+do {
+    func entry(_ id: String, _ desc: String, _ start: String, _ end: String, running: Bool = false) -> TimelineRow {
+        var r = TimelineRow(type: "entry"); r.id = id; r.desc = desc; r.start = start; r.end = end; r.running = running
+        return r
+    }
+    var div = TimelineRow(type: "divider"); div.label = "未:00"
+    var ev = TimelineRow(type: "event"); ev.eventId = "ev1"; ev.title = "sync"; ev.start = "13:00"; ev.end = "13:30"
+    let rows = [div, entry("1", "email", "12:00", "12:40"), ev, entry("2", "coffee", "12:40", "now", running: true)]
+
+    // logged: only that entry; applying twice changes nothing more.
+    let lg = OptimisticEdit.logged(id: "1")
+    let l1 = lg.apply(rows)
+    check(l1[1].logged && !l1[3].logged, "logged marks the one entry")
+    eq(l1[1].displayTitle, "✓ email", "…and it reads ✓ at once")
+    eq(lg.apply(l1), l1, "logged is idempotent")
+    eq(OptimisticEdit.logged(id: "nope").apply(rows), rows, "unknown id is a no-op")
+
+    // stopped: the running entry ends at `at`, logged; the timer card empties.
+    let st = OptimisticEdit.stopped(id: "2", at: "13:05")
+    let s1 = st.apply(rows)
+    check(!s1[3].running && s1[3].logged, "stopped ends + logs the running entry")
+    eq(s1[3].end, "13:05", "stopped sets the end")
+    check(!s1.contains(where: \.running), "nothing left running")
+    eq(st.apply(s1), s1, "stopped is idempotent")
+    // The server already shows it stopped at its own minute: left alone.
+    let serverStopped = [div, entry("1", "email", "12:00", "12:40"), ev, entry("2", "coffee", "12:40", "13:06")]
+    eq(st.apply(serverStopped), serverStopped, "stopped never rewrites a settled entry")
+
+    // removed: by list key, entry or event.
+    eq(OptimisticEdit.removed(key: "e:1").apply(rows).map(\.listKey), ["d:未:00", "v:ev1", "e:2"], "entry removed")
+    eq(OptimisticEdit.removed(key: "v:ev1").apply(rows).count, 3, "event removed")
+    check(OptimisticEdit.removed(key: "e:1").settlesOnLite, "an entry edit is proven by the lite pass")
+    check(!OptimisticEdit.removed(key: "v:ev1").settlesOnLite, "an event edit waits for the full pass")
+    check(lg.settlesOnLite && st.settlesOnLite, "log / stop settle on lite")
+
+    // started: the running row closes at `at`, a pending row runs.
+    let sd = OptimisticEdit.started(pendingId: "pending-x", desc: "lunch", project: "xk87", at: "13:05")
+    let a1 = sd.apply(rows)
+    eq(a1.count, rows.count + 1, "started appends one row")
+    check(!a1[3].running && a1[3].end == "13:05", "previous timer closed at the new start")
+    check(!a1[3].logged, "…but not logged")
+    let p = a1.last!
+    check(p.isPending && p.running && p.desc == "lunch" && p.project == "xk87" && p.start == "13:05", "pending row")
+    eq(a1.filter(\.running).count, 1, "exactly one running row")
+    eq(sd.apply(a1), a1, "started is idempotent over its own placeholder")
+    // A payload fetched mid-write that predates the start: placeholder again.
+    eq(sd.apply(rows), a1, "re-applied over a stale payload")
+    // A payload that already holds the real entry: nothing added.
+    let real = [div, entry("1", "email", "12:00", "12:40"), ev, entry("2", "coffee", "12:40", "13:05"),
+                entry("3", "lunch", "13:05", "now", running: true)]
+    eq(sd.apply(real), real, "no placeholder beside the real entry (same minute, same name)")
+    let realLater = [div, entry("2", "coffee", "12:40", "13:06"), entry("3", "Lunch w/ LX", "13:06", "now", running: true)]
+    eq(sd.apply(realLater), realLater, "a later-starting running entry is the real one whatever its name")
+    // Retyped inside one minute: the old timer shares the minute, not the name.
+    let sameMinute = [entry("2", "lunhc", "13:05", "now", running: true)]
+    let sm = sd.apply(sameMinute)
+    check(sm.count == 2 && !sm[0].running && sm[1].isPending, "same-minute other timer still gets replaced")
+    // A newer start replaces an older placeholder rather than stacking.
+    let sd2 = OptimisticEdit.started(pendingId: "pending-y", desc: "walk", project: "", at: "13:07")
+    let a2 = sd2.apply(a1)
+    eq(a2.filter(\.isPending).map(\.id), ["pending-y"], "one placeholder at a time")
+    // Nothing running before: just the placeholder.
+    eq(sd.apply([div]).map(\.type), ["divider", "entry"], "start from idle")
+    // Rollback is dropping the edit: the server rows are untouched by apply.
+    check(!rows[1].logged && rows[3].running && rows.count == 4, "apply never mutates its input")
+}
+
 if failures == 0 { print("CoreCheck: all checks passed") } else { print("CoreCheck: \(failures) failure(s)"); exit(1) }

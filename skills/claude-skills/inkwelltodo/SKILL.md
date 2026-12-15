@@ -36,8 +36,20 @@ under each. This skill turns them into shipped work. First run: 2026-10-25.
 - Claim each for this session so dtd shows them in progress:
   `python3 ~/i446-monorepo/tools/did/agent_claims.py claim --also "<distinctive words>"`
   (refresh the cache first: `did-fast.py --refresh-cache`).
-- Remove the extracted lines (and any image embed that headed them) from
-  `new-notes.md` so `/notes` doesn't route them again; leave the rest intact.
+- Filed means deleted from the inbox (JM 2026-12-12: "when notes are read
+  here and put into DTD, they should be deleted from here"). As soon as an
+  item's Todoist task exists, remove its line, plus the app heading and any
+  image embed once every item under them is filed, from `new-notes.md`;
+  leave the rest intact. An item whose task creation failed stays. This
+  holds for any numbered request you file, including one that is about the
+  notes flow itself or sits under no app heading: it is an item, not a
+  standing instruction (only the file's first line is).
+- Re-read `new-notes.md` right before that write and delete by exact line
+  match with Edit; never write back the copy read in step 1 (janus, the
+  phone and Syncthing append to the file while you work).
+- A phone capture in `z_ibx/phone/` whose items are all filed moves to
+  `~/vault/z_ibx/archive/YYYY-MM/phone/` (same filename); one that also
+  holds non-app text keeps only that text, for `/notes` to route.
 
 ## 3. Run agents in lanes, not one per task
 Most items touch the same few Swift files (EntryBar/key rows, JanusView,

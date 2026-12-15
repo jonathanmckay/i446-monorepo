@@ -198,6 +198,17 @@ def _queued_result(rid: str, st: dict | None = None) -> dict[str, Any]:
     return out
 
 
+def _replay_stub(out: Any) -> bool:
+    """True for the daemon's reply to a re-dispatched intent whose cells an
+    earlier dispatch already wrote: {"ok": True, "skipped": "applied"} with no
+    (or fewer) cell results. The write landed; the echo is elsewhere."""
+    if not isinstance(out, dict):
+        return False
+    if out.get("skipped") == "applied":
+        return True
+    return any(isinstance(r, dict) and r.get("skipped") == "applied" for r in out.get("results") or [])
+
+
 def _send_write(path: str, body: dict) -> tuple[dict | None, bool]:
     """POST a write with a request id and settle what happened to it.
     → (reply or None, timed_out), same contract as _curl_ex, except that a
@@ -207,6 +218,17 @@ def _send_write(path: str, body: dict) -> tuple[dict | None, bool]:
     body["rid"] = rid
     out, timed_out = _curl_ex(path, body)
     if out is not None and not is_queued(out) and not out.get("held"):
+        if _replay_stub(out):
+            # The daemon dispatched this intent twice (bug 2026-12-14: a read
+            # holding the Excel lock drained the just-recorded write, then the
+            # write's own thread ran it again) and this is the second run's
+            # "already applied" stub: ok, no cells. The first run's reply, with
+            # the cells, is on the intent. Asking is read-only: nothing is
+            # written again.
+            st = _curl("/intent", {"rid": rid}) or {}
+            real = st.get("result")
+            if st.get("state") in ("done", "rejected") and isinstance(real, dict) and not _replay_stub(real):
+                return real, False
         return out, False
     if out is None and not timed_out:
         return None, False                  # refused / ssh down: nothing was sent

@@ -562,6 +562,74 @@ extension TimelineRow {
     }
 }
 
+/// What a janus write will do to the visible rows, applied the moment the
+/// gesture fires rather than after the POST and the reload (2026-12-15: JM
+/// "responsiveness of janus ios too low"; /api/log takes 3.5 s at the median
+/// and the screen used to sit still for all of it). The store keeps the edit
+/// while the write is unsettled and re-applies it over every payload that
+/// arrives in the meantime, so `apply` must be a no-op on rows that already
+/// show the change: a poll landing mid-write can't duplicate or undo it.
+/// Dropping the edit (the write failed) is the rollback.
+public enum OptimisticEdit: Equatable {
+    /// /api/log: the entry reads ✓.
+    case logged(id: String)
+    /// A timer started (typed command, start-now, resume): whatever was
+    /// running stops at `at` ("HH:MM") and an inert "pending-…" row runs.
+    case started(pendingId: String, desc: String, project: String, at: String)
+    /// /api/done-current: the running entry stops at `at`, logged.
+    case stopped(id: String, at: String)
+    /// Delete / hide: the row with this `listKey` leaves.
+    case removed(key: String)
+
+    /// A lite payload can prove an edit to a Toggl entry, never one to a
+    /// calendar event (the lite pass has no events; the client carries the
+    /// prior payload's): that one waits for the full pass.
+    public var settlesOnLite: Bool {
+        if case .removed(let key) = self { return !key.hasPrefix("v:") }
+        return true
+    }
+
+    public func apply(_ rows: [TimelineRow]) -> [TimelineRow] {
+        switch self {
+        case .logged(let id):
+            return rows.map { r in
+                guard r.isEntry, r.id == id, !r.logged else { return r }
+                var y = r; y.logged = true; return y
+            }
+        case .stopped(let id, let at):
+            return rows.map { r in
+                guard r.isEntry, r.id == id, r.running else { return r }
+                var y = r; y.running = false; y.end = at; y.logged = true; return y
+            }
+        case .removed(let key):
+            return rows.filter { $0.listKey != key }
+        case .started(let pendingId, let desc, let project, let at):
+            // Already there: the placeholder itself, or the real Toggl entry
+            // (running, started after `at`, or in the same minute under the
+            // same name: a retyped command inside one minute is a different
+            // timer and still gets its placeholder).
+            let name = desc.lowercased()
+            let present = rows.contains { r in
+                guard r.isEntry, r.running else { return false }
+                if r.isPending { return r.id == pendingId }
+                if r.isLocal { return false }
+                return r.start > at || (r.start == at && r.desc.lowercased() == name)
+            }
+            if present { return rows }
+            var out = rows.filter { !$0.isPending }.map { r -> TimelineRow in
+                guard r.isEntry, r.running else { return r }
+                var y = r; y.running = false; y.end = at; return y
+            }
+            var p = TimelineRow(type: "entry")
+            p.id = pendingId; p.desc = desc; p.project = project
+            p.color = ProjectColors.hex(for: project)
+            p.start = at; p.end = "now"; p.running = true
+            out.append(p)
+            return out
+        }
+    }
+}
+
 /// A survey card's form (round 3 #1, 2026-10-22: "survey tasks doable in dtd
 /// ios like they are in cli"), as served by dtd's GET /api/form. Rendered
 /// generically on the phone; submitted as {key: string} to POST /api/form.

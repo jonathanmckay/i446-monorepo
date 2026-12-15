@@ -2429,6 +2429,16 @@ def _daemon_failed(path: str, what: str, why: str):
                                        stdout="", stderr=f"{what} failed: {why}")
 
 
+def _mismatch_hint(resp: dict, where: str) -> str:
+    """What to do about a reply with fewer cells than writes. A reply marked
+    skipped=applied is the daemon saying an earlier dispatch of this same
+    request already wrote the cells (2026-12-14: xk22 +25 landed, came back
+    0/1 cells and was reported NOT credited): rerunning it would add twice."""
+    if (resp or {}).get("skipped") == "applied":
+        return f"the daemon says it ALREADY applied this write: do not rerun, check the {where} by hand"
+    return f"check the {where} by hand"
+
+
 def write_0n_via_daemon(writes: list[RouteResult], target_date: str,
                         src: Optional[str] = None):
     """0n habit writes through the excel-http daemon (POST /batch_write), one
@@ -2468,7 +2478,8 @@ def write_0n_via_daemon(writes: list[RouteResult], target_date: str,
     results = resp.get("results") or []
     if len(results) != len(writes):
         return _daemon_failed("/batch_write", "0n write",
-                              f"echo mismatch ({len(results)}/{len(writes)} cells), check the row by hand")
+                              f"echo mismatch ({len(results)}/{len(writes)} cells), "
+                              + _mismatch_hint(resp, "row"))
     echo = f"OK:row={resp.get('row')}|"
     pre_lines = []
     for w, r in zip(writes, results):
@@ -2608,7 +2619,8 @@ def write_1n_via_daemon(writes: list[RouteResult], week_mw: str,
     results = resp.get("results") or []
     if len(results) != len(writes):
         return _daemon_failed("/batch_write", "1n+ write",
-                              f"echo mismatch ({len(results)}/{len(writes)} cells), check the week row by hand")
+                              f"echo mismatch ({len(results)}/{len(writes)} cells), "
+                              + _mismatch_hint(resp, "week row"))
     echo = f"weekRow={resp.get('row')}|"
     pre_lines = []
     for w, r in zip(writes, results):

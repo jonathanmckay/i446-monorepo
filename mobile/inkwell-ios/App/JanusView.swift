@@ -18,7 +18,6 @@ struct JanusView: View {
 
     /// The Neon tabs (2026-12-12): nil selection = this timeline.
     @StateObject private var neon = NeonTabsStore()
-    @State private var cmd = ""
     @FocusState private var cmdFocused: Bool
     @Environment(\.scenePhase) private var phase
 
@@ -179,17 +178,9 @@ struct JanusView: View {
             // whole bottom bar (timer + command bar) hides on a past-day view —
             // both act on today, so there is nothing to do here.
             if store.viewingToday && neon.selected == nil {
-                VStack(spacing: 0) {
-                    if let r = store.running {
-                        CurrentTimerCard(row: r, busy: store.busy || r.isPending,
-                                         onDone: { t in store.onRight(t) }, onEdit: { t in editTarget = t })
-                    }
-                    // Command bar + "start now" at the bottom right (2026-10-20).
-                    EntryBar(placeholder: "coffee 1400-1415 @epcn · same as the CLI", text: $cmd,
-                             focus: $cmdFocused, disabled: store.busy,
-                             onSubmit: { store.run($0) },
-                             onPlus: { fillTarget = FillTarget(gap: nil) })
-                }
+                JanusBottomBar(store: store, focus: $cmdFocused,
+                               onEdit: { t in editTarget = t },
+                               onPlus: { fillTarget = FillTarget(gap: nil) })
             }
         }
         .task {
@@ -234,6 +225,34 @@ struct JanusView: View {
         }
         .onChange(of: store.pointsAsk?.current) { _, cur in
             if let cur { pointsText = String(cur) }
+        }
+    }
+}
+
+/// Timer card + command bar. Its own view so the text being typed is this
+/// view's state, not JanusView's (2026-12-15, "responsiveness of janus ios
+/// too low"): with `cmd` on the parent, every keystroke re-evaluated the
+/// whole screen, the timeline List included. The + is never disabled: a
+/// command sent while another write is in flight waits its turn in the
+/// store (JanusStore.run) instead of vanishing with the cleared field.
+struct JanusBottomBar: View {
+    @ObservedObject var store: JanusStore
+    var focus: FocusState<Bool>.Binding
+    var onEdit: (TimelineRow) -> Void
+    var onPlus: () -> Void
+    @State private var cmd = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let r = store.running {
+                CurrentTimerCard(row: r, busy: store.busy || r.isPending,
+                                 onDone: { t in store.onRight(t) }, onEdit: onEdit)
+            }
+            // Command bar + "start now" at the bottom right (2026-10-20).
+            EntryBar(placeholder: "coffee 1400-1415 @epcn · same as the CLI", text: $cmd,
+                     focus: focus,
+                     onSubmit: { store.run($0) },
+                     onPlus: onPlus)
         }
     }
 }

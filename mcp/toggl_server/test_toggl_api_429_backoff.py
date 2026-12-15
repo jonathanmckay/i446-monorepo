@@ -88,14 +88,16 @@ def test_persistent_429_raises_after_budget(monkeypatch):
 
 
 def test_non_429_error_raises_immediately(monkeypatch):
+    # 403, not 500: since 2026-12-14 a 5xx is a transient Toggl-side failure
+    # and is retried (test_toggl_api_transient_retry.py). A client error is not.
     calls = []
     monkeypatch.setattr(toggl_api.time, "sleep",
-                        lambda s: (_ for _ in ()).throw(AssertionError("must not sleep on a 500")))
+                        lambda s: (_ for _ in ()).throw(AssertionError("must not sleep on a 403")))
     monkeypatch.setattr(toggl_api.urllib.request, "urlopen",
-                        lambda req, *a, **k: calls.append(1) or (_ for _ in ()).throw(_http_error(500)))
+                        lambda req, *a, **k: calls.append(1) or (_ for _ in ()).throw(_http_error(403)))
     try:
         toggl_api.get_current()
-        assert False, "a 500 must raise"
+        assert False, "a 403 must raise"
     except RuntimeError:
         pass
     assert len(calls) == 1, "non-429 must not retry"

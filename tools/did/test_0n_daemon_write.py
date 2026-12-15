@@ -68,6 +68,20 @@ def test_daemon_write_that_did_not_land_is_a_failed_write(df, monkeypatch, resp)
     assert df.verify_0n_output(res.stdout, [_w(df, "hiit", 31)]) is not None
 
 
+def test_already_applied_stub_says_do_not_rerun(df, monkeypatch):
+    """2026-12-14: xk22 +25 landed, the daemon's second dispatch answered
+    "ok, skipped: applied" with no cells, and the flash said NOT credited.
+    lib/neon/excel now swaps that stub for the real echo; if it ever cannot,
+    the message must not invite a rerun (an add would land twice)."""
+    monkeypatch.setattr(df.neon_excel, "batch_write",
+                        lambda *a, **k: {"ok": True, "row": 349, "results": [], "skipped": "applied"})
+    res = df.write_0n_via_daemon([_w(df, "xk22", 37, 25)], "12/14")
+    assert res.returncode == 1 and "ALREADY applied" in res.stderr and "do not rerun" in res.stderr
+    monkeypatch.setattr(df.neon_excel, "batch_write", lambda *a, **k: {"ok": True, "row": 349, "results": []})
+    res = df.write_0n_via_daemon([_w(df, "xk22", 37, 25)], "12/14")
+    assert "ALREADY" not in res.stderr and "check the row by hand" in res.stderr
+
+
 def test_daemon_exception_is_a_failed_write(df, monkeypatch):
     def boom(*a, **k):
         raise OSError("ssh died")

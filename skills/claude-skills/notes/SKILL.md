@@ -129,7 +129,13 @@ Read the frontmatter templates from `h335/d358-d359-meta.md`.
 
 ### Step 5: Clear the inbox
 
-Overwrite `~/vault/z_ibx/new-notes.md` with only its header line. Keep the
+Re-read `~/vault/z_ibx/new-notes.md` now (janus, the phone and Syncthing
+append to it while you work), then remove every line you routed or filed in
+Steps 1b-4, leaving only the header line plus whatever arrived after your
+Step 1 read or could not be routed. Never write back the Step 1 copy. Every
+line that became a vault note or a Todoist task goes, a numbered request
+about the notes flow included; only the first line is a standing
+instruction. Keep the
 file's existing first line verbatim (the user extends it with standing
 instructions, e.g. a `<> ...` note on how to categorize); fall back to the
 canonical line only if the file has no header:
