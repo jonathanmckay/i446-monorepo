@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import hashlib
+import math
 import html
 import json
 import re
@@ -73,7 +74,7 @@ def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
     """Rows of the first (newest) stoplight table under the anchor heading, in
     order: [{group, person, status, note, boss}]. ⚪ rows are kept (drawn)."""
     start = doc.find(anchor)
-    out, in_table, boss_i, org_i = [], False, None, None
+    out, in_table, boss_i, org_i, staff_i = [], False, None, None, None
     for ln in doc[start if start >= 0 else 0:].splitlines():
         cells = ([c.strip() for c in ln.strip().strip("|").split("|")]
                  if ln.lstrip().startswith("|") else None)
@@ -83,6 +84,7 @@ def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
                 heads = [c.lower() for c in cells]
                 boss_i = heads.index("reports to") if "reports to" in heads else None
                 org_i = heads.index("org") if "org" in heads else None
+                staff_i = heads.index("staff") if "staff" in heads else None
             continue
         if cells is None:
             break
@@ -97,21 +99,37 @@ def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
             boss = reports_to(note)
             note = re.sub(r"[;,.]?\s*reports to [\w.'-]+[;,.]?\s*", " ", note, flags=re.I).strip()
         org = cells[org_i] if org_i is not None and len(cells) > org_i else ""
+        staff = cells[staff_i] if staff_i is not None and len(cells) > staff_i else ""
         out.append({"group": cells[0], "person": cells[1], "status": cells[2],
-                    "note": note, "boss": boss, "org": org})
+                    "note": note, "boss": boss, "org": org,
+                    "staff": STAR if is_staff(staff) else ""})
     return out
 
 
 TABLE_HEAD = "| Group | Person | Status | Note | Reports to | Org |\n|---|---|---|---|---|---|"
+STAR = "\u2605"
+STAFF_MARKS = {STAR, "\u2b50", "*", "x", "y", "yes", "staff"}
+
+
+def is_staff(cell: str) -> bool:
+    """A Staff cell that means yes. An explicit set, so '-' or 'no' is not a star."""
+    return (cell or "").strip().lower().replace("\ufe0f", "") in STAFF_MARKS
 
 
 def render_table(rows: list[dict]) -> str:
     """The table parse_table reads back. Hierarchy has its own column, so a
-    weekly note can never erase it."""
+    weekly note can never erase it. The Staff column is written only when
+    someone is starred, so tables that never use it stay as they were."""
     cell = lambda t: (t or "").replace("|", "/").replace("\n", " ").strip()
-    return "\n".join([TABLE_HEAD] + [
+    staff = any(r.get("staff") for r in rows)
+    head = TABLE_HEAD
+    if staff:
+        h1, h2 = TABLE_HEAD.split("\n")
+        head = h1 + " Staff |\n" + h2 + "---|"
+    return "\n".join([head] + [
         f'| {cell(r["group"])} | {cell(r["person"])} | {cell(r["status"])} | '
-        f'{cell(r.get("note"))} | {cell(r.get("boss"))} | {cell(r.get("org"))} |' for r in rows])
+        f'{cell(r.get("note"))} | {cell(r.get("boss"))} | {cell(r.get("org"))} |'
+        + (f' {STAR if r.get("staff") else ""} |' if staff else "") for r in rows])
 
 
 def status_emoji(cell: str) -> str:
@@ -175,7 +193,7 @@ def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0) -> d
             h = BOX_PAD * 2 + NAME_H + LINE_H * len(note)
             boxes.append({"x": cx + PAD + indent, "y": y, "w": BOX_W - indent, "h": h,
                           "name": r["person"], "note": note, "status": emoji, "level": level,
-                          "org": (r.get("org") or "").strip(),
+                          "org": (r.get("org") or "").strip(), "staff": bool(r.get("staff")),
                           "fill": STATUS.get(emoji, (UNKNOWN_FILL,))[0], "group": g})
             y += h + BOX_GAP
         ch = y - col_top + PAD - BOX_GAP
@@ -184,12 +202,33 @@ def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0) -> d
         bottom = max(bottom, col_top + ch)
 
     spine_y = root["y"] + root["h"] + 20
+    # the star's legend entry sits after the status ones, only when a star is drawn
+    star_legend = {"x": lx, "y": legend_y, "label": STAFF_LABEL} if any(b["staff"] for b in boxes) else None
     return {"title": title, "title_xy": (LEFT, TOP), "legend": legend, "root": root,
+            "star_legend": star_legend,
             "columns": columns, "boxes": boxes, "spine_y": spine_y,
             "width": LEFT * 2 + width, "height": bottom + LEFT}
 
 
 BADGE_H = 20
+STAFF_LABEL = "on JM's staff"
+STAR_R, STAR_FILL = 10, "#f59f00"
+
+
+def star_xy(b: dict) -> tuple[float, float]:
+    """Centre of a box's staff star: straddling its top-LEFT corner (the
+    org-size pill has the top-right)."""
+    return b["x"] + STAR_R + 6, b["y"]
+
+
+def star_points(cx: float, cy: float, r: float = STAR_R - 2.5) -> str:
+    """SVG polygon points for a five-point star (drawn, so no font is needed)."""
+    pts = []
+    for i in range(10):
+        rr = r if i % 2 == 0 else r * 0.42
+        a = math.pi * (-0.5 + i / 5)
+        pts.append(f"{cx + rr * math.cos(a):.1f},{cy + rr * math.sin(a):.1f}")
+    return " ".join(pts)
 
 
 def badge_xy(b: dict) -> tuple[float, float, float]:
@@ -239,6 +278,15 @@ def _line(key, x1, y1, x2, y2) -> dict:
                  startBinding=None, endBinding=None, startArrowhead=None, endArrowhead=None)
 
 
+def _star(key: str, cx: float, cy: float) -> list[dict]:
+    """A white disc with a gold star on it, centred at (cx, cy)."""
+    d = STAR_R * 2
+    disc = _base("ellipse", key, cx - STAR_R, cy - STAR_R, d, d, backgroundColor="#ffffff")
+    label = _text("t" + key, cx - STAR_R, cy - 9, d, STAR, 14, "center", disc["id"], color=STAR_FILL)
+    disc["boundElements"] = [{"type": "text", "id": label["id"]}]
+    return [disc, label]
+
+
 def to_excalidraw(lay: dict) -> dict:
     els: list[dict] = []
     tx, ty = lay["title_xy"]
@@ -264,6 +312,13 @@ def to_excalidraw(lay: dict) -> dict:
         if b.get("org"):
             bx, by, bw = badge_xy(b)
             els += _boxed(f"n{i}-{b['name']}", bx, by, bw, BADGE_H, "#ffffff", b["org"], 13)
+        if b.get("staff"):
+            sx, sy_ = star_xy(b)
+            els += _star(f"s{i}-{b['name']}", sx, sy_)
+    sl = lay.get("star_legend")
+    if sl:
+        els += _star("lgstar", sl["x"] + 11, sl["y"] + 11)
+        els.append(_text("lgstart", sl["x"] + 30, sl["y"] + 1, len(sl["label"]) * 8, sl["label"]))
     return {"type": "excalidraw", "version": 2, "source": "tools/f693/org_chart.py",
             "elements": els, "appState": {"viewBackgroundColor": "#ffffff", "gridSize": None},
             "files": {}}
@@ -311,6 +366,16 @@ def to_svg(lay: dict) -> str:
             o.append(f'<rect x="{bx}" y="{by}" width="{bw}" height="{BADGE_H}" rx="10" fill="#ffffff" stroke="{INK}"/>')
             o.append(f'<text x="{bx + bw / 2}" y="{by + 14.5}" font-size="13" font-weight="bold" '
                      f'text-anchor="middle" fill="{INK}">{esc(b["org"])}</text>')
+    def star(cx, cy):
+        o.append(f'<circle cx="{cx}" cy="{cy}" r="{STAR_R}" fill="#ffffff" stroke="{INK}"/>')
+        o.append(f'<polygon class="staff-star" points="{star_points(cx, cy)}" fill="{STAR_FILL}"/>')
+    for b in lay["boxes"]:      # after every box, so no neighbour paints over a star
+        if b.get("staff"):
+            star(*star_xy(b))
+    sl = lay.get("star_legend")
+    if sl:
+        star(sl["x"] + 11, sl["y"] + 11)
+        o.append(f'<text x="{sl["x"] + 30}" y="{sl["y"] + 16}" font-size="16" fill="{INK}">{esc(sl["label"])}</text>')
     o.append("</svg>")
     return "\n".join(o) + "\n"
 

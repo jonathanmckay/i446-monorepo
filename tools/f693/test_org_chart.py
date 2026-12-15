@@ -128,3 +128,46 @@ def test_levels_two_draws_directs_and_their_directs_only():
     assert [b["name"] for b in oc.layout(rows, "t", levels=2)["boxes"]] == ["Josh B", "Deepak Jain", "Will M"]
     assert len(oc.layout(rows, "t")["boxes"]) == 5, "no limit by default"
     assert [b["name"] for b in oc.layout(rows, "t", levels=1)["boxes"]] == ["Josh B"]
+
+
+# ── staff star (2026-12-15, JM: "put like a star or something in the lefthand
+# corner if somebody is on my staff") ────────────────────────────────────────
+STAFF_DOC = ("## Current Org\n| Group | Person | Status | Note | Reports to | Org | Staff |\n|---|---|---|---|---|---|---|\n"
+             "| CS | Chris St.Amand | | Partner |  | 24 | ★ |\n| CS | Steve Gricci | | IC | Chris St.Amand |  |  |\n"
+             "| CS | No Way | | IC |  |  | no |\n| CS | Typed X | | IC |  |  | x |\n")
+
+
+def test_staff_column_parses_an_explicit_yes_only():
+    rows = oc.parse_table(STAFF_DOC)
+    assert [bool(r["staff"]) for r in rows] == [True, False, False, True]
+    # a table without the column stars nobody
+    assert not any(r["staff"] for r in oc.parse_table(DOC))
+
+
+def test_staff_column_round_trips_and_is_written_only_when_used():
+    rows = oc.parse_table(STAFF_DOC)
+    out = oc.render_table(rows)
+    assert out.splitlines()[0].endswith("| Org | Staff |") and out.splitlines()[1].count("---") == 7
+    assert oc.parse_table("## Current Org\n" + out + "\n") == rows
+    plain = oc.render_table(oc.parse_table(DOC))
+    assert "Staff" not in plain and plain.splitlines()[0] == oc.TABLE_HEAD.splitlines()[0]
+
+
+def test_staff_star_sits_on_the_top_left_corner_with_a_legend_entry():
+    lay = oc.layout(oc.parse_table(STAFF_DOC), "t")
+    by = {b["name"]: b for b in lay["boxes"]}
+    sx, sy = oc.star_xy(by["Chris St.Amand"])
+    assert by["Chris St.Amand"]["x"] < sx < by["Chris St.Amand"]["x"] + 40 and sy == by["Chris St.Amand"]["y"]
+    svg = oc.to_svg(lay)
+    assert svg.count('class="staff-star"') == 3, "two starred people + the legend"
+    assert oc.STAFF_LABEL in html_unescape(svg)
+    stars = [e for e in oc.to_excalidraw(lay)["elements"] if e["type"] == "text" and e["text"] == oc.STAR]
+    assert len(stars) == 3
+    # nobody starred: no stars and no legend entry
+    lay0 = oc.layout(oc.parse_table(DOC), "t")
+    assert lay0["star_legend"] is None and "staff-star" not in oc.to_svg(lay0)
+
+
+def html_unescape(s):
+    import html
+    return html.unescape(s)
