@@ -38,6 +38,30 @@ def _load_tui():
     return mod
 
 
+def _lines(frags):
+    """Fragments split into lines on the "\\n" fragment, blank lines kept out."""
+    out, cur = [], []
+    for s, t in frags:
+        if t == "\n":
+            out.append(cur)
+            cur = []
+        else:
+            cur.append((s, t))
+    return [l for l in out + [cur] if l]
+
+
+def test_fetch_keeps_only_what_the_week_still_owes():
+    """JM 2026-12-16: "have it disappear if it is satisfied for the week"."""
+    import habit_strip as hs
+    wk = [("bn", 0.0), ("br", -3.0), ("fr", 2.0), ("vg", 0.0)]
+    # day 7: bn and vg have eaten the whole week's quota; br has not
+    assert hs.dozen_owed(wk, 7) == [("br", -3.0)]
+    # day 3: on pace is still owed tomorrow, so it shows; a serving ahead does not
+    assert hs.dozen_owed(wk, 3) == [("bn", 0.0), ("br", -3.0), ("vg", 0.0)]
+    # quarter fallback: behind only
+    assert hs.dozen_owed(wk) == [("br", -3.0)]
+
+
 def test_dozen_only_still_renders_even_with_no_habits():
     mod = _load_tui()
     mod.STATE.daily_dozen = [("bn", -32.0)]
@@ -50,43 +74,44 @@ def test_dozen_line_is_the_second_row():
     mod = _load_tui()
     mod.STATE.habits_today = [("睡觉", 765.0), ("hiit", None)]
     mod.STATE.daily_dozen = [("bn", -32.0), ("fr", -64.0)]
-    text = "".join(t for _, t, *_ in mod.render_habits_today())
-    lines = [l for l in text.split("\n") if l.strip()]
+    frags = mod.render_habits_today()
+    lines = _lines(frags)
     assert len(lines) == 2
-    assert "-32" in lines[1] and "-64" in lines[1]
-    assert "-32" not in lines[0]
+    fills = [s for s, _ in lines[1]]
+    assert any(mod.DAILY_DOZEN_COLORS["bn"] in s for s in fills)
+    assert any(mod.DAILY_DOZEN_COLORS["fr"] in s for s in fills)
+    assert not any(mod.DAILY_DOZEN_COLORS["bn"] in s for s, _ in lines[0])
+    assert "32" not in "".join(t for _, t in frags)          # colour only, no number (2026-12-16)
 
 
-def test_dozen_only_shows_categories_currently_behind():
-    """Neutral (0) and positive Daily Dozen categories are dropped entirely
-    (user request 2026-08-07) — only negative ("behind") ones render."""
+def test_dozen_shows_a_colour_block_while_the_delta_is_under_one():
+    """JM 2026-12-16: "show the color if the delta is <1 That way I focus on
+    the colors": behind and exactly-on-pace categories are a bare colour
+    block; a category a serving or more ahead is dropped. No numbers."""
     mod = _load_tui()
-    mod.STATE.daily_dozen = [("bn", -32.0), ("cr", 0.0), ("g", 36.0)]
-    text = "".join(t for _, t, *_ in mod.render_habits_today())
-    assert "-32" in text
-    assert "36" not in text
-    # "0" for cr must not appear as a bare dozen chip (a coincidental "0"
-    # elsewhere, e.g. inside another number, is not what this guards).
-    lines = [l for l in text.split("\n") if l.strip()]
-    assert lines[-1] == "-32"
+    mod.STATE.daily_dozen = [("bn", -32.0), ("cr", 0.0), ("g", 36.0), ("nt", 1.0)]
+    frags = mod.render_habits_today()
+    fills = [s for s, t in frags if "bg:" in s]
+    assert fills == [f"bold bg:{mod.DAILY_DOZEN_COLORS[k]} #ffffff" for k in ("bn", "cr")]
+    assert "".join(t for _, t in frags).strip() == ""
+
+
+def test_adjacent_colour_blocks_are_separated():
+    """br and fr are near-identical reds: a blank cell keeps them two blocks."""
+    mod = _load_tui()
+    mod.STATE.daily_dozen = [("br", -1.0), ("fr", -2.0)]
+    frags = [f for f in mod.render_habits_today() if f[1] != "\n"]
+    assert [t for _, t in frags] == ["  ", " ", "  ", " "]
+    assert frags[1][0] == "" and frags[3][0] == ""
 
 
 def test_dozen_chip_uses_its_configured_color():
     mod = _load_tui()
     mod.STATE.daily_dozen = [("bn", -32.0)]
     style, text = mod.render_habits_today()[0]
-    assert "-32" in text
+    assert text == "  "
     assert f"bg:{mod.DAILY_DOZEN_COLORS['bn']}" in style
     assert "#ffffff" in style
-
-
-def test_dozen_chips_pack_like_the_done_row():
-    """Two different-category (hence different-color) dozen chips get no
-    gap between them; same convention as the done row's _pack_number_chips."""
-    mod = _load_tui()
-    mod.STATE.daily_dozen = [("bn", -32.0), ("fr", -64.0)]
-    row = "".join(t for _, t, *_ in mod.render_habits_today())
-    assert "-32-64" in row.replace("\n", "")
 
 
 def test_behind_chip_shown_only_when_negative():

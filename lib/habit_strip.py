@@ -133,6 +133,33 @@ def week_standing(days: list, today) -> tuple[list[tuple[str, float]], float | N
     return dozen, food + hcbp, hcbp
 
 
+# A Daily Dozen chip is a bare colour block, no number (JM 2026-12-16: "show
+# the color if the delta is <1 That way I focus on the colors"). No-break
+# spaces, so an HTML span and a SwiftUI Text keep their width.
+DOZEN_BLOCK = "\u00a0\u00a0"
+WEEK_DAYS = 7
+
+
+def dozen_owed(dozen: list, n_days: int | None = None) -> list:
+    """The categories worth a chip, from week_standing's [(category, delta)]
+    over `n_days` days so far (JM 2026-12-16: "have it disappear if it is
+    satisfied for the week ... show the color if the delta is <1"): a
+    category shows while its delta is under 1 (0 included: tomorrow's serving
+    is still owed) and the whole week's quota, 7 * target, is not yet eaten.
+    Without `n_days` (the terminal's quarter fallback, whose figures are not
+    weekly) only a category behind (< 0) shows."""
+    out = []
+    for k, v in dozen:
+        if n_days is None:
+            if v < 0:
+                out.append((k, v))
+            continue
+        t = DAILY_DOZEN_TARGETS.get(k, 0)
+        if v < 1 and v + n_days * t < WEEK_DAYS * t:
+            out.append((k, v))
+    return out
+
+
 def _num(s) -> float | None:
     try:
         return float(str(s).strip())
@@ -187,7 +214,8 @@ def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,
     """The two lines as [{"text", "bg"}] chips, the terminal's order:
     line 1 = YTD standings at or below zero, the year's "hcb:io ±N"
     (`hcb_year`, hcbi!X388; JM 2026-12-12), pending names (domain fill),
-    "ص N"; line 2 = Daily Dozen categories behind, "hcb ±N" (always, signed),
+    "ص N"; line 2 = one bare colour block per Daily Dozen category in `dozen` (the
+    caller's dozen_owed pick; no number, JM 2026-12-16), "hcb ±N" (always, signed),
     the week's "caf ±N" (`caf`, week_caf; JM 2026-12-14), "kcal N". `colors`
     is the client's PROJECT_COLORS."""
     def dom(name):
@@ -200,7 +228,7 @@ def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,
     line1 += [{"text": n, "bg": dom(n)} for n in parsed.get("pending", [])]
     if parsed.get("prayer") is not None:
         line1.append({"text": f"{PRAYER} {parsed['prayer']:g}", "bg": dom(PRAYER)})
-    line2 = [{"text": f"{v:g}", "bg": DAILY_DOZEN_COLORS.get(k, "#444444")} for k, v in (dozen or [])]
+    line2 = [{"text": DOZEN_BLOCK, "bg": DAILY_DOZEN_COLORS.get(k, "#444444")} for k, v in (dozen or [])]
     if hcb_total is not None:
         line2.append({"text": f"hcb {int(round(hcb_total)):+d}", "bg": colors.get("hcb", "#f81d78")})
     if caf is not None:

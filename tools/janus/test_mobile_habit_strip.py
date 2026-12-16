@@ -98,9 +98,9 @@ def test_strip_hcb_line_has_weekly_dozen_behind_hcb_week_then_kcal(jm, monkeypat
     import habit_strip as hs   # lib/ is on the path once mobile.py has loaded
     day0 = dict(zip(hs.DAILY_DOZEN_ORDER, [1, 1, 2, 1, 2, 1, 1, 3, 0, 1, 1]))
     owed = [(k, day0[k] - (dow + 1) * hs.DAILY_DOZEN_TARGETS[k]) for k in hs.DAILY_DOZEN_ORDER]
-    owed = [(k, v) for k, v in owed if v < 0]
+    owed = hs.dozen_owed(owed, dow + 1)   # colour blocks, no number (JM 2026-12-16)
     assert {"bn", "fr", "vg", "nt", "wtr"} <= {k for k, _ in owed}
-    assert _texts(h["line2"]) == [f"{v:g}" for _, v in owed] + [f"hcb {hcb:+d}", "kcal 650"]
+    assert _texts(h["line2"]) == [hs.DOZEN_BLOCK for _ in owed] + [f"hcb {hcb:+d}", "kcal 650"]
     colour = {"bn": "#880e4f", "fr": "#ff4136", "vg": "#ff6d00", "nt": "#8b3a00", "wtr": "#2979ff"}
     for (k, _), chip in zip(owed, h["line2"]):
         if k in colour:
