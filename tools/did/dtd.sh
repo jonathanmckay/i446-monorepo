@@ -3061,6 +3061,10 @@ for t in unique:
         pass
     elif _dg_ok and t.get('group_child'):
         repeat = '  \u2514 '
+    elif _dg_ok and '#-1g' in t.get('labels', []) and _dg.is_group_child(t):
+        # A block goal that is someone's input keeps its tier row and wears
+        # the corner there too, unindented (JM 2026-12-16).
+        repeat = '\u2514 '
     elif _dg_ok and _dg.is_group_parent(t, _grp_parents):
         repeat = '\U0001F4E6 '
     if _dg_ok and _dg.AGENT_LABEL in t.get('labels', []):

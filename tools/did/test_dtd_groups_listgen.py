@@ -265,6 +265,7 @@ def test_pinned_goal_shows_in_its_tier_and_under_its_outcome():
     assert ids.index("G") < ids.index("P"), "the goal keeps its tier above the block"
     assert ids[ids.index("P") + 1:] == ["C", "G"] or ids[ids.index("P") + 1:] == ["G", "C"]
     rows = [l for l in out.splitlines() if l.endswith("\tG")]
-    assert sum(CORNER in l for l in rows) == 1, "only the block copy is indented"
+    assert all(CORNER in l for l in rows) and len(rows) == 2, "both rows wear the corner"
+    assert sum(("  " + CORNER) in l for l in rows) == 1, "only the block copy is indented"
     assert "get revenue aligned 2 " in _row(out, "P")
 

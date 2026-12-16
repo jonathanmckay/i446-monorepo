@@ -21,7 +21,7 @@ or change a marker, update this file in the same commit.
 |---|---|
 | 😈 at the start (`😈 -1l`, `😈 s سمش`) | Block ritual card (-1₦): prayer, inbox, goal set, time log. |
 | 📦 | Outcome (a `grp` parent). Its inputs are collapsed; ctrl-o expands or collapses them. |
-| └ | One input under an outcome. In terminal dtd a block goal, daily goal or habit filed under an outcome is listed twice: in its own tier and here. |
+| └ | One input under an outcome. In terminal dtd a block goal, daily goal or habit filed under an outcome is listed twice: in its own tier and here. A block goal (`#-1g`) that is an input wears └ on its tier row too, unindented. |
 | 🤖 (web) | Label `agent`: an agent is doing this input. Dimmed, last in its block. |
 | 🔔 (web) | Label `waiting`: the next move is someone else's. Shows on its follow-up day. |
 | ↻ (web) | Recurring task. |
