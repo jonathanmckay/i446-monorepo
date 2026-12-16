@@ -494,6 +494,25 @@ def git_push(paths: list[str], msg: str) -> str:
     return "pushed" if r.returncode == 0 else "committed, push left for autopush"
 
 
+def hide_today(ids: list[str], check: date, today: date) -> str:
+    """Take the rows out of every dtd now. A dtd on another host (JM's runs on
+    Straylight, this script on Ix) keeps drawing its own task cache until its
+    next Todoist fetch, and the today filter lags minutes behind a due-date
+    move; the ctrl-v snooze file is mirrored through the vault and read by dtd
+    cli and web on every host, so the rows go at once. Until midnight only: by
+    tomorrow the caches agree with Todoist."""
+    if check <= today:
+        return "due today: left in dtd"
+    try:
+        sys.path.insert(0, str(REPO / "tools" / "did"))
+        import done_session
+        now = datetime.now()
+        done_session.snooze_until([i for i in ids if i], now.replace(hour=23, minute=59, second=59, microsecond=0), now=now)
+        return "hidden"
+    except Exception as e:  # noqa: BLE001 - the delegation itself already landed
+        return f"not hidden ({e})"
+
+
 def refresh_dtd() -> None:
     try:
         subprocess.Popen([sys.executable, str(REPO / "tools" / "did" / "did-fast.py"), "--refresh-cache"],
@@ -676,6 +695,7 @@ def run(arg: str, *, dry: bool = False, git: bool = True, api: Api | None = None
     if rec.get("file"):
         res["d359_link"] = obsidian(rec["file"])
     if not dry:
+        res["dtd"] = hide_today([res.get("id", ""), res.get("follow_up", "")], date.fromisoformat(res["check"]), today)
         refresh_dtd()
         if git and rec.get("file"):
             res["git"] = git_push([rec["file"], str(PEOPLE_DOC)], f"del: {who['name']} · {display_name(res['task'], people)[:60]}")
