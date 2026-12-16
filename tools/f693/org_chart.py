@@ -208,8 +208,9 @@ def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0, *,
         bottom = max(bottom, col_top + ch)
 
     spine_y = root["y"] + root["h"] + 20
-    # the star's legend entry sits after the status ones, only when a star is drawn
-    star_legend = {"x": lx, "y": legend_y, "label": STAFF_LABEL} if any(b["staff"] for b in boxes) else None
+    # the star's legend entry sits after the status ones, only when a star is drawn; it counts them
+    n_staff = sum(b["staff"] for b in boxes)
+    star_legend = {"x": lx, "y": legend_y, "label": f"{STAFF_LABEL}: {n_staff}"} if n_staff else None
     return {"title": title, "title_xy": (LEFT, TOP), "legend": legend, "root": root,
             "star_legend": star_legend, "star_fill": INK if plain else STAR_FILL,
             "columns": columns, "boxes": boxes, "spine_y": spine_y,

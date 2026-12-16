@@ -192,3 +192,8 @@ def test_plain_chart_has_no_colour_and_never_replaces_the_coloured_one(tmp_path)
     named, _ = oc.build(rows, d, tmp_path, stem="a.b--full", plain=True)
     assert named.name == "a.b--full--plain.excalidraw"
     assert json.loads(exc.read_text())["type"] == "excalidraw"
+
+
+def test_star_legend_counts_the_people_on_staff():
+    lay = oc.layout(oc.parse_table(STAFF_DOC), "t")
+    assert lay["star_legend"]["label"] == f"{oc.STAFF_LABEL}: 2"
