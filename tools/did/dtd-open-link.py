@@ -44,6 +44,20 @@ def first_url(task: dict) -> str | None:
     return urls[0] if urls else (task.get("link") or None)
 
 
+def ritual_link(task: dict) -> tuple[str, list[str]] | None:
+    """The -1ibx card's link: whichever inbox has the most unread right now
+    (inbox_counts.ritual_link, 2026-12-16). None for any other task."""
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ibx"))
+        import inbox_counts as ic
+        if not ic.is_ritual_ibx(task.get("content") or ""):
+            return None
+        return ic.ritual_link(task.get("content") or "",
+                              ic.read_badges(prefer_host=ic.host_slug()))
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def profile_for(task: dict) -> tuple[str, str]:
     return dtd_link.profile_for(task.get("labels"))
 
@@ -59,8 +73,8 @@ def open_url(url: str, labels) -> tuple[bool, str]:
     """Open url in the labels' Chrome profile (over ssh to straylight on ix).
     Shared with edit-form.py's ctrl-l on the details screen (2026-11-08)."""
     pdir, pname = dtd_link.profile_for(labels)
-    obsidian = dtd_link.is_obsidian(url)
-    cmd = ["open", url] if obsidian else open_cmd(url, pdir)
+    app = dtd_link.app_for(url)
+    cmd = ["open", url] if app else open_cmd(url, pdir)
     if on_ix():
         cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", STRAYLIGHT,
                " ".join(shlex.quote(c) for c in cmd)]
@@ -70,7 +84,7 @@ def open_url(url: str, labels) -> tuple[bool, str]:
         return False, f"✗ link: {e}"
     if r.returncode != 0:
         return False, f"✗ link: {(r.stderr or r.stdout).strip()[:120]}"
-    return True, ("🔗 opened in Obsidian" if obsidian else f"🔗 opened in Chrome · {pname}")
+    return True, (f"🔗 opened in {app}" if app else f"🔗 opened in Chrome · {pname}")
 
 
 def main(argv: list[str]) -> int:
@@ -96,10 +110,15 @@ def main(argv: list[str]) -> int:
         return 1
     task = find_task(cache, task_id)
     url = first_url(task) if task else None
+    labels = task.get("labels") if task else None
+    if task and not url:
+        rl = ritual_link(task)
+        if rl:
+            url, labels = rl
     if not url:
         say("no link on this task")
         return 1
-    ok, msg = open_url(url, task.get("labels"))
+    ok, msg = open_url(url, labels)
     say(msg)
     return 0 if ok else 1
 

@@ -165,3 +165,45 @@ def test_description_obsidian_link_shows_on_the_row_and_opens_in_obsidian():
     mod.subprocess.run = lambda cmd, **k: calls.append(cmd) or type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
     ok, msg = mod.open_url(OBS, ["i447"])
     assert ok and calls == [["open", OBS]] and "Obsidian" in msg
+
+
+# ── -1ibx: ctrl-l opens the busiest inbox (2026-12-16) ────────────────────────
+
+RITUAL = {"id": "r", "content": "😈 -1ibx", "labels": ["-1neon"]}
+
+
+def _ritual(tmp_path, monkeypatch, host, link):
+    sys.path.insert(0, str(MONO / "tools" / "ibx"))
+    import inbox_counts as ic
+    monkeypatch.setattr(ic, "read_badges", lambda **k: {"x": {}})
+    monkeypatch.setattr(ic, "ritual_link", lambda name, badges: link)
+    return _main(tmp_path, monkeypatch, host, RITUAL)
+
+
+def test_ritual_ibx_opens_busiest_inbox_in_its_profile(tmp_path, monkeypatch):
+    rc, calls, hdr = _ritual(tmp_path, monkeypatch, "Straylight-Refit.local",
+                             ("https://mail.google.com/mail/u/0/#inbox", ["m5x2"]))
+    assert rc == 0 and calls == [["open", "-na", "Google Chrome", "--args", "--profile-directory=Profile 11",
+                                  "--new-window", "https://mail.google.com/mail/u/0/#inbox"]]
+    assert "m5c7.com" in hdr
+
+
+def test_ritual_ibx_app_links_open_the_app(tmp_path, monkeypatch):
+    rc, calls, hdr = _ritual(tmp_path, monkeypatch, "Straylight-Refit.local", ("imessage://", []))
+    assert rc == 0 and calls == [["open", "imessage://"]] and "Messages" in hdr
+    rc, calls, hdr = _ritual(tmp_path, monkeypatch, "ix.local", ("slack://open", []))
+    assert rc == 0 and calls[0][0] == "ssh" and calls[0][-1] == "open slack://open" and "Slack" in hdr
+
+
+def test_ritual_ibx_with_nothing_unread_has_no_link(tmp_path, monkeypatch):
+    rc, calls, hdr = _ritual(tmp_path, monkeypatch, "ix.local", None)
+    assert rc == 1 and calls == [] and "no link" in hdr
+
+
+def test_list_row_uses_the_ritual_link():
+    assert "_ritual_link = _ic.ritual_link('-1ibx', _ibx_badges)" in DTD_SRC
+    assert "link_url, _link_labels = _ritual_link" in DTD_SRC
+    assert "_dl.click_url(link_url, _link_labels)" in DTD_SRC
+
+
+DTD_SRC = (HERE / "dtd.sh").read_text()

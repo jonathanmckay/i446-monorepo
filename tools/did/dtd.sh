@@ -2952,6 +2952,7 @@ for t in unique:
     # Inbox habit badge: the count goes AHEAD of the trailing estimates so
     # rjust_est still finds them and strip_ann/done routing never see it.
     # Plain U+2709 (no VS16) so _dwidth counts one cell.
+    _ritual_link = None
     _bd = _ibx_badges.get(re.sub(r'\s+', ' ', clean.replace(' - ', ' '))) if _ibx_badges else None
     if _bd and _bd.get('ok') and not is_ritual:
         _em0 = re.search(r'(\s*(?:\(\d*\)|\[[\d.+]*(?:/m)?\]|\{\d*\}))+\s*$', display)
@@ -2980,6 +2981,11 @@ for t in unique:
             _rb = ''
         if _rb:
             display = display + ' ' + _rb
+        # Its link opens whichever inbox has the most unread (2026-12-16).
+        try:
+            _ritual_link = _ic.ritual_link('-1ibx', _ibx_badges)
+        except Exception:
+            _ritual_link = None
 
     # Markdown links (/todo stores URLs as '[(link)](https://…)') collapse to
     # their visible text for layout; the first one becomes an OSC 8 terminal
@@ -3007,6 +3013,9 @@ for t in unique:
     # as the cache row's link field (dtd_link.task_link, bug 2026-12-02).
     if not link_url:
         link_url = t.get('link') or None
+    _link_labels = t.get('labels')
+    if not link_url and _ritual_link:
+        link_url, _link_labels = _ritual_link
     # Shown as a chain emoji rather than (link) (2026-10-30, shorter).
     # Escaped, not literal: this body must stay ASCII-safe under any locale.
     _chain = '\U0001F517'
@@ -3136,7 +3145,7 @@ for t in unique:
         try:
             _sys.path.insert(0, _os.path.expanduser('~/i446-monorepo/tools/did'))
             import dtd_link as _dl
-            _target = _dl.click_url(link_url, t.get('labels'))
+            _target = _dl.click_url(link_url, _link_labels)
         except Exception:
             _target = link_url
         body = body.replace(

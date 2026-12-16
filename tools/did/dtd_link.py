@@ -52,6 +52,17 @@ def is_obsidian(url: str) -> bool:
     return (url or "").startswith("obsidian://")
 
 
+# Links macOS hands to a desktop app, not Chrome: the scheme and the app's
+# name for the "opened in" line. Messages and Slack are the -1ibx card's
+# busiest-inbox targets (inbox_counts.RITUAL_LINKS, 2026-12-16).
+APP_SCHEMES = {"obsidian": "Obsidian", "imessage": "Messages", "slack": "Slack"}
+
+
+def app_for(url: str) -> str | None:
+    """The desktop app a link opens in, None for a web link."""
+    return APP_SCHEMES.get((url or "").split("://", 1)[0].lower()) if "://" in (url or "") else None
+
+
 def profile_for(labels) -> tuple[str, str]:
     for dom, prof in PROFILES.items():
         if dom in (labels or []):
@@ -73,7 +84,7 @@ def urls_in(*texts: str) -> list[str]:
 def click_url(url: str, labels) -> str:
     """The OSC 8 target that opens url in the labels' profile, new window.
     An obsidian:// link is its own target: macOS hands it to Obsidian."""
-    if is_obsidian(url):
+    if app_for(url):
         return url
     return f"hammerspoon://dtdlink?p={quote(profile_for(labels)[0], safe='')}&u={quote(url, safe='')}"
 

@@ -327,3 +327,35 @@ def test_imsg_snapshot_file_merges_with_the_main_one(tmp_path):
     # the texts file going stale drops only the m label
     b = ic.read_badges(tmp_path, now=1000.0 + ic.MAX_AGE_S + 1)
     assert ic.card_badge("ibx s897", b) == ""
+
+
+# ── -1ibx link: the busiest inbox (2026-12-16) ────────────────────────────────
+
+def _busy(**counts):
+    names = {"em": "ibx m5x2", "ep": "ibx s897", "m": "imsg", "sm": "slack m5x2", "si": "slack i9"}
+    return {names[k]: (v if isinstance(v, dict) else {"count": v, "ok": True}) for k, v in counts.items()}
+
+
+def test_ritual_link_opens_the_inbox_with_the_most_unread():
+    assert ic.ritual_link("😈 -1ibx", _busy(em=4, ep=1, m=2, sm=0)) == (
+        "https://mail.google.com/mail/u/0/#inbox", ["m5x2"])
+    assert ic.ritual_link("-1ibx", _busy(em=0, ep=3, m=2)) == (
+        "https://mail.google.com/mail/u/0/#inbox", [])
+    assert ic.ritual_link("-1ibx", _busy(em=1, m=4))[0] == "imessage://"
+    assert ic.ritual_link("-1ibx", _busy(em=1, sm=2, si=1))[0] == "slack://open"
+
+
+def test_busiest_ties_failed_pings_and_empty():
+    assert ic.busiest(_busy(em=2, ep=2)) == "ibx m5x2"              # tie: card order
+    assert ic.busiest(_busy(em={"count": 9, "ok": False}, ep=1)) == "ibx s897"
+    assert ic.busiest(_busy(em=0, ep=0, m=0)) is None
+    assert ic.busiest({}) is None
+    assert ic.ritual_link("-1ibx", _busy(em=0)) is None
+    assert ic.ritual_link("ibx m5x2", _busy(em=4)) is None           # only the ritual card
+
+
+def test_busiest_texts_ceiling_ranks_as_one_and_dot_breaks_all_zero():
+    # 14 unread messages may be one thread: it cannot outrank 3 real emails.
+    assert ic.busiest(_busy(em=3, m={"count": 14, "ok": True, "bound": "max"})) == "ibx m5x2"
+    assert ic.busiest(_busy(em=0, m={"count": 14, "ok": True, "bound": "max"})) == "imsg"
+    assert ic.busiest(_busy(em=0, si={"count": 0, "ok": True, "dot": True})) == "slack i9"

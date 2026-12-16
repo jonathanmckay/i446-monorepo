@@ -323,6 +323,58 @@ def card_badge(name: str, badges: dict[str, dict]) -> str:
     return " ".join(x for x in (badge_text(badges.get(key)), imsg_label_for(key, badges)) if x)
 
 
+# Where the -1ibx card's link goes for each inbox (JM 2026-12-16: "a link to
+# open whichever inbox has the most unreads"): (url, domain label). The label
+# picks the Chrome profile (dtd_link.profile_for); Gmail is /u/0 inside each
+# profile (comms-launcher). Messages and Slack are desktop apps, opened by
+# scheme (dtd_link.APP_SCHEMES).
+RITUAL_LINKS: dict[str, tuple[str, str | None]] = {
+    "ibx m5x2": ("https://mail.google.com/mail/u/0/#inbox", "m5x2"),
+    "ibx s897": ("https://mail.google.com/mail/u/0/#inbox", None),
+    "imsg": ("imessage://", None),
+    "slack m5x2": ("slack://open", None),
+    "slack i9": ("slack://open", None),
+}
+
+
+def busiest(badges: dict[str, dict]) -> str | None:
+    """The RITUAL_HABITS inbox with the most unread, None when all are empty
+    or unknown. Ties go to RITUAL_HABITS order. A texts count that is only a
+    ceiling (bound "max": unread messages, not threads) ranks as 1, so it
+    cannot outrank an inbox that is really fuller. With every count at zero,
+    an inbox showing the unread dot wins."""
+    best, best_n = None, 0
+    dotted = None
+    for habit, _label in RITUAL_HABITS:
+        rec = (badges or {}).get(habit)
+        if not rec or not rec.get("ok"):
+            continue
+        n = int(rec.get("count") or 0)
+        if rec.get("bound") == "max":
+            n = min(n, 1)
+        if n > best_n:
+            best, best_n = habit, n
+        if dotted is None and rec.get("dot"):
+            dotted = habit
+    return best or dotted
+
+
+def is_ritual_ibx(name: str) -> bool:
+    return "-1ibx" in norm((name or "").replace("\U0001F608", " ")).split()
+
+
+def ritual_link(name: str, badges: dict[str, dict]) -> tuple[str, list[str]] | None:
+    """(url, labels) for the -1ibx card: the busiest inbox. None for any
+    other card, or when nothing is unread."""
+    if not is_ritual_ibx(name):
+        return None
+    habit = busiest(badges)
+    if not habit:
+        return None
+    url, label = RITUAL_LINKS[habit]
+    return url, ([label] if label else [])
+
+
 def zero_habits(snap: dict) -> list[str]:
     """Habits this snapshot proves empty: pinged ok, nothing pending."""
     return [h for h, r in (snap.get("habits") or {}).items()
