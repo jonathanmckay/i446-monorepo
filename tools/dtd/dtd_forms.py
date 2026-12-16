@@ -2,8 +2,9 @@
 """dtd_forms — survey forms on the phone (2026-10-22).
 
 Terminal dtd's Enter on a survey card (0l, 1s, 1 xk88/xk87, moral audit,
-1 hcme, 1 i9, 1 hcb, 1 f693, 😈 -1g, 0g, ontime) opens a prompt_toolkit form instead
-of starting a timer (dtd.sh's PICKENTER `case "$_clean"`). This module gives
+1 hcme, 1 i9, 1 hcb, 1 f693, 😈 -1g, 0g) opens a prompt_toolkit form instead
+of starting a timer (dtd.sh's PICKENTER `case "$_clean"`); ontime's form opens
+on alt-enter (done) only, Enter times it (2026-12-16). This module gives
 dtd.py the same mapping plus a field spec per form for GET /api/form, and a
 runner for POST /api/form that writes through each form's OWN writer code:
 

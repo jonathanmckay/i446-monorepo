@@ -17,8 +17,9 @@ and did-fast sets the cell and closes the card, as for any 0n habit.
     ontime.py --answer yes|no  no prompt (phone form, tests of the CLI)
     ontime.py --dry-run ...    print the did-fast call, write nothing
 
-Opened by terminal dtd's Enter (dtd.sh PICKENTER case) and by the phone form
-(tools/dtd/dtd_forms.py). Under dtd the save runs in a detached child so the
+Opened when the card is marked DONE, never on Enter (JM 2026-12-16: "only pop
+the survey when it's done"): terminal dtd's alt-enter (dtd.sh DONE_ROUTER; Enter
+just starts the timer) and the phone's done swipe (tools/dtd/dtd_forms.py). Under dtd the save runs in a detached child so the
 list comes back at once; the result lands in dtd's status line.
 """
 from __future__ import annotations

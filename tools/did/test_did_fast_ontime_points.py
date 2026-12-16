@@ -5,9 +5,9 @@ survey after whether they were ontime or not, if ontime [20], if not [15], we
 can mark the task as worth [15]".
 
 0n!AM (ontime, the old qft column) sums into 0分!X with the other xk columns,
-so the cell is the credit, as for NVC. The card is "ontime (5) [15]"; dtd's
-⌥↵ sends "ontime" (15), the card's form (tools/ontime/ontime.py) sends
-"ontime 20" or "ontime 15".
+so the cell is the credit, as for NVC. The card is "ontime (5) [15]"; a bare
+"ontime" is 15, and the card's form (tools/ontime/ontime.py, opened by dtd's
+⌥↵ since 2026-12-16) sends "ontime 20" or "ontime 15".
 
 Run: python3 -m pytest tools/did/test_did_fast_ontime_points.py -v
 """

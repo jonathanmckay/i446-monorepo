@@ -908,8 +908,9 @@ printf "\033[2J\033[H⏳ \${form:t}…" > /dev/tty
 # start.sh exit before its /dev/tty block (drain loop steals form keystrokes
 # otherwise); </dev/null so no child inherits the tty as stdin (SIGTTIN);
 # &! disowns so a fast Esc exiting this wrapper can't SIGHUP it mid-start.
-# ontime.py is a one-key answer about something already over: no timer (it
-# would start after the answer and leave "ontime" running, 2026-12-12).
+# ontime.py opens from alt-enter (done), never Enter (2026-12-16): the task is
+# over, so no timer start here -- it would restart "ontime" while the form's
+# did-fast call is stopping it.
 [[ "\${form:t}" == ontime.py ]] || DTD_SKIP_TTY_DRAIN=1 "$DTD_ENTER" "\$id" </dev/null >/dev/null 2>&1 &!
 # The form's stdin must be the REAL pty device, not /dev/tty: on macOS kqueue
 # refuses /dev/tty (EINVAL), and prompt_toolkit's event loop add_reader()s
@@ -1315,6 +1316,11 @@ print -- "\$EPOCHREALTIME\trouter-resolved\t\$_t_base" >> "${DTD_TIMING:-/dev/nu
 # then drops it client-side as well (2026-11-12 flash fix, same as Enter).
 if [[ "\$_t_base" == "😈 -1g" ]]; then
   printf 'execute(%s %s %s --detach)+transform(if grep -qxF -- %s %s 2>/dev/null; then echo exclude; fi)' "$DTD_FORM" "\$_id" "$HOME/i446-monorepo/tools/-1g/-1g-form.py" "\$_id" "$DTD_REMOVED.ids"
+# ontime (2026-12-16: "only pop the survey when it's done"): Enter starts the
+# timer like any task; alt-enter asks on time / late, and the form's did-fast
+# call writes 20 or 15, closes the card and stops the timer. Esc keeps the row.
+elif [[ "\$_t_base" == ontime ]]; then
+  printf 'execute(%s %s %s)+transform(if grep -qxF -- %s %s 2>/dev/null; then echo exclude; fi)' "$DTD_FORM" "\$_id" "$HOME/i446-monorepo/tools/ontime/ontime.py" "\$_id" "$DTD_REMOVED.ids"
 else
 case "\$_t_base" in
   cpap|xk20|xk22|xk26|i444|hiit|新闻|"evening hcmc"|"night hcmc"|${DTD_VAR1N_PAT})
@@ -1799,6 +1805,8 @@ elif [[ -n "\$id" ]]; then
   # transform only emits the execute(...); \$DTD_FORM starts the timer and
   # runs the form, so this router stays well under fzf's 1s Pause threshold.
   # Everything else is a plain Enter: start the timer, nothing more.
+  # ontime is NOT here (2026-12-16: "only pop the survey when it's done"):
+  # Enter times it like any task, alt-enter (\$DTD_DONE_ROUTER) asks.
   _clean=\$(jq -r --arg id "\$id" '
     (([.[] | select(type=="array")[] | select(.id == \$id) | .content] | first) // "")
     | gsub("😈"; "")
@@ -1818,7 +1826,6 @@ elif [[ -n "\$id" ]]; then
     "1 f693")                         _form="$HOME/i446-monorepo/tools/f693/1f693.py --detach" ;;
     -1g)                              _form="$HOME/i446-monorepo/tools/-1g/-1g-form.py --detach" ;;
     0g)                               _form="$HOME/i446-monorepo/tools/-1g/-1g-form.py --daily --detach" ;;
-    ontime)                           _form="$HOME/i446-monorepo/tools/ontime/ontime.py" ;;
   esac
   if [[ -n "\$_form" ]]; then
     # Trailing transform: if the form hid its card (id now in \$REMOVED.ids,
