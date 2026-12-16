@@ -538,3 +538,28 @@ def test_a_queue_that_does_not_drain_raises_one_alert_an_hour(q):
     assert q._alert_if_stuck(asked + datetime.timedelta(minutes=31)) is True
     assert q._alert_if_stuck(asked + datetime.timedelta(minutes=40)) is False     # throttled
     assert [a[0] for a in q.alerts] == ["stuck"]
+
+
+# Bug 2026-12-14 20:34 (intent 20261214T203404-004695, did xk22 +25): the
+# intent is recorded before EXCEL_LOCK is taken; a drain on another thread
+# applied it while the request waited, and the request then dispatched it a
+# second time and answered with the "already applied" stub (no cells).
+def test_an_intent_the_drain_applied_while_the_request_waited_is_not_dispatched_again(q, monkeypatch):
+    baseline(q, "R", "='0n'!BK324")
+    real_add = q.INTENTS.add
+
+    def add_then_someone_else_drains(path, body):
+        out = real_add(path, body)
+        with q.EXCEL_LOCK:
+            assert q.drain_locked() == 1            # drain_loop got the lock first
+        return out
+
+    monkeypatch.setattr(q.INTENTS, "add", add_then_someone_else_drains)
+    attempts = []
+    real_attempt = q._attempt
+    monkeypatch.setattr(q, "_attempt", lambda it, replay=False: attempts.append(it["id"]) or real_attempt(it, replay))
+    status, res = q.queued_write("/append", append("R", "+15"))
+    assert len(attempts) == 1                        # the drain's, not a second one
+    assert q.xl.sets == [("0分", "R", "+15")]
+    assert status == 200 and res["ok"] and res["formula"] == "='0n'!BK324+15"   # the first run's full answer
+    assert res["intent"] and "dup" not in res and "queued" not in res

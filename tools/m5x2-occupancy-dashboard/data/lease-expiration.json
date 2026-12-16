@@ -736,7 +736,7 @@
     "property_name": "c313",
     "unit": "17",
     "tenant_name": "Gonzalez, Johan",
-    "status": "Eligible",
+    "status": "Pending",
     "lease_sign_date": null,
     "move_in": "2024-01-26",
     "renewal_start_date": null,
@@ -2098,6 +2098,18 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1525.00"
+  },
+  {
+    "unit_id": 1203,
+    "property_name": "tc68",
+    "unit": "B54",
+    "tenant_name": "Lopez, Reina M.",
+    "status": "Transfer - In Progress",
+    "lease_sign_date": null,
+    "move_in": "2026-12-12",
+    "renewal_start_date": null,
+    "last_lease_renewal": null,
+    "rent": "0.00"
   },
   {
     "unit_id": 1232,
@@ -4564,10 +4576,10 @@
     "property_name": "c702",
     "unit": "E205",
     "tenant_name": "Tarakhil, Javid",
-    "status": "Renewed",
+    "status": "Eligible",
     "lease_sign_date": null,
     "move_in": "2025-12-17",
-    "renewal_start_date": "2026-12-15",
+    "renewal_start_date": null,
     "last_lease_renewal": "2026-12-15",
     "rent": "1399.00"
   },

@@ -1,5 +1,18 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-16T06:00:02.841596-08:00"
+  "tasks": {
+    "pass on cos and do more here": {
+      "todoist_id": "6j9wF9jCXCgFgG32",
+      "minutes": 40
+    },
+    "get 500分 i9 「40」": {
+      "todoist_id": "6j9wF9j96HRXhQvW",
+      "minutes": 15
+    },
+    "hiit + bball": {
+      "todoist_id": "6j9wF9v36rmCphGw",
+      "minutes": 40
+    }
+  },
+  "last_sync": "2026-12-16T06:23:35.667637-08:00"
 }

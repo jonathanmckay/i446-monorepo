@@ -99,6 +99,8 @@ final class Stub: URLProtocol {
     static var failDrops = false
     static var fileURLs: [String] = []          // raw query strings seen by /file
     static var putResponses: [String: (String, String)] = [:]   // target -> (sha, body) to return for a put
+    static var echoPuts = false                 // a put with no canned response lands as sent: (sha256(body), body)
+    static var onDrop: (() -> Void)? = nil      // runs once while a drop is on the wire, before the reply
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
@@ -129,8 +131,13 @@ final class Stub: URLProtocol {
             let bodyData = request.httpBody ?? streamBody(request)
             let j = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any] ?? [:]
             Stub.drops.append(j)
+            if let hook = Stub.onDrop { Stub.onDrop = nil; hook() }
             if let t = j["target"] as? String, let (sha, body) = Stub.putResponses[t] {
                 let r: [String: Any] = ["ok": true, "path": t, "existing": false, "put": true, "sha": sha, "body": body]
+                return respond(201, try! JSONSerialization.data(withJSONObject: r))
+            }
+            if Stub.echoPuts, let t = j["target"] as? String, j["mode"] as? String == "put", let b = j["body"] as? String {
+                let r: [String: Any] = ["ok": true, "path": t, "existing": false, "put": true, "sha": sha256hex(b), "body": b]
                 return respond(201, try! JSONSerialization.data(withJSONObject: r))
             }
             respond(201, Data("{\"ok\":true,\"path\":\"z_ibx/phone/\(j["id"] ?? "").md\",\"existing\":false}".utf8))
@@ -232,6 +239,61 @@ Task {
     r = await sync.run()
     eq(store2.pendingCount, 0, "puts drained")
     Stub.putResponses[nn] = nil
+
+    // --- 2026-12-16: a queued put is rebased on each acknowledged put. The
+    // editor keeps the base it opened with for as long as the user keeps
+    // typing, so without this every later put names a version one or more of
+    // this phone's own puts behind, and a server that moved on meanwhile
+    // (/notes filed and cleared the inbox) merges the filed lines back in.
+    Stub.echoPuts = true
+    let t0 = "hdr\n", s0 = sha256hex(t0)
+    let tA = t0 + "one\n", tB = tA + "two\n", tC = tB + "three\n", tD = tC + "four\n"
+    func put(_ text: String, base: String) { try! store2.enqueue(Capture(title: "put", body: text, target: nn, mode: "put", baseSha: base)) }
+    try! store2.upsert(ManifestEntry(p: nn, m: 1, s: 4, h: s0), body: t0, sha: s0)
+    // B is queued from the same buffer while A is on the wire
+    put(tA, base: s0)
+    Stub.onDrop = { put(tB, base: s0) }
+    r = await sync.run()
+    eq(r.captures, 1, "A acknowledged")
+    eq(store2.pending().map { $0.body }, [tB], "B still queued")
+    eq(store2.pending().first?.baseSha, sha256hex(tA), "queued put rebased onto the acknowledged put")
+    r = await sync.run()
+    eq(Stub.drops.last?["base_sha"] as? String, sha256hex(tA), "rebased base is what goes on the wire")
+    eq(store2.sha(nn), sha256hex(tB), "B landed as sent")
+    // C comes from the same never-adopted buffer after both acks, queued offline
+    Stub.failDrops = true
+    put(tC, base: s0)
+    eq(store2.pending().first?.baseSha, sha256hex(tB), "a later put from the same buffer names the last acknowledged put, not two behind")
+    r = await sync.run()
+    eq(store2.pendingCount, 1, "C stuck offline")
+    Stub.failDrops = false
+    // C comes back merged while D is queued: D derives from C as sent, not from
+    // the merge, so its base is the sent text's sha (the server snapshots it)
+    Stub.putResponses[nn] = ("merged-sha", "hdr\ndesktop\none\ntwo\nthree\n")
+    Stub.onDrop = { put(tD, base: s0) }
+    r = await sync.run()
+    eq(Stub.drops.last?["base_sha"] as? String, sha256hex(tB), "C carried B's sha")
+    eq(store2.pending().first?.baseSha, sha256hex(tC), "after a merge the queued put is based on the text as sent")
+    Stub.putResponses[nn] = nil
+    r = await sync.run()
+    eq(Stub.drops.last?["base_sha"] as? String, sha256hex(tC), "D carried C's sent sha")
+    eq(store2.pendingCount, 0, "D drained")
+    // the phone fetches a different server copy (inbox cleared, byte-identical
+    // to the first base): typing on THAT is fresh and keeps the base it names
+    try! store2.upsert(ManifestEntry(p: nn, m: 2, s: 4, h: s0), body: t0, sha: s0)
+    Stub.failDrops = true
+    put(t0 + "fresh\n", base: s0)
+    eq(store2.pending().first?.baseSha, s0, "a put typed on a fetched copy keeps its base")
+    Stub.failDrops = false
+    r = await sync.run()
+    eq(Stub.drops.last?["base_sha"] as? String, s0, "fresh put sent with its own base")
+    // a row queued by the previous build (same columns, no lineage) still goes out as written
+    try! store2.db.run("INSERT INTO outbox(id,created_at,title,body,attempts,target,mode,base_sha) VALUES(?,?,?,?,?,?,?,?)",
+                       ["0ldb111d-0000-4000-8000-000000000001", Date().timeIntervalSince1970, "put", t0 + "old build\n", 0, nn, "put", "old-base"])
+    r = await sync.run()
+    eq(Stub.drops.last?["base_sha"] as? String, "old-base", "old-build row sent unchanged")
+    eq(store2.pendingCount, 0, "old-build row drained")
+    Stub.echoPuts = false
 
     // 401 is fatal and reported, outbox untouched
     let bad = VaultSync(store: store2, api: VaultApi(base: { "https://stub.local/vault" }, token: { "wrong" }, session: URLSession(configuration: cfg)))

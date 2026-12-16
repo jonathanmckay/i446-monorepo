@@ -10518,5 +10518,25 @@
     "unit": "34",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-16",
+    "effective": "2026-12-15",
+    "kind": "moveout",
+    "unit_id": "1207",
+    "prop": "tc68",
+    "unit": "B58",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-16",
+    "effective": "2026-12-15",
+    "kind": "moveout",
+    "unit_id": "1182",
+    "prop": "tc68",
+    "unit": "B33",
+    "tenant": null,
+    "baseline": false
   }
 ]

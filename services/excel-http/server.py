@@ -2003,6 +2003,20 @@ def drain_locked(before_seq: int | None = None) -> int:
     return settled
 
 
+def _stored_reply(intent: dict, dup: bool = False) -> tuple[int, dict] | None:
+    """The answer a finished intent already gave, or None while it is pending.
+    ``dup`` marks a reply to a repeated request."""
+    extra = {"intent": intent["id"], **({"dup": True} if dup else {})}
+    state = intent.get("state")
+    if state == "done":
+        return 200, {**(intent.get("result") or {"ok": True}), **extra}
+    if state == "rejected":
+        return 400, {**(intent.get("result") or {"ok": False, "error": intent.get("note") or "rejected"}), **extra}
+    if state == "held":
+        return 503, {"ok": False, "error": "held", "detail": intent.get("note") or "", "held": True, **extra}
+    return None
+
+
 def queued_write(path: str, body: dict) -> tuple[int, dict]:
     """A write request with the queue on: record it, then apply it now if
     nothing older is waiting and Excel answers."""
@@ -2010,15 +2024,8 @@ def queued_write(path: str, body: dict) -> tuple[int, dict]:
     if dup:
         # Same request id (a resend of one call) or same idem keys as a
         # pending intent. A finished one answers with what it answered then.
-        if intent["state"] == "done":
-            return 200, {**(intent.get("result") or {"ok": True}), "dup": True, "intent": intent["id"]}
-        if intent["state"] == "rejected":
-            return 400, {**(intent.get("result") or {"ok": False, "error": intent.get("note") or "rejected"}),
-                         "dup": True, "intent": intent["id"]}
-        if intent["state"] == "held":
-            return 503, {"ok": False, "error": "held", "detail": intent.get("note") or "",
-                         "held": True, "dup": True, "intent": intent["id"]}
-        return 503, _queued(intent, "excel_error", detail="already queued (same request)", dup=True)
+        return _stored_reply(intent, dup=True) or (
+            503, _queued(intent, "excel_error", detail="already queued (same request)", dup=True))
     if (EXCEL_DOWN_AT and time.monotonic() - EXCEL_DOWN_AT < DOWN_GRACE
             and INTENTS.pending(before_seq=intent["seq"])):
         return 503, _queued(intent, "excel_error", detail="queued: Excel has not been answering")
@@ -2026,7 +2033,13 @@ def queued_write(path: str, body: dict) -> tuple[int, dict]:
         drain_locked(before_seq=intent["seq"])
         if INTENTS.pending(before_seq=intent["seq"]):
             return 503, _queued(intent, "excel_error", detail="queued behind earlier writes Excel has not taken")
-        return _attempt(intent)
+        # The intent is recorded before EXCEL_LOCK is taken, so another thread's
+        # drain (drain_loop, a read, a later write) may have applied it while
+        # this one waited. Dispatching it again got the caller the handler's
+        # "already applied" stub with no cells (2026-12-14 20:34, intent
+        # 20261214T203404-004695: did xk22 +25 read as an echo mismatch).
+        # Answer with what that first run answered.
+        return _stored_reply(INTENTS.get(intent["id"]) or intent) or _attempt(intent)
 
 
 STUCK_AFTER = 30 * 60   # seconds a write may stay queued before it is worth an alert
