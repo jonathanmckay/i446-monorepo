@@ -278,6 +278,14 @@ Task {
     r = await sync.run()
     eq(Stub.drops.last?["base_sha"] as? String, sha256hex(tC), "D carried C's sent sha")
     eq(store2.pendingCount, 0, "D drained")
+    // an editor opened before the first fetch has no base at all (the server
+    // would replace unconditionally): after an ack it names the acknowledged text
+    Stub.failDrops = true
+    try! store2.enqueue(Capture(title: "put", body: tD + "five\n", target: nn, mode: "put", baseSha: nil))
+    eq(store2.pending().first?.baseSha, sha256hex(tD), "a baseless put after an ack is based on the acknowledged put")
+    Stub.failDrops = false
+    r = await sync.run()
+    eq(store2.pendingCount, 0, "baseless put drained")
     // the phone fetches a different server copy (inbox cleared, byte-identical
     // to the first base): typing on THAT is fresh and keeps the base it names
     try! store2.upsert(ManifestEntry(p: nn, m: 2, s: 4, h: s0), body: t0, sha: s0)

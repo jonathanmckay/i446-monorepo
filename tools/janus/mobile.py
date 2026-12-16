@@ -39,6 +39,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -218,6 +219,96 @@ import event_shorts  # noqa: E402  Haiku short names for event titles, shared wi
 # Event titles wider than this get a Haiku short name (lib/event_shorts.py), the
 # same budget as the TUI's narrow pane; the phone row has about the same room.
 EVENT_SHORT_COLS = event_shorts.DEFAULT_COLS
+
+
+# ---------------------------------------------------------------------------
+# Read caches (2026-12-16, "janus mobile: /api/log and /api/done-current take
+# 3.5-4.5s, past-day timeline 6.5s"). Profile that day: a full today build was
+# 1.1 s (Toggl 0.22, calendar subprocesses 0.12 warm, ten serial 0分 reads
+# 0.37, habit strip 0.29), a past day 3.8-4.2 s whenever gcal's 5-minute file
+# cache had lapsed (the whole cold cost is that one calendar fetch), and the
+# page's lite + full pair each paid its own Toggl read out of a shared
+# 1-token/s bucket. Rules:
+#   - every POST /api/* this server handles drops everything (_invalidate_reads,
+#     before the handler and again after it), so a build that overlapped a
+#     write is never stored and never joined by a later request;
+#   - a TTL bounds what a write made elsewhere (dtd, the terminal) can hide;
+#   - a payload that is degraded or behind a queued write is never stored.
+# Off under pytest unless a test turns it on: the suites monkeypatch the
+# fetchers and expect two GETs in one test to differ.
+# ---------------------------------------------------------------------------
+READ_CACHE_ON: bool | None = None       # None = on outside pytest
+TL_TTL_TODAY_SEC = 5.0
+TL_TTL_PAST_SEC = 20.0
+TOGGL_WINDOW_TTL_SEC = 5.0
+
+
+def _read_cache_on() -> bool:
+    if READ_CACHE_ON is not None:
+        return READ_CACHE_ON
+    return "pytest" not in sys.modules
+
+
+class _Flight:
+    """TTL cache + single flight. get(key, ttl, build): a stored value younger
+    than `ttl` (aged from when its build STARTED, since that is how old its
+    data is) is returned; otherwise concurrent callers of one key share one
+    build() and its exception. invalidate() starts a new generation: nothing
+    stored before it is served, a build in flight across it is not stored,
+    and a caller arriving after it never joins that build."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._gen = 0
+        self._done: dict = {}      # key -> (started monotonic, value)
+        self._flying: dict = {}    # (gen, key) -> Future
+
+    def invalidate(self) -> None:
+        with self._lock:
+            self._gen += 1
+            self._done.clear()
+
+    def get(self, key, ttl: float, build, keep=None):
+        if not _read_cache_on():
+            return build()
+        with self._lock:
+            hit = self._done.get(key)
+            if hit is not None and time.monotonic() - hit[0] < ttl:
+                return hit[1]
+            gen = self._gen
+            fut = self._flying.get((gen, key))
+            owner = fut is None
+            if owner:
+                fut = self._flying[(gen, key)] = concurrent.futures.Future()
+        if not owner:
+            return fut.result()
+        started = time.monotonic()
+        try:
+            val = build()
+        except BaseException as e:
+            with self._lock:
+                self._flying.pop((gen, key), None)
+            fut.set_exception(e)
+            raise
+        try:
+            ok = ttl > 0 and (keep is None or bool(keep(val)))
+        except Exception:  # noqa: BLE001 -- a failed check just means "do not store"
+            ok = False
+        with self._lock:
+            self._flying.pop((gen, key), None)
+            if ok and self._gen == gen:
+                self._done[key] = (started, val)
+        fut.set_result(val)
+        return val
+
+
+_READS = _Flight()       # timeline payloads + raw Toggl windows; dropped on every write
+_CAL_FLIGHT = _Flight()  # one synchronous calendar fetch per day at a time (never stores)
+_BG = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="janus-bg")
+
+
+def _invalidate_reads() -> None:
+    _READS.invalidate()
 
 
 def _shorten_events(events: list[dict]) -> None:
@@ -539,9 +630,12 @@ def _fetch_today(day: _dt.date | None = None) -> list[dict]:
     # entries and the live timer existed). Same +2 widening _get_entry and
     # toggl_api.trim_range already use; the date clip below discards the
     # extra day's entries.
-    raw = toggl_api.get_entries(
+    # One Toggl read serves the page's concurrent lite + full builds
+    # (2026-12-16): each used to spend its own token from the shared 1/s
+    # bucket. Read-only below; _get_entry (mutations) always asks Toggl.
+    raw = _READS.get(("toggl", today), TOGGL_WINDOW_TTL_SEC, lambda: toggl_api.get_entries(
         start_date=(today - _dt.timedelta(days=1)).isoformat(),
-        end_date=(today + _dt.timedelta(days=2)).isoformat()) or []
+        end_date=(today + _dt.timedelta(days=2)).isoformat()) or [])
     day_start = _dt.datetime.combine(today, _dt.time(0, 0), _tz())
     # Live edge on today; a past day is complete, so clip at its midnight.
     clip_end = min(now, day_start + _dt.timedelta(days=1))
@@ -565,7 +659,7 @@ def _fetch_today(day: _dt.date | None = None) -> list[dict]:
             "desc": e.get("description") or "(no description)",
             "project": code,
             "color": COLORS.get(code, DEFAULT_COLOR),
-            "tags": e.get("tags") or [],
+            "tags": list(e.get("tags") or []),   # a copy: `raw` may be shared
             "at": e.get("at"),
             "start": st_c, "end": en_c, "running": running,
         })
@@ -740,6 +834,66 @@ def _fetch_calendar_raw(day_start: _dt.datetime, day_end: _dt.datetime) -> list[
     return deduped
 
 
+# In-process copy of the raw calendar, stale-while-revalidate (2026-12-16).
+# gcal_client's own file cache lasts 5 minutes; once it lapses the fetch is a
+# live Google call in a fresh interpreter, 3.4 s measured, and a past day paid
+# it on nearly every visit. (fresh, stale-ok) seconds: younger than fresh is
+# served as is; younger than stale-ok is served and refreshed behind the
+# request; older or absent is fetched in line, once per day at a time.
+# Today's stale-ok equals gcal's own TTL, so an idle phone still gets a fresh
+# calendar on its first load. Hidden events are filtered after this, so a
+# swipe-delete shows at once; no write on this server changes the raw list.
+CAL_SWR_TODAY_SEC = (60.0, 300.0)
+CAL_SWR_PAST_SEC = (1800.0, 86400.0)
+_CAL_CACHE: dict = {}          # day -> (fetched epoch, raw events)
+_CAL_REFRESHING: set = set()
+_CAL_LOCK = threading.Lock()
+
+
+def _cal_cooling() -> bool:
+    now = time.time()
+    return any(until > now for until in _CAL_FAIL_UNTIL.values())
+
+
+def _calendar_refresh(day: _dt.date, day_start: _dt.datetime, day_end: _dt.datetime) -> list[dict]:
+    raw = _fetch_calendar_raw(day_start, day_end)
+    # A source that failed or is cooling down gave nothing: not worth keeping.
+    if not _cal_cooling():
+        with _CAL_LOCK:
+            _CAL_CACHE[day] = (time.time(), raw)
+            cutoff = time.time() - CAL_SWR_PAST_SEC[1]
+            for k in [k for k, v in _CAL_CACHE.items() if v[0] < cutoff]:
+                del _CAL_CACHE[k]
+    return raw
+
+
+def _calendar_raw_cached(day: _dt.date, day_start: _dt.datetime,
+                         day_end: _dt.datetime) -> list[dict]:
+    if not _read_cache_on():
+        return _fetch_calendar_raw(day_start, day_end)
+    fresh, stale_ok = (CAL_SWR_TODAY_SEC if day >= _dt.datetime.now(_tz()).date()
+                       else CAL_SWR_PAST_SEC)
+    with _CAL_LOCK:
+        hit = _CAL_CACHE.get(day)
+        age = time.time() - hit[0] if hit else None
+        refresh = hit is not None and fresh <= age < stale_ok and day not in _CAL_REFRESHING
+        if refresh:
+            _CAL_REFRESHING.add(day)
+    if refresh:
+        def bg():
+            try:
+                _calendar_refresh(day, day_start, day_end)
+            except Exception as e:  # noqa: BLE001 -- the stale copy stays
+                print("WARN calendar refresh:", e, file=sys.stderr)
+            finally:
+                with _CAL_LOCK:
+                    _CAL_REFRESHING.discard(day)
+        _BG.submit(bg)
+    if hit is not None and age < stale_ok:
+        return hit[1]
+    return _CAL_FLIGHT.get(("cal", day), 0, lambda: _calendar_refresh(day, day_start, day_end))
+
+
 # Deleted/hidden calendar events (2026-10-25: "I should be able to swipe left
 # on calendar events as well to delete them"). Same store and key as the
 # terminal janus (tools/tg/janus.py HIDDEN_EVENTS / _hidden_event_key), so a
@@ -841,7 +995,7 @@ def _fetch_events_today(entries: list[dict], day: _dt.date | None = None) -> lis
     today = day or _dt.datetime.now(_tz()).date()
     day_start = _dt.datetime.combine(today, _dt.time(0, 0), _tz())
     day_end = day_start + _dt.timedelta(days=1)
-    raw = _fetch_calendar_raw(day_start, day_end)
+    raw = _calendar_raw_cached(today, day_start, day_end)
     # Remember the day's meeting titles BEFORE tracked ones are filtered out:
     # an entry titled like one is a meeting for the speedy-meeting rule.
     _MEETING_TITLES[today] = {_norm_meeting_title(ev.get("title") or "")
@@ -1056,7 +1210,31 @@ def _block_ritual_scores(now: _dt.datetime) -> dict[str, int]:
     return out
 
 
-def _block_points(today: _dt.date, total: int | None) -> dict[str, int]:
+def _day_points_row(today: _dt.date) -> dict[str, str] | None:
+    """{column letter: value} for 0分 D..O on `today`'s row in two daemon
+    round trips (row lookup + one range) instead of ten per-column reads
+    (0.37 s -> 0.07 s, 2026-12-16; same strings as excel.read, checked live).
+    None on anything unexpected, and the caller reads per column as before."""
+    try:
+        from neon import excel
+        row = excel.lookup_row("0分", "%d/%d" % (today.month, today.day))
+        if not isinstance(row, int) or row <= 0:
+            return None
+        r = excel.read_range("0分", f"D{row}:O{row}")
+        rows = r.get("rows") if isinstance(r, dict) and r.get("ok") else None
+        if not rows or len(rows) != 1 or not isinstance(rows[0], list) or not 1 <= len(rows[0]) <= 12:
+            return None
+        cells = [str(c if c is not None else "") for c in rows[0]] + [""] * 12
+        for c in cells[:12]:
+            if c.strip():
+                float(c)        # anything non-numeric: not the row we expect
+        return dict(zip("DEFGHIJKLMNO", cells))
+    except Exception:  # noqa: BLE001 -- the per-column path is the fallback
+        return None
+
+
+def _block_points(today: _dt.date, total: int | None,
+                  values: dict[str, str] | None = None) -> dict[str, int]:
     """{branch: 分} straight from 0分 G:O's computed values (a locked
     literal or the live residual formula — both are what Neon shows).
     Clamped to the day's Σ like janus.py's _block_display_pts: a block is a
@@ -1070,8 +1248,11 @@ def _block_points(today: _dt.date, total: int | None) -> dict[str, int]:
     out: dict[str, int] = {}
     for name, col in BLOCK_PTS_COLS.items():
         try:
-            r = excel.read("0分", col, date=date)
-            v = str(r.get("value") or "").strip() if r.get("ok") else ""
+            if values is not None:      # prefetched by _day_points_row
+                v = str(values.get(col) or "").strip()
+            else:
+                r = excel.read("0分", col, date=date)
+                v = str(r.get("value") or "").strip() if r.get("ok") else ""
             if v:
                 n = int(round(float(v)))
                 if n:
@@ -1096,6 +1277,9 @@ def build_timeline(day: _dt.date | None = None, lite: bool = False) -> dict:
     now = _dt.datetime.now(_tz())
     today = day or now.date()
     is_today = today == now.date()
+    # The habit strip's eight daemon reads (0.29 s) depend on nothing below:
+    # start them now and collect at the end (2026-12-16).
+    habits_fut = _BG.submit(_habit_strip, today) if (not lite and is_today) else None
     entries = _fetch_today() if is_today else _fetch_today(today)
     if lite:
         events = []
@@ -1255,18 +1439,23 @@ def build_timeline(day: _dt.date | None = None, lite: bool = False) -> dict:
     # Σ points for the header (same source as mobile dtd: 0分 col D on Ix).
     # Skipped on the lite pass — every excel.read is a daemon/ssh round trip.
     points = None
+    prow = None if lite else _day_points_row(today)   # D..O in one range read
     if not lite:
         try:
-            from neon import excel
-            r = excel.read("0分", "D", date="%d/%d" % (today.month, today.day))
-            if r.get("ok") and str(r.get("value") or "").strip():
-                points = int(float(r["value"]))
+            if prow is not None:
+                if prow["D"].strip():
+                    points = int(float(prow["D"]))
+            else:
+                from neon import excel
+                r = excel.read("0分", "D", date="%d/%d" % (today.month, today.day))
+                if r.get("ok") and str(r.get("value") or "").strip():
+                    points = int(float(r["value"]))
         except Exception as e:
             print("WARN points:", e, file=sys.stderr)
 
     # Per-block Σ分 and -1₦ ritual score on each divider (user request
     # 2026-10-04: "show both sum of points and -1 sum for every block").
-    block_pts = {} if lite else _block_points(today, points)
+    block_pts = {} if lite else _block_points(today, points, prow)
 
     # Ledger view alongside Excel (Neon off Excel step 4a, 2026-11-11): Σ and
     # per-block 分 derived from the ledger alone (blocks = daemon lock
@@ -1310,8 +1499,8 @@ def build_timeline(day: _dt.date | None = None, lite: bool = False) -> dict:
                "untracked_since": since, "untracked_min": since_min}
     # Habit strip (2026-11-10): today's full pass only -- the lite pass has
     # no Excel reads, and the strip describes the live day alone.
-    if not lite and is_today:
-        habits = _habit_strip(today)
+    if habits_fut is not None:
+        habits = habits_fut.result()
         if habits:
             payload["habits"] = habits
     return payload
@@ -2195,9 +2384,28 @@ import janus_events as JE  # noqa: E402
 JE.emit("session", "start", (), f"{os.uname().nodename.split('.')[0]} mobile")
 
 
+def _is_write_request() -> bool:
+    """Every POST /api/* may change what the timeline shows; /api/where is a
+    location beacon and does not."""
+    return (request.method == "POST" and request.path.startswith("/api/")
+            and request.path != "/api/where")
+
+
+@app.teardown_request
+def _drop_reads_after_write(_exc=None):
+    # teardown, not after_request: it also runs when the handler raised.
+    try:
+        if _is_write_request():
+            _invalidate_reads()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 @app.before_request
 def _ev_start():
     request._ev_t0 = time.monotonic()
+    if _is_write_request():
+        _invalidate_reads()
     if request.method == "POST" and request.path.startswith("/api/"):
         body = request.get_json(silent=True) or {}
         ids = [body[k] for k in ("id", "entry_id") if body.get(k)]
@@ -2213,6 +2421,34 @@ def _ev_end(resp):
     return resp
 
 
+def _timeline_storable(p: dict) -> bool:
+    """Only a clean payload is kept: a full one needs its Σ, no write still
+    queued for Excel (it lands later with no request here to drop the copy;
+    the payload's own pending_writes is today-only, so ask the daemon) and
+    no calendar source in cooldown. The lite pass is Toggl alone."""
+    if p.get("lite"):
+        return True
+    if p.get("points") is None or p.get("pending_writes") or _cal_cooling():
+        return False
+    if p.get("is_today"):
+        return True
+    from neon import view as nview
+    return not nview.pending_writes()
+
+
+def _timeline_cached(day: _dt.date | None, lite: bool) -> dict:
+    """build_timeline through _READS: concurrent requests for one day share a
+    build, and a clean payload answers repeats for a few seconds. is_today is
+    in the key, so a today payload is never served as yesterday's after
+    midnight. Callers must not mutate the result."""
+    today = _dt.datetime.now(_tz()).date()
+    d = day or today
+    is_today = d == today
+    return _READS.get(("tl", d, is_today, lite),
+                      TL_TTL_TODAY_SEC if is_today else TL_TTL_PAST_SEC,
+                      lambda: build_timeline(day, lite=lite), keep=_timeline_storable)
+
+
 @app.route("/api/timeline")
 def api_timeline():
     try:
@@ -2226,7 +2462,7 @@ def api_timeline():
             day = _dt.datetime.now(_tz()).date() + _dt.timedelta(days=off)
         # ?lite=1: Toggl-only fast pass for first paint (no calendar, no Neon).
         lite = request.args.get("lite") == "1"
-        return jsonify({"ok": True, **build_timeline(day, lite=lite)})
+        return jsonify({"ok": True, **_timeline_cached(day, lite)})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 

@@ -140,7 +140,7 @@ final class VaultTabStore: ObservableObject {
         let base = (baseSha?.isEmpty ?? true) ? nil : baseSha
         let e = ManifestEntry(p: path, m: Int(Date().timeIntervalSince1970), s: text.utf8.count,
                               h: base ?? "")   // keep the base sha until the server confirms
-        try? store.upsert(e, body: text, sha: base ?? "")
+        try? store.upsert(e, body: text, sha: base ?? "", local: true)
         try? store.enqueue(Capture(title: "put", body: text, target: path, mode: "put", baseSha: base))
         refreshCounts()
         saveDebounce?.cancel()
@@ -204,7 +204,7 @@ final class VaultTabStore: ObservableObject {
             // it is the base a later full-text edit will be merged against.
             let keep = store.sha(t) ?? ""
             let e = ManifestEntry(p: t, m: Int(Date().timeIntervalSince1970), s: (cur + block).utf8.count, h: keep)
-            try? store.upsert(e, body: cur + block, sha: keep)
+            try? store.upsert(e, body: cur + block, sha: keep, local: true)
             landingVersion += 1
         }
         refreshCounts()

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// The phone's copy of the vault subset plus the capture outbox, in one
 /// SQLite file. Reads are instant and offline; FTS5 answers search without
@@ -71,15 +72,26 @@ public final class VaultStore {
         }
     }
 
-    public func upsert(_ e: ManifestEntry, body: String, sha: String) throws {
+    /// `local` marks text written on this phone (an edit or an optimistic
+    /// append). Anything else is the server's copy arriving, and from then on
+    /// a buffer may derive from it rather than from this phone's last
+    /// acknowledged put, so the put lineage for the path is forgotten (unless
+    /// it is the very version that ack returned). Leaving `local` off by
+    /// mistake only costs the rebase; it can never cause a wrong one.
+    public func upsert(_ e: ManifestEntry, body: String, sha: String, local: Bool = false) throws {
         try queue.sync {
             try db.transaction {
-                try db.run("INSERT INTO files(path,mtime,size,sha,body) VALUES(?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET mtime=excluded.mtime,size=excluded.size,sha=excluded.sha,body=excluded.body",
-                           [e.path, e.m, e.s, sha, body])
-                try db.run("DELETE FROM files_fts WHERE path=?", [e.path])
-                try db.run("INSERT INTO files_fts(path, body) VALUES(?,?)", [e.path, body])
+                if !local, let l = lineage(e.path), l.server != sha { setLineage(e.path, nil) }
+                try writeFile(e, body: body, sha: sha)
             }
         }
+    }
+
+    private func writeFile(_ e: ManifestEntry, body: String, sha: String) throws {
+        try db.run("INSERT INTO files(path,mtime,size,sha,body) VALUES(?,?,?,?,?) ON CONFLICT(path) DO UPDATE SET mtime=excluded.mtime,size=excluded.size,sha=excluded.sha,body=excluded.body",
+                   [e.path, e.m, e.s, sha, body])
+        try db.run("DELETE FROM files_fts WHERE path=?", [e.path])
+        try db.run("INSERT INTO files_fts(path, body) VALUES(?,?)", [e.path, body])
     }
 
     public func delete(_ paths: [String]) throws {
@@ -175,11 +187,85 @@ public final class VaultStore {
         try queue.sync {
             // A full-text put supersedes any unsent put for the same file:
             // only the newest text needs to reach the server.
+            var base = c.baseSha
             if c.mode == "put", let t = c.target {
                 try db.run("DELETE FROM outbox WHERE sent_path IS NULL AND mode='put' AND target=?", [t])
+                // The editor keeps the base it opened with while the user keeps
+                // typing (it adopts only when clean). If that base is one this
+                // phone's own acknowledged puts have since replaced, the text
+                // derives from the last of them: name that one (2026-12-16).
+                if let l = lineage(t), base.map({ $0.isEmpty || l.from.contains($0) }) ?? true { base = l.to }
             }
             try db.run("INSERT INTO outbox(id,created_at,title,body,attempts,last_error,sent_path,target,mode,base_sha) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                       [c.id, c.createdAt.timeIntervalSince1970, c.title, c.body, c.attempts, c.lastError, c.sentPath, c.target, c.mode, c.baseSha])
+                       [c.id, c.createdAt.timeIntervalSince1970, c.title, c.body, c.attempts, c.lastError, c.sentPath, c.target, c.mode, base])
+        }
+    }
+
+    // MARK: put lineage
+
+    /// Per file, in `meta` (no schema change): the bases this phone's
+    /// acknowledged puts were sent with (`from`), the sha of the last text the
+    /// server acknowledged (`to`), and the sha the server answered with
+    /// (`server`; differs from `to` when it merged or filtered).
+    private struct PutLineage: Codable { var from: [String]; var to: String; var server: String? }
+    private static func lineageKey(_ path: String) -> String { "put_lineage:" + path }
+
+    /// Call inside `queue`.
+    private func lineage(_ path: String) -> PutLineage? {
+        guard let v = (try? db.scalarString("SELECT v FROM meta WHERE k=?", [VaultStore.lineageKey(path)])) ?? nil,
+              let l = try? JSONDecoder().decode(PutLineage.self, from: Data(v.utf8)) else { return nil }
+        return l
+    }
+
+    /// Call inside `queue`.
+    private func setLineage(_ path: String, _ l: PutLineage?) {
+        let k = VaultStore.lineageKey(path)
+        if let l = l, let d = try? JSONEncoder().encode(l), let v = String(data: d, encoding: .utf8) {
+            try? db.run("INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", [k, v])
+        } else {
+            try? db.run("DELETE FROM meta WHERE k=?", [k])
+        }
+    }
+
+    public static func sha256(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The server acknowledged the full-text put `c` (2026-12-16). In one
+    /// transaction: mark it sent; move every put still queued for the same
+    /// file, and every later one from the same buffer (see `enqueue`), onto
+    /// the text just acknowledged; and adopt the server's reply when nothing
+    /// newer is queued. The new base is the sha of the text AS SENT, which is
+    /// what the queued text derives from: equal to the server's sha when the
+    /// put landed as sent, and a version the server keeps a snapshot of when
+    /// it merged or filtered (rebasing onto the merged sha would make the next
+    /// put a plain replace and drop the desktop's lines).
+    public func ackPut(_ c: Capture, path: String, sha: String?, body: String?) {
+        queue.sync {
+            _ = try? db.transaction {
+                try db.run("UPDATE outbox SET sent_path=?, last_error=NULL WHERE id=?", [path, c.id])
+                guard c.mode == "put", let t = c.target else { return }
+                let sent = VaultStore.sha256(c.body)
+                let base = c.baseSha ?? ""
+                var from: [String] = []
+                // Same chain when this put was based on it; otherwise the
+                // buffer started from something else and the chain restarts.
+                if let o = lineage(t), base.isEmpty || o.to == base || o.from.contains(base) { from = o.from + [o.to] }
+                if !base.isEmpty { from.append(base) }
+                // Never map the version being handed back for adoption: a
+                // buffer that adopts it (e.g. the byte-identical cleared
+                // inbox) is fresh, not a successor of the sent text.
+                var seen = Set<String>([sent, sha ?? sent])
+                from = Array(from.filter { seen.insert($0).inserted }.suffix(16))
+                setLineage(t, PutLineage(from: from, to: sent, server: sha))
+                let marks = from.map { _ in "?" }.joined(separator: ",")
+                try db.run("UPDATE outbox SET base_sha=? WHERE sent_path IS NULL AND mode='put' AND target=? AND (base_sha IS NULL OR base_sha='' OR base_sha IN (\(marks)))",
+                           [sent, t] + from)
+                let queued = try db.scalarInt("SELECT count(*) FROM outbox WHERE sent_path IS NULL AND mode='put' AND target=?", [t])
+                if queued == 0, let sha = sha, let body = body {
+                    try writeFile(ManifestEntry(p: t, m: Int(Date().timeIntervalSince1970), s: body.utf8.count, h: sha), body: body, sha: sha)
+                }
+            }
         }
     }
 

@@ -86,8 +86,14 @@ public final class VaultSync {
         for c in store.pending() {
             switch await api.drop(c) {
             case .ok(let path, _, let sha, let body):
-                store.markSent(c.id, path: path)
                 r.captures += 1
+                // A full-text put: sent, queued successors rebased onto it and
+                // the reply adopted, all in one step (2026-12-16).
+                if c.mode == "put", c.target != nil {
+                    store.ackPut(c, path: path, sha: sha, body: body)
+                    continue
+                }
+                store.markSent(c.id, path: path)
                 // An in-place edit comes back as the server left it (merged if
                 // the desktop had moved on): adopt it now rather than after the
                 // next manifest pass. Not while a NEWER put for the same file
