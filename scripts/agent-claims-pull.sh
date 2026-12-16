@@ -46,6 +46,15 @@ rsync -a --delete --timeout=10 --exclude='*.sync-conflict-*' \
 # (ix-*): this host's are pushed by dtd-shared-push.sh and must not be
 # overwritten by Ix's copy of them. -a keeps Ix's mtimes, so an unchanged file
 # is not re-copied and does not trip the watcher.
+# Ix's ctrl-v snooze mirror rides the same pull (2026-12-16): /del and /fin run
+# in Ix sessions and hide a row by writing it there; Syncthing took a minute or
+# more to deliver the file and nothing re-rendered dtd when it landed. It must
+# arrive BEFORE the dtd-shared pull below: the writer also drops
+# dtd-shared/nudge/ix-*, whose change is what makes dtd's watcher reload.
+# Same bytes Syncthing would deliver, so no conflict copy.
+rsync -a --timeout=10 --include='dtd-block-snooze-ix-*.json' --exclude='*' \
+  -e "ssh -o BatchMode=yes -o ConnectTimeout=5" \
+  "${SNOOZE_PULL_SRC:-ix:vault/z_ibx/}" "$HOME/vault/z_ibx/" >/dev/null 2>&1
 mkdir -p "$HOME/vault/z_ibx/dtd-shared"
 rsync -a --timeout=10 --include='*/' --include='ix-*' --exclude='*' \
   -e "ssh -o BatchMode=yes -o ConnectTimeout=5" \

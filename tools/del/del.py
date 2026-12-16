@@ -508,9 +508,22 @@ def hide_today(ids: list[str], check: date, today: date) -> str:
         import done_session
         now = datetime.now()
         done_session.snooze_until([i for i in ids if i], now.replace(hour=23, minute=59, second=59, microsecond=0), now=now)
+        nudge_dtd()
         return "hidden"
     except Exception as e:  # noqa: BLE001 - the delegation itself already landed
         return f"not hidden ({e})"
+
+
+def nudge_dtd() -> None:
+    """Make every dtd re-render now. Its watcher reloads when any file under
+    z_ibx/dtd-shared/*/ changes, and scripts/agent-claims-pull.sh copies Ix's
+    <host>-prefixed files there every ~2 s (after the snooze mirror, so the
+    reload already sees the hidden ids)."""
+    import socket
+    slug = re.sub(r"[^a-z0-9]+", "-", socket.gethostname().lower()).strip("-")[:24]
+    d = VAULT / "z_ibx" / "dtd-shared" / "nudge"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{slug}.txt").write_text(f"{time.time():.3f}\n")
 
 
 def refresh_dtd() -> None:
