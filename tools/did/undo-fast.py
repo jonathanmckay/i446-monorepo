@@ -915,7 +915,8 @@ def main() -> int:
                 task_ids.append(str(tid))
         journal_append(args[1], {
             "type": "done",
-            "names": [r.get("name", "") for r in results if r.get("name")],
+            "names": [r.get("completed_key", r.get("name", "")) for r in results
+                      if r.get("completed_key", r.get("name"))],
             "task_ids": task_ids,
             "output": out,
         })

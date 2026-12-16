@@ -45,6 +45,19 @@ def _normalize(name: str) -> str:
     return name.strip().lower()
 
 
+# A 分 log ("+15 @i9 ibx i9") is recorded under this prefix so its note can
+# never equal a card's name. Every "is this card done" reader compares names
+# for equality, and on 2026-12-15 a +15 bonus riding the running "ibx i9"
+# timer hid the ibx i9 habit card in dtd for the day.
+POINTS_LOG_PREFIX = "分 "
+
+
+def points_log_key(name: str) -> str:
+    """The completed-today name for a 分 log with note `name`; "" for no note."""
+    k = _normalize(name)
+    return POINTS_LOG_PREFIX + k if k else ""
+
+
 def _dup_key(name: str) -> str:
     """Normalization used for same-day posthoc duplicate detection.
 
@@ -100,7 +113,8 @@ def _atomic_write(path: Path, data: dict) -> None:
 
 def append_names(new_names: list[str], *, today: str | None = None,
                  path: Path | None = None, points: dict | None = None,
-                 ids: dict | None = None) -> dict:
+                 ids: dict | None = None,
+                 points_add: dict | None = None) -> dict:
     """Append names to completed-today.json with dedup + date gate.
 
     Returns the resulting dict (unwritten if path is a stub, written if path is real).
@@ -114,6 +128,9 @@ def append_names(new_names: list[str], *, today: str | None = None,
     completed task then never suppresses a *different* still-open task that
     shares the same annotation-stripped name (regression 2026-06-26: completing
     `stats [10]` hid an unrelated open `stats`).
+
+    `points_add` maps name -> 分 that ADD to what the name already holds
+    (分 logs: two "+15" with the same note are 30, not 15).
 
     `path` resolves to the module-level `COMPLETED` constant at call time when
     omitted. Re-reading it via the module means tests can monkey-patch
@@ -175,6 +192,12 @@ def append_names(new_names: list[str], *, today: str | None = None,
                 k = _normalize(name)
                 if k and pts:
                     data["points"][k] = pts
+
+        if points_add:
+            for name, pts in points_add.items():
+                k = _normalize(name)
+                if k and pts:
+                    data["points"][k] = (data["points"].get(k) or 0) + pts
 
         # Merge name -> Todoist id map (id-based dtd hide)
         if ids:

@@ -154,7 +154,7 @@ def journal_split(journal: str, out: dict, rows: list[tuple[str, str, str]],
         ids = [item_id] if item_id else []
         ids += [str((r.get("todoist") or {}).get("id")) for r in mine
                 if (r.get("todoist") or {}).get("id") and str((r.get("todoist") or {}).get("id")) not in ids]
-        uf.journal_append(journal, {"type": "done", "names": [r.get("name", "") for r in mine],
+        uf.journal_append(journal, {"type": "done", "names": [r.get("completed_key", r.get("name", "")) for r in mine],
                                     "task_ids": ids, "output": sub})
 
 

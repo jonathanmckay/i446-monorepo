@@ -443,6 +443,24 @@ def calc_week_mw(d: date) -> str:
 POINTS_LOG_RE = re.compile(r"^([+-]\d+)(?=\s|$)")
 
 
+def points_log_records(fast: list, names: list, points: dict) -> tuple:
+    """(names, points, log_points) for completed-today: every 分-log item moves
+    from its plain note to mc.points_log_key(note), so the record can never
+    equal a card's name. log_points ADD to the day's (two "+15" with one note
+    are 30). A log with no note records nothing."""
+    logs = {r.item.name for r in fast if r.item.points_log}
+    if not logs:
+        return names, points, {}
+    points = dict(points)
+    log_points = {}
+    for n in logs:
+        pts, key = points.pop(n, None), mc.points_log_key(n)
+        if pts and key:
+            log_points[key] = pts
+    names = [k for k in (mc.points_log_key(n) if n in logs else n for n in names) if k]
+    return names, points, log_points
+
+
 def is_points_log_run(items: list) -> bool:
     """True when EVERY parsed item is a bare 分 log — the whole run then
     behaves as --points-only (no rituals/Todoist/posthoc) and never stops a
@@ -5792,9 +5810,15 @@ def main():
         pass
     # A past-day write is not a TODAY completion: recording it here would
     # hide today's same-named dtd card and block today's real close.
+    # A 分 log is not a completion: its note goes in under points_log_key so it
+    # cannot hide or block a card of the same name (2026-12-15: "+15 @i9"
+    # riding the ibx i9 timer hid the ibx i9 habit card in dtd). Renamed only
+    # here; everything above keys on the plain name.
+    completed_names, completed_points, _log_points = points_log_records(
+        fast, completed_names, completed_points)
     if completed_names and not past_target:
         mc.append_names(completed_names, points=completed_points,
-                        ids=completed_ids or None)
+                        ids=completed_ids or None, points_add=_log_points or None)
 
     # 8. Build output (ritual-card entries from step 1b lead the list)
     output = {"results": list(ritual_entries) + dated_entries + d359_met_entries, "agent_needed": []}
@@ -5809,6 +5833,10 @@ def main():
             "value": r.write_value if r.step == "0n" else None,
             "col": r.col_num,
         }
+        if r.item.points_log:
+            # What step 7 recorded it as; undo removes this, never the plain
+            # name (that is a card's completion).
+            entry["completed_key"] = mc.points_log_key(r.item.name)
         # Only attach pre-images when the write script actually captured them
         # (a failed/ERROR script emits no PRE lines — undo must not guess).
         if r.step == "0n" and r.col_num is not None and str(r.col_num) in pre_0n:
