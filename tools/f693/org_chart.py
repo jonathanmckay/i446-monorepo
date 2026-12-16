@@ -15,7 +15,9 @@ Both come from one layout, so they always agree. JM sits on top, one dashed
 column per Group, one box per person coloured by status with the note under
 the name. A name in the `Reports to` column indents the box under that person
 (to any depth); a number in the `Org` column is that person's org size, drawn as
-a pill on the box's top-right corner.
+a pill on the box's top-right corner; a number in the `Attrition` column
+("4", or "2 VEO, 1 RIF, 1 leaving team") puts a dashed "Known attrition −N" note
+under that person's part of the org.
 
 2026-12-15: replaces the drawio diagram + pasted screenshot + "Claude reads
 the picture" step of /1f693. Edit the table (or let the 1f693 form do it),
@@ -76,7 +78,7 @@ def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
     """Rows of the first (newest) stoplight table under the anchor heading, in
     order: [{group, person, status, note, boss}]. ⚪ rows are kept (drawn)."""
     start = doc.find(anchor)
-    out, in_table, boss_i, org_i, staff_i = [], False, None, None, None
+    out, in_table, boss_i, org_i, staff_i, attr_i = [], False, None, None, None, None
     for ln in doc[start if start >= 0 else 0:].splitlines():
         cells = ([c.strip() for c in ln.strip().strip("|").split("|")]
                  if ln.lstrip().startswith("|") else None)
@@ -87,6 +89,7 @@ def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
                 boss_i = heads.index("reports to") if "reports to" in heads else None
                 org_i = heads.index("org") if "org" in heads else None
                 staff_i = heads.index("staff") if "staff" in heads else None
+                attr_i = heads.index("attrition") if "attrition" in heads else None
             continue
         if cells is None:
             break
@@ -104,7 +107,8 @@ def parse_table(doc: str, anchor: str = ANCHOR) -> list[dict]:
         staff = cells[staff_i] if staff_i is not None and len(cells) > staff_i else ""
         out.append({"group": cells[0], "person": cells[1], "status": cells[2],
                     "note": note, "boss": boss, "org": org,
-                    "staff": STAR if is_staff(staff) else ""})
+                    "staff": STAR if is_staff(staff) else "",
+                    "attrition": cells[attr_i] if attr_i is not None and len(cells) > attr_i else ""})
     return out
 
 
@@ -121,17 +125,35 @@ def is_staff(cell: str) -> bool:
 def render_table(rows: list[dict]) -> str:
     """The table parse_table reads back. Hierarchy has its own column, so a
     weekly note can never erase it. The Staff column is written only when
-    someone is starred, so tables that never use it stay as they were."""
+    someone is starred, and Attrition only when someone has a number, so tables
+    that never use them stay as they were."""
     cell = lambda t: (t or "").replace("|", "/").replace("\n", " ").strip()
-    staff = any(r.get("staff") for r in rows)
-    head = TABLE_HEAD
-    if staff:
-        h1, h2 = TABLE_HEAD.split("\n")
-        head = h1 + " Staff |\n" + h2 + "---|"
+    optional = [("Staff", "staff", lambda r: STAR if r.get("staff") else ""),
+                ("Attrition", "attrition", lambda r: cell(r.get("attrition")))]
+    extra = [(name, fn) for name, key, fn in optional if any(r.get(key) for r in rows)]
+    h1, h2 = TABLE_HEAD.split("\n")
+    head = h1 + "".join(f" {name} |" for name, _ in extra) + "\n" + h2 + "---|" * len(extra)
     return "\n".join([head] + [
         f'| {cell(r["group"])} | {cell(r["person"])} | {cell(r["status"])} | '
         f'{cell(r.get("note"))} | {cell(r.get("boss"))} | {cell(r.get("org"))} |'
-        + (f' {STAR if r.get("staff") else ""} |' if staff else "") for r in rows])
+        + "".join(f" {fn(r)} |" for _, fn in extra) for r in rows])
+
+
+ATTRITION_LABEL, ATTRITION_TYPES, ATTR_INK = "Known attrition", "VEO, leaving team, RIF", "#e03131"
+
+
+def attrition_count(cell: str) -> int:
+    """People known to be leaving: a bare number ("4"), or typed counts summed
+    ("2 VEO, 1 RIF, 1 leaving team" = 4). Other digits in the cell are ignored."""
+    cell = (cell or "").strip()
+    if re.fullmatch(r"[-\u2212]?\d+", cell):
+        return int(cell.lstrip("-\u2212"))
+    return sum(int(n) for n in re.findall(r"(?<![\d.])(\d+)\s+(?=[A-Za-z])", cell))
+
+
+def attrition_detail(cell: str) -> str:
+    """The line under the count: the cell's own split when it names one."""
+    return cell.strip() if re.search(r"[A-Za-z]", cell or "") else ATTRITION_TYPES
 
 
 def status_emoji(cell: str) -> str:
@@ -184,24 +206,41 @@ def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0, *,
         cx = LEFT + gi * (COL_W + COL_GAP)
         y = col_top + 44
         depth: dict[str, int] = {}      # name (full, and first word) → levels below JM's directs
+        pending: list[tuple[int, int, str]] = []    # attrition notes waiting for their subtree to end
+
+        def put(name, note_text, level, **kw):
+            nonlocal y
+            level = min(level, MAX_DEPTH)
+            indent = INDENT * level
+            note = wrap_note(note_text, BOX_W - indent)
+            h = BOX_PAD * 2 + NAME_H + LINE_H * len(note)
+            boxes.append({"x": cx + PAD + indent, "y": y, "w": BOX_W - indent, "h": h,
+                          "name": name, "note": note, "status": "", "level": level,
+                          "org": "", "staff": False, "fill": UNKNOWN_FILL, "group": g, **kw})
+            y += h + BOX_GAP
+
+        def flush(down_to):
+            """Draw the attrition notes of every subtree that has just ended."""
+            while pending and pending[-1][0] >= down_to:
+                lv, n, detail = pending.pop()
+                put(f"{ATTRITION_LABEL} \u2212{n}", detail, lv + 1, attrition=n)
+
         for r in [r for r in rows if r["group"] == g]:
             emoji = status_emoji(r["status"])
             boss = (r.get("boss") or reports_to(r["note"])).lower()
             level = depth[boss] + 1 if boss in depth else 0
             depth.setdefault(r["person"].split()[0].lower(), level)
             depth[r["person"].lower()] = level
+            flush(level)
             if levels and level >= levels:
                 continue
-            level = min(level, MAX_DEPTH)
-            indent = INDENT * level
-            note = wrap_note(r["note"], BOX_W - indent)
-            h = BOX_PAD * 2 + NAME_H + LINE_H * len(note)
-            boxes.append({"x": cx + PAD + indent, "y": y, "w": BOX_W - indent, "h": h,
-                          "name": r["person"], "note": note, "status": emoji, "level": level,
-                          "org": (r.get("org") or "").strip(), "staff": bool(r.get("staff")),
-                          "fill": UNKNOWN_FILL if plain else STATUS.get(emoji, (UNKNOWN_FILL,))[0],
-                          "group": g})
-            y += h + BOX_GAP
+            put(r["person"], r["note"], level, status=emoji,
+                org=(r.get("org") or "").strip(), staff=bool(r.get("staff")),
+                fill=UNKNOWN_FILL if plain else STATUS.get(emoji, (UNKNOWN_FILL,))[0])
+            n = attrition_count(r.get("attrition") or "")
+            if n:
+                pending.append((level, n, attrition_detail(r["attrition"])))
+        flush(0)
         ch = y - col_top + PAD - BOX_GAP
         columns.append({"x": cx, "y": col_top, "w": COL_W, "h": ch,
                         "title": GROUP_TITLES.get(g, g)})
@@ -213,6 +252,7 @@ def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0, *,
     star_legend = {"x": lx, "y": legend_y, "label": f"{STAFF_LABEL}: {n_staff}"} if n_staff else None
     return {"title": title, "title_xy": (LEFT, TOP), "legend": legend, "root": root,
             "star_legend": star_legend, "star_fill": INK if plain else STAR_FILL,
+            "attr_color": INK if plain else ATTR_INK,
             "columns": columns, "boxes": boxes, "spine_y": spine_y,
             "width": LEFT * 2 + width, "height": bottom + LEFT}
 
@@ -269,12 +309,12 @@ def _text(key, x, y, w, text, size=16, align="left", container=None, color=INK) 
                  lineHeight=1.25, autoResize=True)
 
 
-def _boxed(key, x, y, w, h, fill, text, size=16, **kw) -> list[dict]:
+def _boxed(key, x, y, w, h, fill, text, size=16, color=INK, **kw) -> list[dict]:
     rect = _base("rectangle", key, x, y, w, h, backgroundColor=fill,
                  roundness={"type": 3}, **kw)
     n = text.count("\n") + 1
     th = n * size * 1.25
-    label = _text("t" + key, x + 8, y + (h - th) / 2, w - 16, text, size, "center", rect["id"])
+    label = _text("t" + key, x + 8, y + (h - th) / 2, w - 16, text, size, "center", rect["id"], color=color)
     rect["boundElements"] = [{"type": "text", "id": label["id"]}]
     return [rect, label]
 
@@ -315,8 +355,10 @@ def to_excalidraw(lay: dict) -> dict:
                          strokeStyle="dashed", roundness={"type": 3}))
         els.append(_text(f"colt{i}", c["x"] + PAD, c["y"] + 12, 280, c["title"], 20, color=GREY))
     for i, b in enumerate(lay["boxes"]):
+        ac = lay.get("attr_color", ATTR_INK)
+        style = {"color": ac, "strokeColor": ac, "strokeStyle": "dashed"} if b.get("attrition") else {}
         els += _boxed(f"p{i}-{b['name']}", b["x"], b["y"], b["w"], b["h"], b["fill"],
-                      "\n".join([b["name"]] + b["note"]))
+                      "\n".join([b["name"]] + b["note"]), **style)
         if b.get("org"):
             bx, by, bw = badge_xy(b)
             els += _boxed(f"n{i}-{b['name']}", bx, by, bw, BADGE_H, "#ffffff", b["org"], 13)
@@ -361,14 +403,16 @@ def to_svg(lay: dict) -> str:
         o.append(f'<text x="{c["x"] + PAD}" y="{c["y"] + 30}" font-size="20" fill="{GREY}">{esc(c["title"])}</text>')
     for b in lay["boxes"]:
         cx = b["x"] + b["w"] / 2
+        ink = lay.get("attr_color", ATTR_INK) if b.get("attrition") else INK
+        dash = ' class="attrition" stroke-dasharray="6 4"' if b.get("attrition") else ""
         o.append(f'<rect x="{b["x"]}" y="{b["y"]}" width="{b["w"]}" height="{b["h"]}" rx="8" '
-                 f'fill="{b["fill"]}" stroke="{INK}"/>')
+                 f'fill="{b["fill"]}" stroke="{ink}"{dash}/>')
         y = b["y"] + BOX_PAD + 16
         o.append(f'<text x="{cx}" y="{y}" font-size="16" font-weight="bold" text-anchor="middle" '
-                 f'fill="{INK}">{esc(b["name"])}</text>')
+                 f'fill="{ink}">{esc(b["name"])}</text>')
         for ln in b["note"]:
             y += LINE_H
-            o.append(f'<text x="{cx}" y="{y}" font-size="13" text-anchor="middle" fill="{INK}">{esc(ln)}</text>')
+            o.append(f'<text x="{cx}" y="{y}" font-size="13" text-anchor="middle" fill="{ink}">{esc(ln)}</text>')
         if b.get("org"):
             bx, by, bw = badge_xy(b)
             o.append(f'<rect x="{bx}" y="{by}" width="{bw}" height="{BADGE_H}" rx="10" fill="#ffffff" stroke="{INK}"/>')

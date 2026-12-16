@@ -197,3 +197,49 @@ def test_plain_chart_has_no_colour_and_never_replaces_the_coloured_one(tmp_path)
 def test_star_legend_counts_the_people_on_staff():
     lay = oc.layout(oc.parse_table(STAFF_DOC), "t")
     assert lay["star_legend"]["label"] == f"{oc.STAFF_LABEL}: 2"
+
+
+ATTR_DOC = ("## Current Org\n| Group | Person | Status | Note | Reports to | Org | Attrition |\n|---|---|---|---|---|---|---|\n"
+            "| DP | Ben | 🟢 | platforms |  | 53 | |\n"
+            "| DP | Eldon | 🟠 | DE | Ben | 13 | 4 |\n"
+            "| DP | Hidden | | deep | Eldon | | |\n"
+            "| DP | Alex | | DP | Ben | 20 | 2 VEO, 1 RIF, 1 leaving team |\n"
+            "| DP | Zed | | peer |  | | |\n")
+
+
+def test_attrition_count_reads_a_bare_number_or_typed_counts_only():
+    assert oc.attrition_count("4") == 4 and oc.attrition_count("") == 0
+    assert oc.attrition_count("2 VEO, 1 RIF, 1 leaving team") == 4
+    assert oc.attrition_count("4 by 1.15") == 4 and oc.attrition_count("TBD") == 0
+
+
+def test_known_attrition_is_a_dashed_note_under_that_part_of_the_org():
+    rows = oc.parse_table(ATTR_DOC)
+    lay = oc.layout(rows, "t", levels=2)
+    names = [b["name"] for b in lay["boxes"]]
+    assert names == ["Ben", "Eldon", "Known attrition −4", "Alex", "Known attrition −4", "Zed"]
+    by = {i: b for i, b in enumerate(lay["boxes"])}
+    assert by[2]["level"] == 2 and by[2]["note"] == [oc.ATTRITION_TYPES]
+    assert by[4]["note"] == ["2 VEO, 1 RIF, 1 leaving team"], "the cell's own split wins"
+    assert by[5]["level"] == 0 and by[5]["y"] > by[4]["y"]
+    svg = oc.to_svg(lay)
+    assert svg.count('class="attrition"') == 2 and oc.ATTR_INK in svg
+    assert oc.ATTR_INK not in oc.to_svg(oc.layout(rows, "t", plain=True))
+    dashed = [e for e in oc.to_excalidraw(lay)["elements"]
+              if e["type"] == "rectangle" and e["strokeStyle"] == "dashed" and e["strokeColor"] == oc.ATTR_INK]
+    assert len(dashed) == 2
+
+
+def test_attrition_note_waits_for_the_end_of_a_drawn_subtree():
+    rows = oc.parse_table(ATTR_DOC.replace("| 53 | |", "| 53 | 9 |"))
+    names = [b["name"] for b in oc.layout(rows, "t", levels=2)["boxes"]]
+    assert names[-2:] == ["Known attrition −9", "Zed"] and names.index("Known attrition −9") > names.index("Alex")
+
+
+def test_attrition_column_round_trips_and_is_written_only_when_used():
+    rows = oc.parse_table(ATTR_DOC)
+    assert oc.parse_table("## Current Org\n" + oc.render_table(rows)) == rows
+    assert oc.render_table(rows).splitlines()[0].endswith("| Org | Attrition |")
+    assert oc.render_table(oc.parse_table(DOC)).splitlines()[0] == oc.TABLE_HEAD.splitlines()[0]
+    both = oc.render_table(oc.parse_table(STAFF_DOC) + rows).splitlines()
+    assert both[0].endswith("| Org | Staff | Attrition |") and both[1].count("---") == 8
