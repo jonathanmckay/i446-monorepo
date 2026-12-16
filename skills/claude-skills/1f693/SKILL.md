@@ -66,7 +66,9 @@ mid-week, a `Reports to` was fixed):
 python3 ~/i446-monorepo/tools/f693/org_chart.py [--date YYYY-MM-DD]
 ```
 
-It rebuilds both files from the newest table. Use the entry's own date for
+It rebuilds both files from the newest table. Add `--plain` for a colourless twin
+(white boxes, no status legend) written beside it as `<name>--plain.*`; the
+doc keeps embedding the coloured one. Use the entry's own date for
 `--date` so the embed in that entry keeps pointing at the right file. Then
 open the doc (`open "obsidian://open?path=h335%2Ff693%2Ff693.md"`) and give
 JM the link.

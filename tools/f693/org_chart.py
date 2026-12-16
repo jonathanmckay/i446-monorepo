@@ -27,8 +27,10 @@ Usage:
   org_chart.py --print         print the parsed rows and exit (writes nothing)
   org_chart.py --anchor "## January 2027 Org" --stem h335--f693-org--2027-01--i9 \\
                --title "…" --root "JM | Head of …"     a planned org, from its own table
-  org_chart.py --anchor "## January 2027 Org" --with-groups LX,m5x2 --stem …--full
+  org_chart.py --anchor "## January 2027 Org" --with-groups XK,m5x2 --stem …--full
                                the same, with groups from ## Current Org in front
+  org_chart.py --date 2026-12-14 --plain
+                               the same chart with no colour, as <name>--plain.*
 """
 from __future__ import annotations
 
@@ -155,10 +157,12 @@ def wrap_note(note: str, width: float = BOX_W) -> list[str]:
 
 
 # ── layout (shared by both outputs) ─────────────────────────────────────────
-def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0) -> dict:
+def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0, *,
+           plain: bool = False) -> dict:
     """Positions for everything, in px. Pure: no files, no clock. levels > 0
     draws only that many layers below the top box (2 = directs and their
-    directs); deeper rows stay in the table and are left off the picture."""
+    directs); deeper rows stay in the table and are left off the picture. plain
+    drops the colour: white boxes, no status legend, an ink star."""
     groups: list[str] = []
     for r in rows:
         if r["group"] not in groups:
@@ -166,11 +170,12 @@ def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0) -> d
     width = max(1, len(groups)) * COL_W + (max(1, len(groups)) - 1) * COL_GAP
     legend_y = TOP + 44
     rw = max(180, len(root) * 12 + 40)
-    root = {"x": LEFT + width / 2 - rw / 2, "y": legend_y + 44, "w": rw, "h": 44, "text": root}
+    root = {"x": LEFT + width / 2 - rw / 2, "y": legend_y + 44, "w": rw, "h": 44, "text": root,
+            "fill": UNKNOWN_FILL if plain else ROOT_FILL}
     col_top = root["y"] + root["h"] + 40
 
     legend, lx = [], LEFT
-    for emoji, (fill, label) in STATUS.items():
+    for emoji, (fill, label) in ({} if plain else STATUS).items():
         legend.append({"x": lx, "y": legend_y, "fill": fill, "label": label})
         lx += 34 + len(label) * 8 + 24
 
@@ -194,7 +199,8 @@ def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0) -> d
             boxes.append({"x": cx + PAD + indent, "y": y, "w": BOX_W - indent, "h": h,
                           "name": r["person"], "note": note, "status": emoji, "level": level,
                           "org": (r.get("org") or "").strip(), "staff": bool(r.get("staff")),
-                          "fill": STATUS.get(emoji, (UNKNOWN_FILL,))[0], "group": g})
+                          "fill": UNKNOWN_FILL if plain else STATUS.get(emoji, (UNKNOWN_FILL,))[0],
+                          "group": g})
             y += h + BOX_GAP
         ch = y - col_top + PAD - BOX_GAP
         columns.append({"x": cx, "y": col_top, "w": COL_W, "h": ch,
@@ -205,7 +211,7 @@ def layout(rows: list[dict], title: str, root: str = "JM", levels: int = 0) -> d
     # the star's legend entry sits after the status ones, only when a star is drawn
     star_legend = {"x": lx, "y": legend_y, "label": STAFF_LABEL} if any(b["staff"] for b in boxes) else None
     return {"title": title, "title_xy": (LEFT, TOP), "legend": legend, "root": root,
-            "star_legend": star_legend,
+            "star_legend": star_legend, "star_fill": INK if plain else STAR_FILL,
             "columns": columns, "boxes": boxes, "spine_y": spine_y,
             "width": LEFT * 2 + width, "height": bottom + LEFT}
 
@@ -278,11 +284,12 @@ def _line(key, x1, y1, x2, y2) -> dict:
                  startBinding=None, endBinding=None, startArrowhead=None, endArrowhead=None)
 
 
-def _star(key: str, cx: float, cy: float) -> list[dict]:
+def _star(key: str, cx: float, cy: float, color: str = "") -> list[dict]:
     """A white disc with a gold star on it, centred at (cx, cy)."""
     d = STAR_R * 2
     disc = _base("ellipse", key, cx - STAR_R, cy - STAR_R, d, d, backgroundColor="#ffffff")
-    label = _text("t" + key, cx - STAR_R, cy - 9, d, STAR, 14, "center", disc["id"], color=STAR_FILL)
+    label = _text("t" + key, cx - STAR_R, cy - 9, d, STAR, 14, "center", disc["id"],
+                  color=color or STAR_FILL)
     disc["boundElements"] = [{"type": "text", "id": label["id"]}]
     return [disc, label]
 
@@ -295,7 +302,7 @@ def to_excalidraw(lay: dict) -> dict:
         els += _boxed(f"lg{i}", lg["x"], lg["y"], 22, 22, lg["fill"], "")
         els.append(_text(f"lgt{i}", lg["x"] + 30, lg["y"] + 1, len(lg["label"]) * 8, lg["label"]))
     r = lay["root"]
-    els += _boxed("root", r["x"], r["y"], r["w"], r["h"], ROOT_FILL, r["text"], 20)
+    els += _boxed("root", r["x"], r["y"], r["w"], r["h"], r.get("fill", ROOT_FILL), r["text"], 20)
     mid, sy = r["x"] + r["w"] / 2, lay["spine_y"]
     els.append(_line("stem", mid, r["y"] + r["h"], mid, sy))
     cols = lay["columns"]
@@ -314,10 +321,10 @@ def to_excalidraw(lay: dict) -> dict:
             els += _boxed(f"n{i}-{b['name']}", bx, by, bw, BADGE_H, "#ffffff", b["org"], 13)
         if b.get("staff"):
             sx, sy_ = star_xy(b)
-            els += _star(f"s{i}-{b['name']}", sx, sy_)
+            els += _star(f"s{i}-{b['name']}", sx, sy_, lay.get("star_fill", ""))
     sl = lay.get("star_legend")
     if sl:
-        els += _star("lgstar", sl["x"] + 11, sl["y"] + 11)
+        els += _star("lgstar", sl["x"] + 11, sl["y"] + 11, lay.get("star_fill", ""))
         els.append(_text("lgstart", sl["x"] + 30, sl["y"] + 1, len(sl["label"]) * 8, sl["label"]))
     return {"type": "excalidraw", "version": 2, "source": "tools/f693/org_chart.py",
             "elements": els, "appState": {"viewBackgroundColor": "#ffffff", "gridSize": None},
@@ -343,7 +350,7 @@ def to_svg(lay: dict) -> str:
     if cols:
         o.append(f'<path d="M{cols[0]["x"] + COL_W / 2} {sy} H{cols[-1]["x"] + COL_W / 2}" stroke="{GREY}" fill="none"/>')
     o.append(f'<rect x="{r["x"]}" y="{r["y"]}" width="{r["w"]}" height="{r["h"]}" rx="8" '
-             f'fill="{ROOT_FILL}" stroke="{INK}"/>')
+             f'fill="{r.get("fill", ROOT_FILL)}" stroke="{INK}"/>')
     o.append(f'<text x="{mid}" y="{r["y"] + r["h"] / 2 + 7}" font-size="20" text-anchor="middle" '
              f'fill="{INK}">{esc(r["text"])}</text>')
     for c in cols:
@@ -368,7 +375,7 @@ def to_svg(lay: dict) -> str:
                      f'text-anchor="middle" fill="{INK}">{esc(b["org"])}</text>')
     def star(cx, cy):
         o.append(f'<circle cx="{cx}" cy="{cy}" r="{STAR_R}" fill="#ffffff" stroke="{INK}"/>')
-        o.append(f'<polygon class="staff-star" points="{star_points(cx, cy)}" fill="{STAR_FILL}"/>')
+        o.append(f'<polygon class="staff-star" points="{star_points(cx, cy)}" fill="{lay.get("star_fill", STAR_FILL)}"/>')
     for b in lay["boxes"]:      # after every box, so no neighbour paints over a star
         if b.get("staff"):
             star(*star_xy(b))
@@ -392,16 +399,18 @@ def newest_svg(assets: Path | None = None) -> Path | None:
 
 
 def build(rows: list[dict], d: _dt.date, assets: Path | None = None, *, stem: str = "",
-          title: str = "", root: str = "JM", levels: int = 0) -> tuple[Path, Path]:
+          title: str = "", root: str = "JM", levels: int = 0,
+          plain: bool = False) -> tuple[Path, Path]:
     """Write both files from table rows. Returns (excalidraw, svg). The weekly
     stoplight is named by date d; a named chart (stem) is a one-off such as a
-    planned org and never becomes "last week's chart"."""
-    lay = layout(rows, title or f"f693 org stoplight | {d.year}.{d.month:02d}.{d.day:02d}", root, levels)
-    if stem:
-        base = (assets or ASSETS) / stem
-        exc, svg = base.with_name(base.name + ".excalidraw"), base.with_name(base.name + ".svg")
-    else:
-        exc, svg = chart_paths(d, assets)
+    planned org and never becomes "last week's chart". plain writes the
+    colourless twin beside it as <name>--plain.*, which newest_svg ignores."""
+    kind = "org" if plain else "org stoplight"
+    lay = layout(rows, title or f"f693 {kind} | {d.year}.{d.month:02d}.{d.day:02d}", root, levels,
+                 plain=plain)
+    base = (assets or ASSETS) / (stem or f"{STEM}{d.isoformat()}")
+    name = base.name + ("--plain" if plain else "")
+    exc, svg = base.with_name(name + ".excalidraw"), base.with_name(name + ".svg")
     exc.parent.mkdir(parents=True, exist_ok=True)
     exc.write_text(json.dumps(to_excalidraw(lay), ensure_ascii=False, indent=1) + "\n")
     svg.write_text(to_svg(lay))
@@ -421,6 +430,8 @@ def main(argv=None) -> int:
     ap.add_argument("--root", default="JM", help="text of the top box")
     ap.add_argument("--levels", type=int, default=0,
                     help="draw only this many layers below the top box (2 = directs and their directs)")
+    ap.add_argument("--plain", action="store_true",
+                    help="no colour: white boxes, no status legend; written as <name>--plain.*")
     a = ap.parse_args(argv)
     doc = Path(a.doc).read_text()
     rows = parse_table(doc, a.anchor)
@@ -435,7 +446,7 @@ def main(argv=None) -> int:
             print(f'{r["group"]:6} {r["status"]} {r["person"]:16} {r["note"]}')
         return 0
     d = _dt.date.fromisoformat(a.date) if a.date else _dt.date.today()
-    exc, svg = build(rows, d, stem=a.stem, title=a.title, root=a.root, levels=a.levels)
+    exc, svg = build(rows, d, stem=a.stem, title=a.title, root=a.root, levels=a.levels, plain=a.plain)
     print(f"{len(rows)} people → {exc}\n{' ' * (len(str(len(rows))) + 10)}{svg}")
     return 0
 

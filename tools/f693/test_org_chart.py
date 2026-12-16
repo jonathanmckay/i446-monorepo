@@ -171,3 +171,24 @@ def test_staff_star_sits_on_the_top_left_corner_with_a_legend_entry():
 def html_unescape(s):
     import html
     return html.unescape(s)
+
+
+def test_plain_chart_has_no_colour_and_never_replaces_the_coloured_one(tmp_path):
+    rows = oc.parse_table(STAFF_DOC)
+    lay = oc.layout(rows, "t", plain=True)
+    assert {b["fill"] for b in lay["boxes"]} == {"#ffffff"} and lay["legend"] == []
+    assert lay["root"]["fill"] == "#ffffff" and lay["star_legend"]["x"] == oc.LEFT
+    svg = oc.to_svg(lay)
+    for colour in [f for f, _ in oc.STATUS.values()] + [oc.ROOT_FILL, oc.STAR_FILL]:
+        assert colour not in svg, colour
+    assert svg.count('class="staff-star"') == 3, "the star stays, in ink"
+    d = dt.date(2026, 12, 14)
+    exc0, svg0 = oc.build(rows, d, tmp_path)
+    before = svg0.read_text()
+    exc, out = oc.build(rows, d, tmp_path, plain=True)
+    assert out.name == oc.STEM + "2026-12-14--plain.svg" and exc.name.endswith("--plain.excalidraw")
+    assert svg0.read_text() == before and oc.STATUS["🟢"][0] in before
+    assert oc.newest_svg(tmp_path) == svg0, "the plain twin is never last week's chart"
+    named, _ = oc.build(rows, d, tmp_path, stem="a.b--full", plain=True)
+    assert named.name == "a.b--full--plain.excalidraw"
+    assert json.loads(exc.read_text())["type"] == "excalidraw"
