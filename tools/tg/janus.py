@@ -7962,7 +7962,7 @@ def _done_with_answer(app, dtgt: dict, text: str) -> None:
     if pts is None:
         flash(f"not a number or rate: {text!r} — done cancelled", 4.0)
         return
-    cmd = f"{dtgt['desc']} {dtgt['start_dt']:%H%M}-{end:%H%M}"
+    cmd = f"{_safe_event_title(dtgt['desc'])} {dtgt['start_dt']:%H%M}-{end:%H%M}"
     if dtgt.get("code"):
         cmd += f" @{dtgt['code']}"
     cmd += f" [{pts}]" + dtgt.get("suffix", "")
@@ -7975,6 +7975,18 @@ def _done_with_answer(app, dtgt: dict, text: str) -> None:
                      entry_ids=dtgt.get("entry_ids"), day=dtgt["start_dt"].date())
     else:
         _run_done_command(app, cmd, flags)
+
+
+def _kid_done_cmd(dtgt: dict, kid: str, end: dt.datetime) -> str:
+    """did-fast command for a /done answered with a kid: the entry's own item
+    with @kid and #kid, then the habit-tag items once. A row's `head` is its
+    command before those items (row_key already ends in them, and appending
+    the suffix to it logged each habit twice, with #kid on the last one)."""
+    head = dtgt.get("head") or f"{_safe_event_title(dtgt['desc'])} {dtgt['start_dt']:%H%M}-{end:%H%M}"
+    code = dtgt.get("code")
+    head = (head.replace(f" @{code}", f" @{kid}", 1) if code and f" @{code}" in head
+            else head + f" @{kid}")
+    return head + f" #{kid}" + dtgt.get("suffix", "")
 
 
 def _run_current_timer_done(app) -> None:
@@ -8199,11 +8211,7 @@ def _on_enter(event):
                 return
             # Minutes to the kid's 0n column; #kid keeps the tag on the
             # entry did-fast recreates. A row's own command keeps its tags.
-            cmd = dtgt.get("row_key") or f"{dtgt['desc']} {dtgt['start_dt']:%H%M}-{end:%H%M}"
-            code = dtgt.get("code")
-            cmd = (cmd.replace(f" @{code}", f" @{kid}", 1) if code and f" @{code}" in cmd
-                   else cmd + f" @{kid}")
-            cmd += f" #{kid}" + dtgt.get("suffix", "")
+            cmd = _kid_done_cmd(dtgt, kid, end)
             if dtgt.get("row_key"):
                 _run_row_did(event.app, cmd, dtgt["row_key"], _did_flags(),
                              entry_ids=dtgt.get("entry_ids"), day=dtgt["start_dt"].date())
@@ -9138,7 +9146,9 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
         date_sfx = f" {start.month}/{start.day}" if STATE.day_offset != 0 else ""
     else:  # pinned by the caller: the view may have moved since (⌥↵ edit chain)
         date_sfx = f" {start.month}/{start.day}" if day != dt.datetime.now(_tz()).date() else ""
-    cmd = f"{desc} {start:%H%M}-{end:%H%M}"
+    # The name is sanitised here, not the finished command: the ", tag N"
+    # items appended below are separators janus means (bug 2026-12-15).
+    cmd = f"{_safe_event_title(desc)} {start:%H%M}-{end:%H%M}"
     if code:
         cmd += f" @{code}"
     speedy = _speedy_meeting_tag(desc, start, end)  # 25m meeting → [30] (2026-10-22)
@@ -9164,6 +9174,7 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
     if kid and kid != code:
         cmd = cmd.replace(f" @{code}", f" @{kid}", 1) if code else cmd + f" @{kid}"
         code = kid
+    head = cmd  # the entry's own item, before the habit-tag items
     suffix = date_sfx
     for _t in _habit_tags(sec_tags):
         suffix += f", {_t} {janus_done.secondary_minutes(_t, item['dur_min'], code)}{date_sfx}"
@@ -9202,7 +9213,7 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
         path = "time"
     if janus_done.needs_kid(desc, code, entry_tags):
         STATE.done_target = {"desc": desc, "start_dt": start, "end_dt": end,
-                             "code": code, "suffix": suffix, "row_key": cmd,
+                             "code": code, "suffix": suffix, "row_key": cmd, "head": head,
                              "entry_ids": item.get("entry_ids") or [], "kid_ask": True}
         STATE.event_sel = None
         input_buffer.text = ""
@@ -9257,7 +9268,7 @@ def _run_row_did(app, cmd: str, key: str, flags: tuple[str, ...] | None = None,
     async def _run_did_and_refresh():
         flash(f"$ did {cmd}")
         app.invalidate()
-        res, data = await asyncio.to_thread(run_did_fast_data, _safe_event_title(cmd), flags,
+        res, data = await asyncio.to_thread(run_did_fast_data, cmd, flags,
                                             janus_done.task_for_entries(entry_ids))
         if _did_may_have_credited(res, data):
             _mark_cmd_done_today(key)
