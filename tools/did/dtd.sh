@@ -2868,7 +2868,9 @@ try:
     _grp_parents = _dg.parent_ids(d)
     _grp_hidden |= {str(i) for i in completed_ids} | {str(i) for i in removed_ids}
     _grp_hidden |= {str(i) for i in _snoozed} | {str(i) for i in _deferred_ids}
-    unique = _dg.layout(_survivors, today, _grp_hidden)
+    # echo_pinned (JM 2026-12-16): a block or daily goal filed under an outcome
+    # shows in its tier AND as an input in the outcome's block.
+    unique = _dg.layout(_survivors, today, _grp_hidden, echo_pinned=True)
     _dg_ok = True
 except Exception:
     unique = _survivors
@@ -3151,6 +3153,12 @@ for t in unique:
         body = body.replace(
             link_text,
             '\x1b]8;;' + _target + _st + link_text + '\x1b]8;;' + _st, 1)
+    # The block copy of a pinned input (group_echo) is dropped when the task
+    # is lifted to a top tier or skipped: its own row already sits there, and
+    # one task must not hold two tier rows.
+    if (_dg_ok and t.get('group_echo')
+            and (is_running or is_started or is_claimed or is_working or is_skipped)):
+        continue
     # A collapsed outcome's inputs stay out of the list (2026-12-08), except
     # one JM or an agent is working, which keeps its top tier.
     if (_dg_ok and t.get('group_child') and str(t.get('group_pid', '')) in _heads
@@ -3219,7 +3227,8 @@ for l in _final:
 try:
     _evp = _os.environ.get('DTD_EVENTS', ''); _sid = _os.environ.get('DTD_ID', '')
     if _evp and _sid:
-        _order = [l.rsplit(chr(9), 1)[-1] for l in _final]
+        # First occurrence only: an echoed input (group_echo) is listed twice.
+        _order = list(dict.fromkeys(l.rsplit(chr(9), 1)[-1] for l in _final))
         _op = _os.environ.get('DTD_ORDER', '')
         if _op:
             open(_op + '.tmp', 'w').write(chr(10).join(_order) + chr(10)); _os.replace(_op + '.tmp', _op)

@@ -167,9 +167,10 @@ def child_hidden(t: dict, today_iso: str, hidden_parents: frozenset = frozenset(
 
 # Rows in these tiers keep their own place in dtd (block rituals, block and
 # daily goals, daily and weekly habits): a subtask carrying one is shown where
-# its tier puts it, not pulled into its group's block. One exception, display
+# its tier puts it, not pulled into its group's block. Two exceptions, display
 # only: a live habit card is ADOPTED into the block of its own dated copies
-# (see adopted_rows).
+# (see adopted_rows), and terminal dtd asks layout() to ECHO a pinned input
+# into its outcome's block as well (echo_pinned, 2026-12-16).
 PINNED_LABELS = frozenset({"-1neon", "#-1g", "#0g", "0neon", "夜neon", "1neon"})
 
 
@@ -262,7 +263,8 @@ def rollup_display(display: str, size: int, pts: Optional[int], mins: Optional[i
     return f"{name} {size}" + ((" " + " ".join(toks)) if toks else "")
 
 
-def layout(rows: list, today_iso: str, hidden_parents: Iterable = ()) -> list:
+def layout(rows: list, today_iso: str, hidden_parents: Iterable = (),
+           echo_pinned: bool = False) -> list:
     """`rows` = the tasks that survived every other hide, in display order.
     Returns the rows to show with each group as ONE contiguous block (JM
     2026-11-23: collocated): the outcome first, flagged `group_head`, then its
@@ -277,7 +279,16 @@ def layout(rows: list, today_iso: str, hidden_parents: Iterable = ()) -> list:
     adopted by its dated copies (adopted_rows): it is listed first in their
     block, flagged `group_child` and `group_adopted`. A block with no head
     to follow sits at its adopted habit, else at its densest input. `hidden_parents` = ids of
-    parents the caller knows to be snoozed, deferred, removed or completed."""
+    parents the caller knows to be snoozed, deferred, removed or completed.
+
+    `echo_pinned` (JM 2026-12-16: "have it show up in both places"): a pinned
+    input ALSO gets a copy in its outcome's block, flagged `group_child` and
+    `group_echo`, ranked with the other inputs and counted in the block's size
+    and rollup; the outcome carries `group_echoes`, the number of them. The
+    original keeps its tier and stays unflagged. Only when the outcome itself
+    is among `rows` and not pinned: echoes never form a headless block. The
+    list then holds one task id twice, so this is opt-in: only terminal dtd
+    asks for it (the phone and web key their rows by id)."""
     hp = frozenset(str(i) for i in hidden_parents)
     by_id = {str(t.get("id")): t for t in rows}
     groups: dict[str, list] = {}
@@ -288,8 +299,21 @@ def layout(rows: list, today_iso: str, hidden_parents: Iterable = ()) -> list:
     def rank(k):
         return (AGENT_LABEL in (k.get("labels") or []), -ppm(k.get("content") or ""))
 
-    adopted = adopted_rows(rows, groups)
+    adopted = adopted_rows(rows, groups)       # before echoes: an echo adopts nothing
     adopted_pid = {str(a.get("id")): pid for pid, rs in adopted.items() for a in rs}
+    echoes: dict[str, int] = {}
+    if echo_pinned:
+        for t in rows:
+            if not (is_group_child(t) and _pinned(t)) or child_hidden(t, today_iso, hp):
+                continue
+            pid = str(t["parent_id"])
+            head = by_id.get(pid)
+            if head is None or _pinned(head):
+                continue
+            c = dict(t)
+            c["group_echo"] = True
+            groups.setdefault(pid, []).append(c)
+            echoes[pid] = echoes.get(pid, 0) + 1
     anchor: dict[str, str] = {}
     for pid, kids in groups.items():
         kids.sort(key=rank)                       # stable: ties keep display order
@@ -316,6 +340,8 @@ def layout(rows: list, today_iso: str, hidden_parents: Iterable = ()) -> list:
                 h = dict(head)
                 h["group_head"] = True
                 h["group_size"] = len(groups[pid])
+                if echoes.get(pid):
+                    h["group_echoes"] = echoes[pid]
                 h["group_pts"], h["group_min"] = rollup(head, groups[pid])
                 out.append(h)
             for a in adopted.get(pid, ()):

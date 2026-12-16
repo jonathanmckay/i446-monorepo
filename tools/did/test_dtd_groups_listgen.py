@@ -251,3 +251,20 @@ def test_plain_task_shows_no_count(_expanded):
     out, _ = _render([_task("X", "unrelated (5) [5]")])
     assert "unrelated (5)" in _row(out, "X") or "unrelated" in _row(out, "X")
     assert " 0 " not in _row(out, "X")
+
+
+def test_pinned_goal_shows_in_its_tier_and_under_its_outcome():
+    """JM 2026-12-16: a #-1g block goal filed under an outcome is listed twice,
+    once in the goal tier and once as an input of the expanded block."""
+    goal = _child("G", "realtalk asha {10}")
+    goal["labels"] = ["#-1g", "i9"]
+    tasks = [_task("P", "get revenue aligned (90) [130]"), _child("C", "write the doc (5) [45]"), goal]
+    out, _ = _render(tasks)
+    ids = [i for i in _all_ids(out) if i in ("P", "C", "G")]
+    assert ids.count("G") == 2 and ids.count("P") == 1 and ids.count("C") == 1
+    assert ids.index("G") < ids.index("P"), "the goal keeps its tier above the block"
+    assert ids[ids.index("P") + 1:] == ["C", "G"] or ids[ids.index("P") + 1:] == ["G", "C"]
+    rows = [l for l in out.splitlines() if l.endswith("\tG")]
+    assert sum(CORNER in l for l in rows) == 1, "only the block copy is indented"
+    assert "get revenue aligned 2 " in _row(out, "P")
+

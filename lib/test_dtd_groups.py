@@ -105,6 +105,30 @@ def test_pinned_tier_rows_keep_their_place():
     assert flags(g.layout(rows, TODAY)) == [("h", ""), ("x", ""), ("P", "head"), ("a", "child")]
 
 
+def test_echo_pinned_shows_a_goal_in_its_tier_and_in_its_outcomes_block():
+    goal = row("h", "realtalk {10}", "P", labels=["#-1g"])
+    rows = [goal, row("x", "plain [1]"), row("P", "outcome (90) [130]"), row("a", "doc (5) [45]", "P")]
+    out = g.layout(rows, TODAY, echo_pinned=True)
+    assert flags(out) == [("h", ""), ("x", ""), ("P", "head"), ("a", "child"), ("h", "child")]
+    assert out[4]["group_echo"] and out[4]["group_pid"] == "P"
+    assert "group_echo" not in out[0] and "group_echo" not in goal      # the tier row is untouched
+    assert out[2]["group_size"] == 2 and out[2]["group_echoes"] == 1
+    # the outcome's only input is pinned: it still becomes a block of one
+    only = [goal, row("P", "outcome (90) [130]")]
+    assert flags(g.layout(only, TODAY, echo_pinned=True)) == [("h", ""), ("P", "head"), ("h", "child")]
+    # off by default (phone and web key rows by id)
+    assert flags(g.layout(only, TODAY)) == [("h", ""), ("P", "")]
+
+
+def test_echo_pinned_never_makes_a_headless_block_or_shows_under_a_hidden_outcome():
+    goal = row("h", "realtalk {10}", "P", labels=["#-1g"])
+    assert flags(g.layout([goal, row("x", "plain [1]")], TODAY, echo_pinned=True)) == [("h", ""), ("x", "")]
+    pinned_head = [goal, row("P", "outcome [100]", labels=["#0g"])]
+    assert flags(g.layout(pinned_head, TODAY, echo_pinned=True)) == [("h", ""), ("P", "")]
+    later = [row("h", "realtalk {10}", "P", labels=["#-1g"], parent_due="2026-12-01"), row("P", "outcome [100]")]
+    assert flags(g.layout(later, TODAY, echo_pinned=True)) == [("h", ""), ("P", "")]
+
+
 # --- a live habit adopted by its dated copies (display only) -----------------
 
 def _backlog():
