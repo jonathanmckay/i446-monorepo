@@ -66,5 +66,31 @@ def test_create_toggl_calls_trim_before_creating():
     assert "_trim_toggl_range(" in body
 
 
+# 2026-12-16: --replace-entry <id> (janus mobile). The named entry is kept out
+# of the trim and handed to `toggl_cli create --replace`, only for a single
+# unsplit range; the trim itself stays toggl_api's.
+def test_trim_keeping_delegates_to_shared_toggl_api(df, monkeypatch):
+    calls = []
+
+    class _FakeToggl:
+        def trim_range_keeping(self, start_dt, end_dt, keep_id):
+            calls.append((start_dt, end_dt, keep_id))
+            return ["Trimmed: other"], True
+
+    monkeypatch.setattr(df, "_toggl_api", lambda: _FakeToggl())
+    assert df._trim_toggl_range_keeping("s", "e", "41") == (["Trimmed: other"], True)
+    assert calls == [("s", "e", "41")]
+
+
+def test_create_toggl_replaces_only_a_single_unsplit_range():
+    src = (HERE / "did-fast.py").read_text()
+    i_def = src.index("def _create_toggl(args):")
+    body = src[i_def:src.index("\n        with ThreadPoolExecutor", i_def)]
+    assert '_trim_toggl_range_keeping(start_dt, end_dt, keep_id)' in body
+    assert 'cmd.extend(["--replace", str(keep_id)])' in body
+    guard = src[src.rindex("\n", 0, src.index("keep_id = replace_entry_id")):i_def]
+    assert "len(toggl_items) == 1" in guard and "_unsplit" in guard
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))

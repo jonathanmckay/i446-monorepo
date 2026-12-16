@@ -282,11 +282,15 @@ def cmd_today(_args):
 
 def cmd_create(args):
     if len(args) < 3:
-        sys.exit("Usage: create <description> <HH:MM|HHMM> <HH:MM|HHMM> [project] [tags...] [--tag TAG]... [--date YYYY-MM-DD] [--task <todoist id>]")
+        sys.exit("Usage: create <description> <HH:MM|HHMM> <HH:MM|HHMM> [project] [tags...] [--tag TAG]... [--date YYYY-MM-DD] [--task <todoist id>] [--replace <entry id>]")
     # --task <id>: the Todoist task this entry is FOR (did-fast's ranges):
     # logged on the create (lib/task_entries), 2026-12-06.
     task_id, args = _take_flag(list(args), "--task")
     task_kw = {"task_id": task_id} if task_id else {}
+    # --replace <id>: the completed entry this range stands for (did-fast
+    # --replace-entry, 2026-12-16). Rewritten in place, keeping its id, instead
+    # of created anew; the caller has NOT deleted it.
+    replace_id, args = _take_flag(args, "--replace")
     desc, start_str, end_str = args[0], args[1], args[2]
     project = ""
     project_consumed = False
@@ -325,6 +329,39 @@ def cmd_create(args):
     next_min = midnight + datetime.timedelta(minutes=1)
     project_id = _resolve_project(project)
     tag_list = with_subproject_tag(project, tags)
+
+    if replace_id and start_dt.date() == end_dt.date():
+        dur = int((end_dt - start_dt).total_seconds())
+        try:
+            entry = toggl_api.replace_entry(int(replace_id), desc, start_dt.isoformat(), end_dt.isoformat(),
+                                            dur, project_id, tag_list)
+        except Exception as e:  # noqa: BLE001
+            print(f"replace {replace_id} failed ({e}); recreating", file=sys.stderr)
+        else:
+            if task_id:
+                # The task link only: the entry's source row (jmsource) stays
+                # its creator's.
+                try:
+                    from pathlib import Path
+                    lib = str(Path.home() / "i446-monorepo" / "lib")
+                    if lib not in sys.path:
+                        sys.path.insert(0, lib)
+                    import task_entries
+                    task_entries.record(task_id, entry["id"], "toggl_api")
+                except Exception:  # noqa: BLE001
+                    pass
+            # The PUT reply gives times as "...Z", which _fmt cannot read on
+            # Python 3.9 (it printed "<iso>-running"): show the range as sent.
+            print(f"Created: {_fmt({**entry, 'start': start_dt.isoformat(), 'stop': end_dt.isoformat()})}")
+            return
+    if replace_id:
+        # Not replaced (PUT failed, or the range crosses midnight): the old
+        # entry must not survive next to the new one. A delete that fails
+        # (already gone) must not stop the create.
+        try:
+            toggl_api.delete_entry(int(replace_id))
+        except Exception as e:  # noqa: BLE001
+            print(f"delete {replace_id} failed ({e})", file=sys.stderr)
 
     if start_dt.date() != end_dt.date():
         dur1 = int((midnight - start_dt).total_seconds())

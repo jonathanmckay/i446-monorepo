@@ -298,3 +298,18 @@ def test_log_entry_refuses_an_entry_auto_sleep_ended(jm, monkeypatch, tmp_path):
     # retimed to its real end: no longer refused
     raw["stop"] = dt.datetime.combine(day, dt.time(18, 30), jm.TZ).isoformat()
     assert jm._stale_cut_refusal("7", "冥想", day) == ""
+
+
+# 2026-12-16: a log that carries the entry's own range names that entry, so
+# did-fast rewrites it in place (one Toggl PUT, same id) instead of deleting
+# and recreating it. No range (lookup failed, running, overnight): no flag.
+def test_log_with_the_entrys_range_names_the_entry_to_replace(jm, monkeypatch):
+    seen = []
+    _fake_did(jm, monkeypatch, [{"name": "bball", "step": "variable"}], seen)
+    monkeypatch.setattr(jm, "_entry_range_and_tags", lambda eid, day: ("0600-0612", []))
+    jm.log_entry("41", "bball", 12, "hcb")
+    i = seen[0].index("--replace-entry")
+    assert seen[0][i + 1] == "41" and "0600-0612" in seen[0][-1]
+    monkeypatch.setattr(jm, "_entry_range_and_tags", lambda eid, day: (None, []))
+    jm.log_entry("42", "bball", 12, "hcb")
+    assert "--replace-entry" not in seen[1]

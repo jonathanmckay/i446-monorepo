@@ -742,7 +742,34 @@ def am_overwrite_warning(start_dt, end_dt, now=None, entries=None):
             f"Retype with {pm_start:%H%M}-{pm_end:%H%M}, or add {AM_CONFIRM_TOKEN} to keep the morning time.")
 
 
-def trim_range(start_dt, end_dt, exclude_ids=None):
+KEEP_SLACK_S = 60   # how far a kept entry's start/stop may sit from the range's
+
+
+def replace_entry(entry_id, description, start_iso, stop_iso, duration_sec, project_id=None, tags=None):
+    """Rewrite a COMPLETED entry in place with what create_entry would have
+    made: one PUT instead of delete + create, and the entry keeps its id
+    (2026-12-16, janus-mobile log: one fewer paced Toggl call per swipe).
+    project_id None clears the project and tags None/[] clears the tags, as a
+    fresh create without them would. Not update_entry: that treats a `stop`
+    on whatever the running-timer cache names as a timer stop and credits
+    value tags; this entry is already closed. Raises on any failure."""
+    _mark_store_dirty(start_iso, entry_id)
+    body = {
+        "workspace_id": TOGGL_WORKSPACE_ID,
+        "description": description,
+        "start": start_iso,
+        "stop": stop_iso,
+        "duration": duration_sec,
+        "project_id": project_id or None,
+        "tags": list(tags or []),
+    }
+    entry = _request("PUT", f"/workspaces/{TOGGL_WORKSPACE_ID}/time_entries/{entry_id}", body)
+    if not isinstance(entry, dict) or not entry.get("id"):
+        raise RuntimeError(f"replace_entry {entry_id}: unexpected reply")
+    return entry
+
+
+def trim_range(start_dt, end_dt, exclude_ids=None, _keep=None):
     """Ensure no existing Toggl entry -- completed or the currently-running
     one -- keeps covering [start_dt, end_dt) once a new or retimed entry
     claims it. Split/trim/delete whatever overlaps, except any id in
@@ -778,6 +805,20 @@ def trim_range(start_dt, end_dt, exclude_ids=None):
         start_date=(day - timedelta(days=1)).isoformat(),
         end_date=(day + timedelta(days=2)).isoformat(),
     ) or []
+    if _keep is not None:
+        keep_id, box = _keep
+        for e in entries:
+            if str(e.get("id")) != str(keep_id) or (e.get("duration") or 0) < 0 or not e.get("stop"):
+                continue
+            try:
+                k_start = datetime.fromisoformat(e["start"]).astimezone(tz)
+                k_stop = datetime.fromisoformat(e["stop"]).astimezone(tz)
+            except (KeyError, ValueError, TypeError):
+                continue
+            if (abs((k_start - start_dt).total_seconds()) <= KEEP_SLACK_S
+                    and abs((k_stop - end_dt).total_seconds()) <= KEEP_SLACK_S):
+                exclude_ids = set(exclude_ids) | {e["id"]}
+                box.append(e)
     for e in entries:
         if e.get("id") in exclude_ids:
             continue
@@ -829,3 +870,15 @@ def trim_range(start_dt, end_dt, exclude_ids=None):
                 results.append(f"Trimmed: {desc} {post_start:%H:%M}-{e_end:%H:%M}")
         delete_entry(e["id"])
     return results
+
+
+def trim_range_keeping(start_dt, end_dt, keep_id):
+    """trim_range for a range that REPLACES one known entry (the row swiped in
+    janus mobile). -> (log lines, kept). kept is True when `keep_id` is a
+    completed entry whose start and stop each lie within KEEP_SLACK_S of the
+    range's: it is then left alone for replace_entry to rewrite, and every
+    other overlap is trimmed as usual. Otherwise kept is False and this is
+    exactly trim_range (the entry, if it overlaps, is trimmed away)."""
+    box = []
+    lines = trim_range(start_dt, end_dt, _keep=(keep_id, box))
+    return lines, bool(box)

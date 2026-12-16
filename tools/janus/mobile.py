@@ -2109,6 +2109,10 @@ def log_entry(entry_id: str, desc: str, minutes: int, project: str,
     if rate_answer:
         flags += ("--rate",)  # a rate-priced total is still per-minute: split-eligible
     flags += ("--no-credit",)  # this row is the task's entry: no credit to leave open
+    if time_range:
+        # The range is this entry's own: did-fast rewrites it in place (one
+        # Toggl PUT, same id) instead of delete + create (2026-12-16).
+        flags += ("--replace-entry", str(entry_id))
     r = _run_did_fast(text, flags, task=janus_done.task_for_entries([entry_id]))
     if r["ok"]:
         note = f"{desc} {pts if pts is not None else minutes} → {r['step']}"

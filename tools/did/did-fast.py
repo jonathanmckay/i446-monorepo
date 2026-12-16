@@ -28,6 +28,40 @@ from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+# Phase timing (2026-12-16): one TSV line per run in ~/.cache/did-fast-timing.tsv
+# (time, pid, total ms, "phase=ms ..." keyed by main()'s step numbers, argv),
+# so a slow janus-mobile log can be attributed to a step instead of guessed
+# at. "load" is import time up to main(). Never fails a run; off under pytest.
+import atexit as _atexit
+import time as _time
+_PHASE_T0 = _time.perf_counter()
+_PHASES: list = [("load", _PHASE_T0)]
+
+
+def _phase(name: str) -> None:
+    _PHASES.append((name, _time.perf_counter()))
+
+
+def _write_phase_timing() -> None:
+    try:
+        if len(_PHASES) < 3 or os.environ.get("PYTEST_CURRENT_TEST"):
+            return
+        end = _time.perf_counter()
+        marks = _PHASES + [("", end)]
+        parts = ["%s=%d" % (marks[k][0], round((marks[k + 1][1] - marks[k][1]) * 1000))
+                 for k in range(len(_PHASES))]
+        line = "\t".join([datetime.now().strftime("%Y-%m-%d %H:%M:%S"), str(os.getpid()),
+                          str(round((end - _PHASE_T0) * 1000)), " ".join(parts),
+                          " ".join(sys.argv[1:])[:200].replace("\t", " ").replace("\n", " ")])
+        path = Path.home() / ".cache" / "did-fast-timing.tsv"
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+_atexit.register(_write_phase_timing)
+
 # ---------------------------------------------------------------------------
 # Paths & constants
 # ---------------------------------------------------------------------------
@@ -2966,6 +3000,12 @@ def _trim_toggl_range(start_dt: datetime, end_dt: datetime) -> list[str]:
     return _toggl_api().trim_range(start_dt, end_dt)
 
 
+def _trim_toggl_range_keeping(start_dt: datetime, end_dt: datetime, keep_id) -> tuple:
+    """_trim_toggl_range for a range that replaces one known entry
+    (--replace-entry). -> (log lines, kept); see toggl_api.trim_range_keeping."""
+    return _toggl_api().trim_range_keeping(start_dt, end_dt, keep_id)
+
+
 def _parse_stop_minutes(output: str) -> Optional[int]:
     """Parse duration minutes from toggl_cli stop output.
 
@@ -4866,6 +4906,16 @@ def main():
     # instance). Only honoured for a single-item completion — a batch has no
     # single target. Habits/rituals still route by name; the id only wins when
     # it's present in the matched candidate list (see match_todoist_task).
+    # --replace-entry <toggl id> (janus mobile, 2026-12-16): the completed
+    # entry the item's range was read from. It is rewritten in place (one PUT,
+    # same id) instead of deleted and recreated, when the run has exactly one
+    # unsplit same-day range and Toggl still shows that entry on that range.
+    # Anything else falls back to trim + create.
+    replace_entry_id = None
+    if "--replace-entry" in argv:
+        _i = argv.index("--replace-entry")
+        replace_entry_id = argv[_i + 1] if _i + 1 < len(argv) else None
+        del argv[_i:_i + 2]
     task_id_override = None
     if "--task-id" in argv:
         _i = argv.index("--task-id")
@@ -4878,6 +4928,7 @@ def main():
     if am_confirmed:
         raw = re.sub(r"\s*(?<!\S)!!(?!\S)", "", raw).strip()
 
+    _phase("1")
     # 1. Parse
     items = parse_input(raw)
     # Neon writes name their task ($JMSOURCE_TASK -> lib/jmsource.write_context,
@@ -4895,6 +4946,7 @@ def main():
     if not items:
         _emit({"error": "no items parsed"})
         sys.exit(1)
+    _phase("1a")
     # 1a. Past-day morning range over existing entries with the evening
     # empty: ask before anything is written (no points, no trim, no close).
     if not am_confirmed:
@@ -4907,6 +4959,7 @@ def main():
         points_only = True  # 分 log: note → ledger/completed-today only
     past_target = _past_target(items, past_ok)
 
+    _phase("1b")
     # 1b. Ritual cards: a daemon-created -1neon card (`😈 <tag>`) completed BY
     # NAME — dtd's enter/alt-enter worker pipes the card content here verbatim —
     # must go through run_ritual (header emoji stamp + instant -1₦ credit), not
@@ -4970,6 +5023,7 @@ def main():
             _emit({"results": ritual_entries, "agent_needed": []})
             return
 
+    _phase("1c")
     # 1c. Dated 0l catch-up cards ("0l 11.16", made by /1hcme or a defer):
     # mark THAT day's 0n row and credit today, instead of the generic credit
     # below, which closes the card without ever marking the row.
@@ -5001,10 +5055,12 @@ def main():
                     sys.exit(1)
                 return
 
+    _phase("2")
     # 2. Load caches
     headers = load_headers()
     tq = load_task_queue()
 
+    _phase("3")
     # 3. Route
     routes = route_items(items, headers, tq, skip_todoist=points_only,
                          preferred_id=(task_id_override if len(items) == 1 else None),
@@ -5044,6 +5100,7 @@ def main():
             except Exception as e:  # noqa: BLE001
                 print(f"cache refresh failed: {e}", file=sys.stderr)
 
+    _phase("3b")
     # 3b. Stop matching Toggl timer; backfill variable-task values from
     # the timer's elapsed minutes (dtd: no need to type the time when a
     # matching timer is running)
@@ -5058,10 +5115,12 @@ def main():
     target_date = items[0].target_date or f"{_daytime.today().month}/{_daytime.today().day}"
     if not past_target:
         apply_hiit_day_total(fast, target_date)
+    _phase("3c")
     # 3c. xk20 / xk22 domain cards -> kid-time minutes in their 0n column
     # (joins the step-4 0n batch below; see synth_kid_time_writes).
     fast.extend(synth_kid_time_writes(fast, toggl_stop, headers))
 
+    _phase("4")
     # 4. Batch 0₦ writes
     on_writes = [r for r in fast if r.step == "0n" and r.col_num]
 
@@ -5121,6 +5180,7 @@ def main():
             except Exception as e:  # noqa: BLE001 — best-effort, never fail the habit
                 night_hcmc_results[r.item.name] = {"ok": False, "reason": str(e)}
 
+    _phase("4b")
     # 4b. Batch 1n+ writes
     one_n_writes = [r for r in fast if r.step == "1n" and r.col_letter]
     one_n_result = None
@@ -5213,6 +5273,7 @@ def main():
                     _info["week_row"] = _m2.group(1)
             dated_1n_marks[id(r)] = _info
 
+    _phase("4c")
     # 4c. Batch 1n+ → 0分 appends (via the excel-http daemon, one round-trip).
     # The week cell holds MINUTES (2026-07-27 redesign), so 0分 must NOT
     # reference it: standard habits reference the column's ROW-5 expected
@@ -5249,6 +5310,7 @@ def main():
             one_n_fen_result = append_0fen_batch(ref_appends, target_date,
                                                  ref_names, "1n_0fen", ref_idem)
 
+    _phase("5")
     # 5. Batch 0分 appends via the excel-http daemon (for 0n, todoist, and
     # variable 1n+ items with direct points)
     fen_appends = []
@@ -5302,6 +5364,7 @@ def main():
         fen_result = append_0fen_batch(fen_appends, target_date, fen_names, "0fen",
                                        fen_idem)
 
+    _phase("5a")
     # 5a. Block-override credits (2026-09-16 feature) — see
     # resolve_block_credit()'s docstring for the "why doesn't this
     # double-count" math. Default (no override) needs no code here.
@@ -5379,6 +5442,7 @@ def main():
                 print(f"⚠ block-override credit failed: {block_result.stderr}",
                       file=sys.stderr)
 
+    _phase("5b")
     # 5b. hcbi writes (habits that log minutes to the hcbi sheet)
     hcbi_appends = []
     for r in fast:
@@ -5403,6 +5467,7 @@ def main():
         hcbi_result = append_hcbi_via_daemon(hcbi_appends, target_date,
                                              src="did " + ", ".join(r.item.name for r in fast))
 
+    _phase("5c")
     # 5c. Prayer marker: write ☀️ to build order for current block.
     # ☀️ is the صلاة prayer marker: -2n/inbound, wakeup, and the 1-1n heatmap
     # all read it as "prayer logged for this block" and suppress the salah card
@@ -5438,6 +5503,7 @@ def main():
     # attributed the marker (current block, not the completed one) and over-
     # stamped it (any completion, pointed or not), so it was removed.
 
+    _phase("5e")
     # 5e. Flip build order checkboxes for completed tasks
     # Matches closed Todoist tasks and build_order items against -1₲ goals.
     # Single-writer + lock-protected (2026-08-02), same reasoning as 5c above
@@ -5474,6 +5540,7 @@ def main():
     except Exception:
         pass  # non-critical
 
+    _phase("6")
     # 6. Close or defer Todoist tasks in parallel
     task_ids = []
     due_by_id = {}  # tid → due date as cached, for close_todoist_task's retry check
@@ -5589,6 +5656,7 @@ def main():
         ok, err = defer_todoist_task(tid, dd, pts, content)
         defer_results[tid] = (ok, err)
 
+    _phase("6b")
     # 6b. Create Toggl entries for items with time_range (parallel)
     toggl_created = {}
     def _resolve_toggl_project(r):
@@ -5645,18 +5713,29 @@ def main():
                 except Exception as e:  # noqa: BLE001
                     pre_trim[(_td, _split_of)] = [f"trim failed: {e}"]
 
+        _unsplit = [t for t in toggl_items if not t[6]]
+        keep_id = replace_entry_id if (replace_entry_id and len(toggl_items) == 1 and _unsplit) else None
+
         def _create_toggl(args):
             key, name, tr, proj, td, tags, split_of = args
             today_str, start_dt, end_dt = _range_dts(tr, td)
+            kept = False
             if split_of:
                 # Parent range already trimmed above; the first segment
                 # reports those lines.
                 trim_lines = pre_trim.get((td, split_of), []) if tr[0] == split_of[0] else []
             else:
                 try:
-                    trim_lines = _trim_toggl_range(start_dt, end_dt)
+                    if keep_id and start_dt.date() == end_dt.date():
+                        trim_lines, kept = _trim_toggl_range_keeping(start_dt, end_dt, keep_id)
+                    else:
+                        trim_lines = _trim_toggl_range(start_dt, end_dt)
                 except Exception as e:  # noqa: BLE001 — never block entry creation on a trim failure
                     trim_lines = [f"trim failed: {e}"]
+                    if keep_id:
+                        # The entry may still be there: let the CLI replace it
+                        # (or delete it and recreate) so it is not doubled.
+                        kept = True
             cmd = ["python3", str(TOGGL_CLI), "create", name,
                    f"{tr[0][:2]}:{tr[0][2:]}", f"{tr[1][:2]}:{tr[1][2:]}"]
             if proj:
@@ -5666,6 +5745,8 @@ def main():
             cmd.extend(["--date", today_str])
             if toggl_task.get(key):
                 cmd.extend(["--task", toggl_task[key]])
+            if kept:
+                cmd.extend(["--replace", str(keep_id)])
             try:
                 proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15, stdin=subprocess.DEVNULL)
                 out = proc.stdout.strip()
@@ -5684,6 +5765,7 @@ def main():
             for key, ok, out, ids in pool.map(_create_toggl, toggl_items):
                 toggl_created[key] = {"ok": ok, "output": out, "ids": ids}
 
+    _phase("6c")
     # 6c. Create posthoc Todoist tasks for variable items (parallel)
     # Skipped under --points-only: the caller (split) makes its own posthoc.
     # Also skipped for a "variable" item that already carries a real
@@ -5742,6 +5824,7 @@ def main():
             for name, result in pool.map(_create_posthoc, variable_items):
                 posthoc_results[name] = result
 
+    _phase("7")
     # 7. Update completed-today (with points for build order enrichment)
     # Synthesized kid-time writes (kid_time_for) carry a CARD's minutes into
     # xk20/xk22's column; they must not mark the habit "xk20" itself done.
@@ -5820,6 +5903,7 @@ def main():
         mc.append_names(completed_names, points=completed_points,
                         ids=completed_ids or None, points_add=_log_points or None)
 
+    _phase("8")
     # 8. Build output (ritual-card entries from step 1b lead the list)
     output = {"results": list(ritual_entries) + dated_entries + d359_met_entries, "agent_needed": []}
 
