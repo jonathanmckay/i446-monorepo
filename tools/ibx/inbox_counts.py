@@ -191,6 +191,10 @@ def read_badges(z_ibx: Path | None = None, now: float | None = None,
             # mentions are 0 but channels are unread). Only set when true.
             if rec.get("dot"):
                 new["dot"] = True
+            # imsg only (imsg_badge_count.resolve): the count is a floor
+            # ("min") or a ceiling ("max") on unread threads, see imsg_text.
+            if rec.get("bound") in ("min", "max"):
+                new["bound"] = rec["bound"]
             key = norm(habit)
             cur = out.get(key)
             if cur is None or _rank(new, prefer_host) > _rank(cur, prefer_host):
@@ -269,7 +273,7 @@ IMSG_HABITS: frozenset[str] = frozenset({"ibx s897"})
 
 
 def imsg_text(badges: dict[str, dict]) -> str:
-    """'m:2', or 'm:?' when the count is unknown: the read failed, or no
+    """'m:2' (unread threads), or 'm:?' when the count is unknown: the read failed, or no
     fresh record exists at all (counter dead, file stale). JM 2026-12-15:
     "a failed read shows ? rather than nothing ... I don't like silent
     failures". '' only when there are no badges at all to draw."""
@@ -278,7 +282,13 @@ def imsg_text(badges: dict[str, dict]) -> str:
     rec = badges.get(IMSG_KEY)
     if not rec or not rec.get("ok"):
         return IMSG_LABEL + ":?"
-    return "%s:%d" % (IMSG_LABEL, int(rec["count"]))
+    # Unread THREADS (2026-12-16). 'm:1+' = at least that many (the Dock
+    # badge is up but no unread row is on screen); 'm:\u226414' = the rows
+    # could not be read, so this is the badge's unread-message count, which
+    # the thread count cannot exceed.
+    bound = rec.get("bound")
+    return "%s:%s%d%s" % (IMSG_LABEL, "\u2264" if bound == "max" else "",
+                          int(rec["count"]), "+" if bound == "min" else "")
 
 
 def imsg_label_for(name: str, badges: dict[str, dict]) -> str:
