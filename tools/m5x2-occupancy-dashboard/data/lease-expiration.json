@@ -844,7 +844,7 @@
     "property_name": "e328",
     "unit": "7",
     "tenant_name": "Cranmer, Mitchell",
-    "status": "Eligible",
+    "status": "Pending",
     "lease_sign_date": null,
     "move_in": "2024-06-01",
     "renewal_start_date": null,
@@ -940,7 +940,7 @@
     "property_name": "ps91",
     "unit": "5",
     "tenant_name": "Lilinoe, Gene K.",
-    "status": "Eligible",
+    "status": "Pending",
     "lease_sign_date": "2026-02-02",
     "move_in": "2026-02-02",
     "renewal_start_date": null,
@@ -964,7 +964,7 @@
     "property_name": "rl21",
     "unit": "14",
     "tenant_name": "Moberg, Colton K.",
-    "status": "Eligible",
+    "status": "Pending",
     "lease_sign_date": "2026-02-07",
     "move_in": "2026-02-28",
     "renewal_start_date": null,
@@ -1054,18 +1054,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "922.00"
-  },
-  {
-    "unit_id": 723,
-    "property_name": "c313",
-    "unit": "15",
-    "tenant_name": "Johnson, Christopher",
-    "status": "Pending",
-    "lease_sign_date": null,
-    "move_in": "2020-11-08",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-03-01",
-    "rent": "1179.00"
   },
   {
     "unit_id": 1356,
@@ -1159,18 +1147,6 @@
     "status": "Pending",
     "lease_sign_date": "2026-03-12",
     "move_in": "2026-03-16",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "931.00"
-  },
-  {
-    "unit_id": 973,
-    "property_name": "kn47 K1",
-    "unit": "L206",
-    "tenant_name": "Wolf, Wanetta R.",
-    "status": "Pending",
-    "lease_sign_date": "2026-02-26",
-    "move_in": "2026-03-01",
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "931.00"
@@ -2484,18 +2460,6 @@
     "rent": "931.00"
   },
   {
-    "unit_id": 934,
-    "property_name": "kn47 K1",
-    "unit": "H208",
-    "tenant_name": "Rojas , Steven",
-    "status": "Pending",
-    "lease_sign_date": "2026-05-20",
-    "move_in": "2026-05-20",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1089.00"
-  },
-  {
     "unit_id": 428,
     "property_name": "m221",
     "unit": "23",
@@ -3406,18 +3370,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1118.00"
-  },
-  {
-    "unit_id": 506,
-    "property_name": "h731",
-    "unit": "731 C",
-    "tenant_name": "Weinberg, Rachel V.",
-    "status": "Pending",
-    "lease_sign_date": "2025-05-27",
-    "move_in": "2025-06-10",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-06-01",
-    "rent": "1175.00"
   },
   {
     "unit_id": 198,
