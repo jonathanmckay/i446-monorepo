@@ -1171,7 +1171,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     # over the week's targets, coloured once reached
     plan = [(col, t, ">=") for col, t in zip(HCBI_DOZEN, HCBI_DOZEN_TARGETS)]
     plan += [m for m in HCBI_EXTRA if m[0] in sh["cols"]]
-    sums, goals, texts = [], [], []
+    sums, goals, texts, misses = [], [], [], []
     for col, target, kind in plan:
         cells = [(_num(rows[r][ci(col)][0]), rows[r][ci(col)]) for r in week]
         cells = [x for x in cells if x[0] is not None]
@@ -1182,6 +1182,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         # own fill when behind, plain bold when on pace. The ∑ row is unchanged.
         miss = fill if "bg:" in fill else HCBI_MISSED
         fill = fill if "bg:" in fill else HCBI_MET
+        misses.append(miss)
         if target is None:
             sums.append((_big(total), HCBI_GREY if col == HCBI_GRAINS else "bold"))
             # caffeine's target is 0, so its Δ is the week's sum, filled below it
@@ -1209,17 +1210,23 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     # 3b. the year's standing against its targets (JM 2026-11-26: "also show
     # the annual total targets below target but above the food area"): the
     # sheet's block under the first year label below today, which splits the
-    # dozen across two rows (odd columns on the label row, even on the next)
+    # dozen across two rows (odd columns on the label row, even on the next).
+    # Coloured as the Δ row is (JM 2026-12-17: "follow the color scheme for
+    # the delta row (i.e. if 0 or positive don't highlight"): a standing below
+    # 0 takes the fill its Δ would, anything else is plain bold. It kept the
+    # sheet's own fills before, so every cell was lit and none stood out.
+    def behind(v, miss):
+        return miss if v is not None and v < 0 else "bold"
     year, annual, year_pts, caf_year = "", [], None, None
     for r in range(today + 1, len(rows) - 1):
         label = rows[r][b][0].strip()
         if len(label) == 4 and label.isdigit():
             if HCBI_TOTAL[1] in sh["cols"]:
                 year_pts = _num(rows[r][ci(HCBI_TOTAL[1])][0])
-            for col, _t, _k in plan:
+            for k, (col, _t, _k) in enumerate(plan):
                 cell = next((x for x in (rows[r][ci(col)], rows[r + 1][ci(col)]) if x[0].strip()), None)
                 annual.append((cell[0].strip().replace(",", ""),
-                               HCBI_GREY if col == HCBI_GRAINS else _cell_style(sh, cell))
+                               HCBI_GREY if col == HCBI_GRAINS else behind(_num(cell[0]), misses[k]))
                               if cell and col in HCBI_DOZEN else ("", ""))
             if HCBI_CAF in sh["cols"]:
                 # the year's caffeine: every day row's, the sheet's own block has no cell for it
@@ -1243,9 +1250,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         if neon_grid.cwidth(text) >= widths[k]:
             text = "%dk" % round(caf_year / 1000)
         widths[k] = max(widths[k], 1 + neon_grid.cwidth(text))
-        fill = _cell_style(sh, max(((_num(rows[q][ci(HCBI_CAF)][0]) or 0, rows[q][ci(HCBI_CAF)]) for q in week),
-                                   key=lambda x: x[0])[1]) if week else ""
-        annual[k] = (text, (fill if "bg:" in fill else HCBI_MET) if caf_year >= 0 else "bold")
+        annual[k] = (text, behind(caf_year, misses[k]))
     # the day's net 分, its own column between the weekday and beans: the
     # sheet's own column C ("-17 M": AA-86+hcbp, less the 45 hcbp hurdle once
     # the day is over or has hcbp), so it agrees with the log below (JM
@@ -1265,8 +1270,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         # just has dates"). ∑: the week's hcb 分 as 0分 W credits them (∑c +
         # hcbp, capped where the sheet caps it). Δ: those against the daily
         # hurdle, the header's "week" and the 周 column's K-W figure. The
-        # year: the sheet's hcb:io standing on its year row.
-        signed = lambda v: ("%d" % round(v), HCBI_NET_FILL if round(v) > 0 else "bold")
+        # year: the sheet's hcb:io standing on its year row, filled when behind as the Δ is.
         cols_ = sh["cols"]
         if HCBI_NET[0] in cols_:
             capped = ci(HCBI_HCBP_CAPPED) if HCBI_HCBP_CAPPED in cols_ else None
@@ -1284,7 +1288,7 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         if wk is not None:                                   # the Δ row: filled when the week is behind
             net_delta = ("%d" % round(wk), HCBI_NET_FILL if round(wk) < 0 else "bold")
         if year_pts is not None:
-            net_year = signed(year_pts)
+            net_year = ("%d" % round(year_pts), HCBI_NET_FILL if round(year_pts) < 0 else "bold")
         nw = 1 + max(neon_grid.cwidth(t) for t, _ in net + [net_sum, net_delta, net_year])
     fit, used = 0, gutter + nw                              # a pane too narrow drops the last columns
     while fit < len(plan) and used + widths[fit] <= cols:

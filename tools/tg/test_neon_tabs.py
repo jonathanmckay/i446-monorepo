@@ -299,8 +299,14 @@ def test_hcbi_year_standing_sits_between_target_and_meals():
     assert lines[5] == "∑        " + "   10   4  1.5   0   0  12   0    0   0   0   0" + "  310  4210   0 109"
     # ... then, past protein and kcal (no year figure), the year's caffeine: 60 - 60
     assert lines[7].rstrip() == "2026     " + " -305  -8 -730" + " " * 12 + "   0 1324      20 0.5" + " " * 11 + "   0"
-    # the year keeps the sheet's fills, but grains is grey (JM 2026-12-07)
-    assert ("bg:#660200 #ffffff", " -305") in frags and (nt.HCBI_GREY, " 1324") in frags
+    # the year row follows the Δ row (JM 2026-12-17: "if 0 or positive don't highlight"): behind is
+    # filled as its Δ would be, at or ahead of target is plain bold; grains is grey (JM 2026-12-07)
+    year_line = next(ln for ln in nt.hcbi_panel(sh, 90) if ln[0][1].startswith("2026"))
+    styles = {t.strip(): st for st, t in year_line[1:] if t.strip()}
+    # beans: the fill its Δ takes (the column's best day this week), not the year cell's own #660200
+    assert styles["-305"] == "bg:#ffc7ce #000000" and "bg:" in styles["-8"] and "bg:" in styles["-730"]
+    assert styles["0"] == styles["20"] == styles["0.5"] == "bold"
+    assert (nt.HCBI_GREY, " 1324") in frags
     assert (nt._DIM, "2026     ") in frags and "-1398" not in lines[7]          # the dozen only: hcb is the top line's
     assert len(nt.hcbi_panel(sh, 90)) == len(nt.hcbi_panel(_hcbi(), 90)) + 1
 
@@ -1092,7 +1098,11 @@ def test_hcbi_panel_points_column_has_sum_delta_and_year():
     line = lambda lead: next(ln for ln in panel if ln[0][1].startswith(lead))
     assert line("∑")[1] == ("bold", "   417")                        # 112 + 115 (capped) + 190
     assert line("Δ")[1] == ("bold", "    69")                        # ahead: the Δ fills only when behind
-    assert line("2026")[1] == ("bold", " -1866")
+    assert line("2026")[1] == (nt.HCBI_NET_FILL, " -1866")           # the year: filled when behind, as the Δ is
+    sh["rows"][-2][ci("X")] = ["0", 0]
+    assert next(ln for ln in nt.hcbi_panel(sh, 100) if ln[0][1].startswith("2026"))[1][0] == "bold"
+    sh["rows"][-2][ci("X")] = ["240", 0]
+    assert next(ln for ln in nt.hcbi_panel(sh, 100) if ln[0][1].startswith("2026"))[1][0] == "bold"
     assert line("12/10")[1] == ("bold", "   -20")                    # the days pad to the same width
 
 
@@ -1128,17 +1138,17 @@ def test_hcbi_caffeine_is_its_own_tally_in_the_panel():
     panel = nt.hcbi_panel(sh, 100)
     line = lambda lead: next(ln for ln in panel if ln[0][1].startswith(lead))
     assert line("∑")[k] == ("bold", "  90") and line("Δ")[k] == ("bold", "  90")            # 120 - 30
-    assert line("2026")[k] == (nt.HCBI_MET, " 150")              # every day row: -180 + 240 + 90
+    assert line("2026")[k] == ("bold", " 150")                   # every day row: -180 + 240 + 90; ahead: plain
     assert line("∑")[1] == ("bold", "   227")                    # 50 + 62 + 48 + 67: ∑c's caffeine is not in it
     assert line("12/10")[k][1] == " 120" and line("12/11")[k][1] == " -30"
-    # below target the Δ is filled and the year bold, and a year too wide for the column reads in thousands
+    # below target the Δ and the year are filled, and a year too wide for the column reads in thousands
     sh = _hcbi_caf()
     ci = sh["cols"].index
     sh["rows"][9][ci("W")] = ["-60", 0]
     sh["rows"][2][ci("W")] = ["-1,400", 0]
     panel = nt.hcbi_panel(sh, 100)
     assert line("∑")[k] == ("bold", " -90") and line("Δ")[k] == (nt.HCBI_MISSED, " -90")
-    assert line("2026")[k] == ("bold", " -1k")                   # -1430: no room for it
+    assert line("2026")[k] == (nt.HCBI_MISSED, " -1k")           # -1430: no room for it
     # a sheet with no caffeine figure at all draws none
     bare = _hcbi_caf()
     for row in bare["rows"][1:]:
