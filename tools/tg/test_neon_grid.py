@@ -340,3 +340,36 @@ def test_hcbi_leads_the_strip_with_a_one_character_dozen_and_three_columns_out(t
     s = sheets[0]
     assert not {"R", "T", "V"} & set(s["cols"]) and {"P", "U", "W"} <= set(s["cols"])
     assert [s["widths"][s["cols"].index(c)] for c in "EFGHIJKLMNO"] == [1] * 11
+
+
+def test_a_half_rounds_away_from_zero_as_excel_shows_it():
+    """2026-12-17: beans 2.5 read "2" (Python rounds a half to even) where
+    Excel shows 3. Both paths: General in a 1-wide column and a fixed format."""
+    assert [ng.format_value(v, "General", 1) for v in (2.5, 0.5, 1.5, 0.4, -0.4)] == ["3", "1", "2", "0", "0"]
+    assert [ng.format_value(v, "0") for v in (2.5, 3.5, -2.5)] == ["3", "4", "-3"]
+    assert ng.format_value(1234.5, "#,##0") == "1,235" and ng.format_value(0.125, "0.00") == "0.13"
+    assert ng.format_value(1e30, "0") == "%.0f" % 1e30          # past Decimal's precision: formatted as before
+    assert ng.format_value(float("inf"), "0") == "inf"
+
+
+def test_exact_keeps_the_value_behind_a_rounded_text():
+    """JM 2026-12-17: "I want to show integers, but system should track
+    decimals". Only a number whose text lost part of it is kept."""
+    assert ng.exact_value(2.5, "3") == 2.5 and ng.exact_value(1234.5, "1,235") == 1234.5
+    assert ng.exact_value(3, "3") is None and ng.exact_value(3.0, "3") is None
+    assert ng.exact_value(2.5, "") is None                      # shown blank (white on white): stays out of the sums
+    assert ng.exact_value("2.5", "2.5") is None and ng.exact_value(True, "1") is None
+
+
+def test_overlay_tracks_the_exact_value_of_todays_row():
+    recipe = {"fmt": "General", "base": [None, None, False, None], "rules": []}
+    sh = {"cols": ["E", "F"], "widths": [1, 1], "styles": [[None, None, 0, "r"]], "rows": [[["2", 0], ["", 0]]],
+          "exact_cols": ["E"], "exact": {},
+          "live": {"row": 0, "excel_row": 353, "cells": {"E": recipe, "F": recipe}, "recolor": None}}
+    assert ng.overlay(sh, {"E": 2.4, "F": 0.4}, zeros=True)     # "2" both times: the value is still news
+    assert sh["rows"][0][0][0] == "2" and sh["exact"] == {"E": {"0": 2.4}}      # F is not an exact column
+    assert ng.overlay(sh, {"E": 2.4}, zeros=True) == 0
+    assert ng.overlay(sh, {"E": 3}, zeros=True) and sh["exact"] == {"E": {}}
+    ng.overlay(sh, {"E": 2.5}, zeros=True)
+    assert sh["rows"][0][0][0] == "3" and sh["exact"]["E"] == {"0": 2.5}
+    assert ng.overlay(sh, {"E": ""}, zeros=True) and sh["exact"]["E"] == {}     # cleared

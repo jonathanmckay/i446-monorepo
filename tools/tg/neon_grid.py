@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import decimal
 import hashlib
 import json
 import os
@@ -90,6 +91,10 @@ SHEETS = {
     # the Daily Dozen (E:O) is one character a column: the fill says which (JM 2026-11-26).
     "hcbi":    {"header_rows": 1, "date_col": "B", "frozen_cols": 2,
                 "widths": {c: 1 for c in "EFGHIJKLMNO"},
+                # servings and protein are logged in fractions (2.5 beans, 0.4 vegetables) and shown
+                # whole: the value behind a rounded text is kept in the sheet's "exact" table
+                # (JM 2026-12-17: "I want to show integers, but system should track decimals")
+                "exact_cols": list("EFGHIJKLMNOP"),
                 # alcohol (R), the 0s tracking score (T) and the weekly kcal average (V) are out for now
                 "drop_cols": ["R", "T", "V"]},
     # Ratings and weekly points colour-coded (JM 2026-11-25): the workbook has
@@ -324,17 +329,42 @@ def _fmt_date(value, fmt: str) -> str:
     return _DATE_TOKEN.sub(tok, body).strip()
 
 
+def _fixed(value, places: int, grouped: bool = False) -> str:
+    """`value` to `places` decimals, a half rounded away from zero as Excel
+    does (2.5 reads 3; Python's own formatting gives 2). Anything Decimal
+    cannot quantize (inf, 1e30) is formatted as before."""
+    spec = (",.%df" if grouped else ".%df") % places
+    try:
+        q = decimal.Decimal(repr(float(value))).quantize(decimal.Decimal(1).scaleb(-places),
+                                                         rounding=decimal.ROUND_HALF_UP)
+        return format(q, spec)
+    except (decimal.InvalidOperation, ValueError, OverflowError):
+        return format(value, spec)
+
+
+def exact_value(value, text: str):
+    """`value` when the text shown for it is a number that lost some of it
+    ("3" for 2.5), else None: a whole number, a text, or a cell shown blank."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
+        return None
+    try:
+        shown = float(text.replace(",", "").strip())
+    except ValueError:
+        return None
+    return float(value) if abs(shown - value) > 1e-9 else None
+
+
 def _general(value: float, width: int) -> str:
     """Excel's General in a narrow column: as many decimals as fit, then none."""
     if value == int(value) and abs(value) < 1e15:
         return str(int(value))
     for places in range(6, -1, -1):
-        s = ("%.*f" % (places, value)).rstrip("0").rstrip(".") if places else "%.0f" % value
+        s = _fixed(value, places).rstrip("0").rstrip(".") if places else _fixed(value, 0)
         if s in ("-0", ""):
             s = "0"
         if len(s) <= max(width, 1):
             return s
-    return "%.0f" % value
+    return _fixed(value, 0)
 
 
 def format_value(value, fmt: str, width: int = 8) -> str:
@@ -387,8 +417,7 @@ def format_value(value, fmt: str, width: int = 8) -> str:
                 scale = len(intpart) - len(intpart.rstrip(","))          # trailing commas = /1000 each
                 v = v / (1000 ** scale)
                 grouped = "," in intpart.rstrip(",")
-                out = ("{:,.%df}" if grouped else "{:.%df}") .format(v) if False else \
-                    (("{:,.%df}" % places) if grouped else ("{:.%df}" % places)).format(v)
+                out = _fixed(v, places, grouped)
                 if places and "#" in frac and "0" not in frac:
                     out = out.rstrip("0").rstrip(".")
                 if "0" not in intpart and out.startswith("0.") and "#" in intpart:
@@ -643,6 +672,8 @@ def build_sheet(ws, wsv, theme: list, today: dt.date, week_label: str = "") -> d
         return got
 
     styles, style_ix, out_rows = [], {}, []
+    exact_cols = {_col_index(x) for x in view.get("exact_cols") or ()}
+    exact: dict = {}
     row_pos = {r: i for i, r in enumerate(rows)}
     cells, vcells = ws._cells, wsv._cells
     date_c = _col_index(view["date_col"]) if view.get("date_col") else None
@@ -707,6 +738,10 @@ def build_sheet(ws, wsv, theme: list, today: dt.date, week_label: str = "") -> d
                 ix = style_ix[key] = len(styles)
                 styles.append(list(key))
             line.append([text, ix, up] if up else [text, ix])
+            if c in exact_cols and r > header_n and src == (r, c):
+                ex = exact_value(value, text)
+                if ex is not None:
+                    exact.setdefault(get_column_letter(c), {})[str(len(out_rows))] = ex
             if c == date_c and src == (r, c) and isinstance(value, (dt.datetime, dt.date)):
                 d = value.date() if isinstance(value, dt.datetime) else value
                 if d == today:
@@ -750,11 +785,15 @@ def build_sheet(ws, wsv, theme: list, today: dt.date, week_label: str = "") -> d
         pass
     frozen = sum(1 for c in cols if c <= (view.get("frozen_cols") or 0))
     header = sum(1 for r in rows if r <= (view.get("header_rows") or 0))
-    return {"name": ws.title, "tab": ("#" + tab) if tab else None, "header_rows": header,
-            "frozen_cols": frozen, "today_row": today_row,
-            "cols": [get_column_letter(c) for c in cols], "row_nums": rows,
-            "widths": [widths[c] for c in cols], "styles": styles, "rows": out_rows,
-            "skipped_rules": skipped, "live": live}
+    sheet = {"name": ws.title, "tab": ("#" + tab) if tab else None, "header_rows": header,
+             "frozen_cols": frozen, "today_row": today_row,
+             "cols": [get_column_letter(c) for c in cols], "row_nums": rows,
+             "widths": [widths[c] for c in cols], "styles": styles, "rows": out_rows,
+             "skipped_rules": skipped, "live": live}
+    if exact_cols:
+        # {column letter: {str(index into rows): value}}, only where the text shown is rounded
+        sheet.update(exact_cols=sorted(view["exact_cols"], key=_col_index), exact=exact)
+    return sheet
 
 
 def split_sheet(full: dict, parts: list) -> list:
@@ -856,6 +895,15 @@ def overlay(sheet: dict, values: dict, zeros: bool = False) -> int:
         if row[ci][0] != text or row[ci][1] != ix:
             row[ci] = [text, ix]
             changed += 1
+        if col in sheet.get("exact_cols", ()):
+            # the value behind the text: 2 -> 2.4 reads "2" both times and is still a change
+            kept, key = sheet.setdefault("exact", {}).setdefault(col, {}), str(live["row"])
+            ex = exact_value(value, text)
+            if ex is None:
+                changed += kept.pop(key, None) is not None
+            elif kept.get(key) != ex:
+                kept[key] = ex
+                changed += 1
     return changed
 
 

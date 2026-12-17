@@ -176,7 +176,7 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     assert lines[2] == ""
     assert [ln[:9] for ln in lines[3:6]] == ["11/22 K  ", "11/23 F  ", "11/24 S  "]   # the hcb week, from Thursday
     assert lines[3] == "11/22 K  " + "   3   1 0.5" + " " * 8 + "  12" + " " * 22 + "120  1810  60"
-    assert lines[6] == "∑        " + "  10   4 1.5   0   0  12" + "   0" * 5 + "  310  4210   0"
+    assert lines[6] == "∑        " + "  10   4   2   0   0  12" + "   0" * 5 + "  310  4210   0"
     # Δ: over / under the pace for the 3 days so far (JM 2026-12-07: beans 10 - 9 = 1); grains has no target
     # caffeine's target is 0, so its Δ is the week's sum (JM 2026-12-14)
     assert lines[7] == "Δ        " + "   1   1  -8  -3  -6   6  -3      -3  -3  -6" + " -110 -1190   0"
@@ -189,7 +189,7 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     # water 0 < 9 are plain; kcal 4210 is under 3 x 1800
     assert ("bg:#ffc7ce #000000 bold", "  10") in frags and (nt.HCBI_MET + " bold", "   4") in frags
     assert (nt.HCBI_MET + " bold", "  12") in frags and ("bold", "  310") in frags
-    assert ("bold", " 1.5") in frags and ("bold", "   0") in frags
+    assert ("bold", "   2") in frags and ("bold", "   0") in frags
     assert ("bg:#f13df5 #000000 bold", "  4210") in frags
     # the Δ marks the misses (JM 2026-12-16: "highlight the ones that I've missed"): filled when
     # behind, bold when on pace or under the kcal ceiling
@@ -296,7 +296,7 @@ def test_hcbi_year_standing_sits_between_target_and_meals():
     frags = [f for ln in nt.hcbi_panel(sh, 90) for f in ln]
     assert lines[6].startswith("Δ        ") and lines[8] == "" and lines[9].startswith("11/22 K  ")
     #                      bn   br   fr   cr  gr  vg  fx    g   nt  sp  wtr
-    assert lines[5] == "∑        " + "   10   4  1.5   0   0  12   0    0   0   0   0" + "  310  4210   0 109"
+    assert lines[5] == "∑        " + "   10   4    2   0   0  12   0    0   0   0   0" + "  310  4210   0 109"
     # ... then, past protein and kcal (no year figure), the year's caffeine: 60 - 60
     assert lines[7].rstrip() == "2026     " + " -305  -8 -730" + " " * 12 + "   0 1324      20 0.5" + " " * 11 + "   0"
     # the year row follows the Δ row (JM 2026-12-17: "if 0 or positive don't highlight"): behind is
@@ -1319,3 +1319,35 @@ def test_hcbi_log_hides_the_hcb_food_and_sum_columns():
     shown = {sh["cols"][c] for page in nt._pages(sh, 400) for line in page for c in line}
     assert not shown & {"X", "Y"} and {"A", "B", "C", "E", "P", "U", "W", "AK"} <= shown
     assert nt.hcbi_panel(sh, 80)                                  # the panel is unaffected
+
+
+def test_hcbi_sums_the_servings_behind_the_whole_numbers_shown():
+    """JM 2026-12-17: "I want to show integers, but system should track
+    decimals". The ∑ and Δ rows summed the cells' texts, so 2.5 beans counted
+    2 and 0.4 vegetables 0. They sum the snapshot's exact values and show the
+    result whole, a half rounded up as Excel does."""
+    sh = _hcbi()
+    e, j = sh["cols"].index("E"), sh["cols"].index("J")
+    sh["rows"][6][e], sh["rows"][6][j] = ["3", 0], ["0", 0]          # today: beans 2.5, vegetables 0.4
+    sh["rows"][5][j] = ["0", 0]                                      # yesterday: vegetables 0.4
+    sh["exact"] = {"E": {"6": 2.5}, "J": {"5": 0.4, "6": 0.4}}
+    lines = "".join(f[1] for ln in nt.hcbi_panel(sh, 80) for f in ln).split("\n")
+    sums, delta = lines[5].split(), lines[6].split()
+    assert lines[4].startswith("11/24 S     3   1   1")              # the day still reads whole
+    assert sums[1] == "13"                                           # 3 + 7 + 2.5 = 12.5, shown 13 (texts alone: 13 too)
+    assert sums[6] == "13"                                           # 12 + 0.4 + 0.4 = 12.8, not the texts' 12
+    assert delta[1] == "4" and delta[6] == "7"                       # against 3 x 3 and 3 x 2
+    no_table = dict(sh, exact=None)
+    assert "".join(f[1] for ln in nt.hcbi_panel(no_table, 80) for f in ln).split("\n")[5].split()[6] == "12"
+    assert [nt._whole(v) for v in (2.5, 0.5, -0.5, -2.5, 0.4, -0.4, 12.8)] == [3, 1, -1, -3, 0, 0, 13]
+
+
+def test_hcbi_delta_of_zero_is_never_lit_as_a_miss():
+    """Behind by under half a serving shows a Δ of 0: it reads met, not missed."""
+    sh = _hcbi()
+    sh["exact"] = {"E": {"4": 1.6}}                                  # beans 1.6 + 7 = 8.6 against 9
+    frags = [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
+    lines = "".join(f[1] for f in frags).split("\n")
+    assert lines[5].split()[1] == "9" and lines[6].split()[1] == "0"
+    delta_line = next(ln for ln in nt.hcbi_panel(sh, 80) if ln[0][1].startswith("Δ"))
+    assert delta_line[1] == ("bold", "   0")

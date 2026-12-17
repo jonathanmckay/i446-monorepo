@@ -24,6 +24,7 @@ Everything here is plain data in / plain tuples out, so tests need no tty.
 from __future__ import annotations
 
 import datetime as dt
+import math
 import json
 import os
 import re
@@ -931,6 +932,11 @@ def _big(v: float) -> str:
     return "%.1fk" % (v / 1000) if abs(v) >= 10000 else "%g" % v
 
 
+def _whole(v: float) -> int:
+    """Nearest whole number, a half away from zero as Excel shows it (2.5 is 3)."""
+    return int(math.floor(abs(v) + 0.5)) * (-1 if v < 0 else 1)
+
+
 def _rpad(text: str, width: int) -> str:
     return " " * max(0, width - neon_grid.cwidth(text)) + text
 
@@ -1171,9 +1177,20 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     # over the week's targets, coloured once reached
     plan = [(col, t, ">=") for col, t in zip(HCBI_DOZEN, HCBI_DOZEN_TARGETS)]
     plan += [m for m in HCBI_EXTRA if m[0] in sh["cols"]]
+    # A serving is logged in fractions and shown whole (JM 2026-12-17: "I want
+    # to show integers, but system should track decimals"): the sums are of
+    # the values behind the cells (the snapshot's "exact" table, where a text
+    # is rounded), and only the figure shown is rounded. Summing the texts
+    # read 2.5 beans as 2 and 0.4 vegetables as 0.
+    exact = sh.get("exact") or {}
+
+    def val(r, col):
+        v = _num(rows[r][ci(col)][0])
+        return v if v is None else (exact.get(col) or {}).get(str(r), v)
+
     sums, goals, texts, misses = [], [], [], []
     for col, target, kind in plan:
-        cells = [(_num(rows[r][ci(col)][0]), rows[r][ci(col)]) for r in week]
+        cells = [(val(r, col), rows[r][ci(col)]) for r in week]
         cells = [x for x in cells if x[0] is not None]
         total = sum(x[0] for x in cells)
         fill = _cell_style(sh, max(cells, key=lambda x: x[0])[1]) if cells else ""
@@ -1184,28 +1201,30 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         fill = fill if "bg:" in fill else HCBI_MET
         misses.append(miss)
         if target is None:
-            sums.append((_big(total), HCBI_GREY if col == HCBI_GRAINS else "bold"))
+            sums.append((_big(_whole(total)), HCBI_GREY if col == HCBI_GRAINS else "bold"))
             # caffeine's target is 0, so its Δ is the week's sum, filled below it
-            goals.append(("%d" % round(total), miss if total < 0 else "bold")
+            goals.append(("%d" % _whole(total), miss if total < 0 else "bold")
                          if col == HCBI_CAF and cells else ("", ""))
             texts.append([rows[r][ci(col)][0].strip().replace(",", "") if r <= today else "" for r in days])
             continue
         # a goal is the 7-day week's however many days are summed; a ceiling
         # (kcal) grows with them, or a Thursday's eighth day would be eaten free
         n = len(week)
+        # on pace or behind by the whole figures shown, so a Δ of 0 is never lit as a miss
         if kind == ">=":
             pace = target * min(n, HCBI_WEEK)
-            on_pace = total >= pace
+            delta = _whole(total - pace)
+            on_pace, missed = delta >= 0, delta < 0
         else:
             pace = target * n
-            on_pace = 0 < total <= pace
-        sums.append((_big(total), (fill + " bold") if on_pace else "bold"))
+            delta = _whole(total - pace)
+            on_pace, missed = total > 0 and delta <= 0, delta > 0
+        sums.append((_big(_whole(total)), (fill + " bold") if on_pace else "bold"))
         # Δ: over (+) or under (-) the pace for the days so far, whole numbers
         # (JM 2026-12-07: "beans should be -11 (15 for 5 days so far in the
         # week) - 4 eaten this week"); filled when behind a goal or over a
         # ceiling. Replaces the week's flat targets.
-        missed = total < pace if kind == ">=" else total > pace
-        goals.append(("%d" % round(total - pace), miss if missed else "bold"))
+        goals.append(("%d" % delta, miss if missed else "bold"))
         texts.append([rows[r][ci(col)][0].strip().replace(",", "") if r <= today else "" for r in days])
     # 3b. the year's standing against its targets (JM 2026-11-26: "also show
     # the annual total targets below target but above the food area"): the
@@ -1236,7 +1255,9 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
             year = label
             break
     nd = len(HCBI_DOZEN)
-    w = 1 + max(neon_grid.cwidth(x[0]) for x in sums[:nd] + goals[:nd])
+    # the days' own texts count too: the ∑ is shown whole, so it no longer covers a "0.5" above it
+    w = 1 + max([neon_grid.cwidth(x[0]) for x in sums[:nd] + goals[:nd]]
+                + [neon_grid.cwidth(t) for k in range(nd) for t in texts[k]])
     # one width across the dozen; a column is wider only where its year figure needs it
     widths = [max(w, 1 + neon_grid.cwidth(annual[k][0]) if annual else 0) for k in range(nd)]
     widths += [1 + max(neon_grid.cwidth(t) for t in texts[k] + [sums[k][0], goals[k][0]])
