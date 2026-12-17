@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jmreads-brief"))
 import votes as jm_votes  # noqa: E402  (thumbs ledger shared with vault-mobile, 2026-12-07)
+import feed_policy  # noqa: E402  (hidden sources + per-source daily cap, same rules as the phone, 2026-12-17)
 
 STORIES_DIR = Path.home() / ".local" / "state" / "jmreads" / "stories"
 FEED_DAYS = 7
@@ -84,4 +85,4 @@ def load_stories(days: int = FEED_DAYS, today: date | None = None,
         if story and story["date"] >= floor:
             out.append(story)
     out.sort(key=lambda s: (s["date"], s["id"]), reverse=True)
-    return out
+    return [s for s in feed_policy.apply(out) if s["sections"]]

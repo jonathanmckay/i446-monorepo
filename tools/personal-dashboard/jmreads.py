@@ -720,7 +720,8 @@ __SHARED_STYLE__
 .thumb.on[data-v="-1"] { background: #fbe3e1; border-color: #d0453a; }
 .story-bullets { font-family: Georgia, serif; font-size: 14px; line-height: 1.55; margin: 8px 0 10px; padding-left: 18px; }
 .story-bullets li { margin-bottom: 6px; }
-.ev.story-row { padding: 10px 0; align-items: center; }
+.ev.story-row { padding: 10px 0; align-items: flex-start; }
+.story-peek { font-family: Georgia, serif; font-size: 13px; line-height: 1.5; color: var(--muted); margin-top: 3px; }
 .story-row .avatar { width: 24px; height: 24px; font-size: 12px; margin: 0 6px; }
 .story-link { cursor: pointer; }
 .story-sec h4 { font: bold 16px Georgia, serif; margin: 22px 0 10px; padding-top: 14px; border-top: 1px solid var(--grid); }
@@ -920,6 +921,7 @@ function vote(btn) {
 // have to click in for more"). Same count as the phone's ReadsExcerpt: a CJK
 // character is 0.6 of a word, and text within 20% of the limit is left whole.
 const CARD_WORDS = 100;
+const PEEK_WORDS = 40;   // an older story's one-item preview
 function cutWords(text, limit) {
   const cjk = /([\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff])/;
   let n = 0, out = '';
@@ -1000,17 +1002,22 @@ cachedJSON('/api/reads').then(d => {   // offline-capable, mount-prefix aware (d
   let storyShown = false;
   document.getElementById('feed').innerHTML = d.feed.map(e => {
     if (e.type === 'story') {
-      // The newest issue gets a full card; older ones collapse to one line
-      // so a week of newsletters doesn't bury the book updates.
+      // The newest day's stories get full cards; older ones collapse to a
+      // title plus a short preview of the first item, so a week of
+      // newsletters doesn't bury the book updates (2026-12-17, JM: "should
+      // have a preview of the content in cards on www, right now it's just
+      // titles": only the single newest story used to show any text).
       const s = e.story; STORIES[s.id] = s;
-      const full = !storyShown; storyShown = true;
+      if (!storyShown) storyShown = e.date;
+      const full = e.date === storyShown;
       const leadSec = s.sections.find(x => x.lead) || s.sections[0], lead = leadSec.items;
       const read = `<button class="view-btn story-btn" data-story="${esc(s.id)}">Read</button>`;
       if (!full) return `<div class="ev story-row">
         <div class="avatar story-av${s.source === 'The Economist' ? '' : ' story-av-alt'}">${esc((s.source || 'E')[0])}</div>
         <div style="flex:1; min-width:0"><div class="head"><div class="who"><span class="muted">${esc(s.kind)}</span>
           <b class="serif story-link" data-story="${esc(s.id)}">${esc(s.title)}</b></div>
-          <div class="when">${esc(ago(e.date))}</div></div></div>
+          <div class="when">${esc(ago(e.date))}</div></div>
+          ${lead[0] ? `<div class="story-peek"><b>${esc(lead[0].title)}</b>${lead[0].text ? (leadSec.lead ? '' : ' — ') + esc(capWords(lead[0].text.split(/\\n\\s*\\n/)[0], PEEK_WORDS)) : ''}</div>` : ''}</div>
       </div>`;
       const others = s.sections.filter(x => !x.lead).map(x => esc(x.name)).join(' · ');
       return `<div class="ev">
