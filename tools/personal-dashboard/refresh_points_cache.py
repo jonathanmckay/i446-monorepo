@@ -63,7 +63,8 @@ FEN_LAST_COL = "Z"  # covers FEN_COLS/BLOCK_COLS (max col 25) + TOTAL_COL (D)
 # "=hcbi!AA{row}+hcbi!Y{row}" is the actual per-day figure to use.
 KCAL_COL = ci("U")
 HCBP_HCBC_COLS = (ci("Y"), ci("AA"))
-# hcbi Z (from 2026-12-10): hcbp capped per Thu-Wed week, what 0分!W counts.
+# hcbi Z (from 2026-12-10): the hcbp 0分!W counts (weekly cap removed
+# 2026-12-16, Z is now =Y).
 # A row with a number in Z uses it in place of Y.
 HCBP_CAPPED_COL = ci("Z")
 HCBI_LAST_COL = "AC"  # covers U (21) and AA (27) with margin

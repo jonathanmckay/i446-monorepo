@@ -170,8 +170,9 @@ def _sum_cells(book, sheet: str, cols, row: Optional[int]) -> Optional[float]:
 
 WATCH_KCAL = ("hcbi", ("U",))                 # calories eaten
 WATCH_HCB = ("hcbi", ("Y", "AA"))             # hcbp + hcbc, the day's score
-# hcbi Z (from 2026-12-10) is hcbp capped per Thu-Wed week, what 0分!W counts;
-# rows without Z fall back to Y.
+# hcbi Z (from 2026-12-10) is the hcbp 0分!W counts. It was capped at 315 per
+# Thu-Wed week until JM removed the cap 2026-12-16; Z is now =Y. Rows without
+# Z fall back to Y.
 WATCH_HCBP_CAPPED = "Z"
 WATCH_SALAT = ("0n", ("AP",))                 # ص
 WATCH_HCMP = ("0n", ("AQ", "AR", "AS"))       # o314 + 冥想 + 其他人, minutes

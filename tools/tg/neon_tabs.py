@@ -893,8 +893,8 @@ HCBI_CAF = "W"
 HCBI_FOOD = "X"
 HCBI_CAF_FILL = "bg:#6f4e37 #ffffff bold"     # at or above 0: coffee
 HCBI_CAF_SHORT = "bold #6f4e37"               # below it
-# hcbi Z (from 2026-12-10): hcbp capped at 315 per Thu-Wed week, what 0分 W
-# reads in Y's place (JM 2026-12-05). The net and the week sum use it on rows
+# hcbi Z (from 2026-12-10): the hcbp 0分 W reads in Y's place. Capped at 315
+# per Thu-Wed week until 2026-12-16, when JM removed the cap; Z is now =Y. The net and the week sum use it on rows
 # that have it; the hcbp column itself still shows what was done (Y).
 HCBI_HCBP_CAPPED = "Z"
 HCBI_NET_TARGET = 131

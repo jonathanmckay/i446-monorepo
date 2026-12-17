@@ -90,8 +90,10 @@ _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 WEEKDAYS = {"M", "T", "W", "Th", "F", "S"}
 # Offsets inside a B:AA read_range row.
 _B, _C, _E, _P, _U, _X, _Y, _Z, _AA = 0, 1, 3, 14, 19, 22, 23, 24, 25
-# hcbi Z (2026-12-10 on) is the hcbp that counts: Y capped at HCBP_TARGET*7
-# per Thu-Wed week (JM 2026-12-05: "a weekly cap for how much counts"). 0分!W
+# hcbi Z (2026-12-10 on) is the hcbp that counts. It was Y capped at
+# HCBP_TARGET*7 per Thu-Wed week (JM 2026-12-05) until JM removed the cap
+# 2026-12-16 ("if I burn more calories it still counts against food eaten");
+# Z is now =Y, so the "capped" note below no longer fires. 0分!W
 # and the ledger read Z from that row on; earlier rows have no Z, so Y.
 _BULLET = re.compile(r"^\s*[•*\-]\s*")
 
