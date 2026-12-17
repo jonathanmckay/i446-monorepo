@@ -1,5 +1,18 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-17T08:00:01.518338-08:00"
+  "tasks": {
+    "100分 social": {
+      "todoist_id": "6jC8Jr5JQHVr8gqv",
+      "minutes": 20
+    },
+    "all 1n habits": {
+      "todoist_id": "6jC8Jr65cggm4Rp2",
+      "minutes": 50
+    },
+    "examine meetings for efficacy": {
+      "todoist_id": "6jC8Jr58gV9gpcJR",
+      "minutes": 40
+    }
+  },
+  "last_sync": "2026-12-17T10:00:01.087815-08:00"
 }
