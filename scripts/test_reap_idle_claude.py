@@ -125,3 +125,26 @@ def test_dead_tmux_only_detached_cc_sessions_at_a_bare_shell():
              ("cc-claude", 0, "Python", 40), ("dtd", 0, "zsh", 50),
              ("cc-split", 0, "zsh", 60), ("cc-split", 0, "zsh", 61)]
     assert m.dead_tmux(panes, table) == ["cc-095453"]
+
+
+def test_notice_goes_to_the_tty_of_the_pane_that_held_the_session(tmp_path):
+    """2026-12-17 ("claude CLI is randomly exiting"): a reap looked like a clean exit, so the
+    pane now says who ended the session and how to get it back."""
+    m = _load()
+    table = {50: 40, 40: 30, 30: 1, 60: 1}          # claude 50 <- launcher 40 <- pane top 30
+    panes = [(60, "/dev/ttys001"), (30, str(tmp_path / "tty"))]
+    assert m.pane_tty_of(50, table, panes) == str(tmp_path / "tty")
+    assert m.pane_tty_of(60, {60: 1}, [(30, "x")]) is None     # not in a tmux pane
+    rows = [{"pid": 50, "session": "sid-1", "idle_h": 7, "skip": None},
+            {"pid": 50, "session": "sid-2", "idle_h": 2, "skip": None, "cap": True},
+            {"pid": 60, "session": "kept", "idle_h": 0, "skip": "idle 0h"},
+            {"pid": 99, "session": "no-pane", "idle_h": 9, "skip": None}]
+    assert m.announce(rows, table, panes) == 2
+    text = (tmp_path / "tty").read_text()
+    assert "idle 7h" in text and "cc --resume sid-1" in text
+    assert "12-session cap" in text and "cc --resume sid-2" in text
+    assert "kept" not in text and "no-pane" not in text
+
+
+def test_cap_floor_default_is_three_hours():
+    assert _load().CAP_MIN_IDLE_H == 3

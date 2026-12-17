@@ -31,12 +31,17 @@ A session is reaped when all hold:
     pid is never killed,
   - it is not this process or one of its ancestors.
 Cap pass: if more than --max-live (12) interactive sessions would still be
-alive, the oldest "idle" sessions idle for at least --cap-min-idle (1) h go too,
+alive, the oldest "idle" sessions idle for at least --cap-min-idle (3) h go too,
 claimed or not, until the count fits. The age floor keeps a session that just
-finished its first turn, or a batch launched this minute, out of the cap.
+finished its first turn, or a batch launched this minute, out of the cap. It was
+1 h until 2026-12-17: 28 of 96 reaps in two weeks were cap kills at 1-4 h idle,
+threads JM had only stepped away from, with memory 61% free and no swap in use.
 Its whole process tree is captured before SIGTERM (children re-parent to
 launchd once the session dies), then survivors get SIGKILL after a grace.
 One JSON line per decision goes to ~/Library/Logs/reap-idle-claude.jsonl.
+Each reaped session's tmux pane gets a line saying so and how to resume
+(2026-12-17, "claude CLI is randomly exiting": a reap was indistinguishable
+from a clean exit, so it read as a crash in mosh/cmux/tailscale).
 
 Second pass (2026-11-08, "Termius thread picker"): a cc-* tmux session whose
 Claude has exited sits at a bare zsh forever (claude-tracked drops to a shell),
@@ -64,6 +69,7 @@ LOG = HOME / "Library" / "Logs" / "reap-idle-claude.jsonl"
 REAPABLE = ("idle", "waiting")
 SHELLS = ("zsh", "-zsh", "bash", "-bash", "sh")
 GRACE = 10
+CAP_MIN_IDLE_H = 3
 # cron's PATH is /usr/bin:/bin, so a bare "tmux" found nothing there and the dead-tmux pass
 # silently did nothing from 11-08 to 11-14 (every log line said 0 killed with 18 to kill).
 TMUX = shutil.which("tmux") or "/opt/homebrew/bin/tmux"
@@ -214,6 +220,53 @@ def reap(pids: list[int], table: dict[int, int]) -> dict[int, int]:
     return left
 
 
+def pane_ttys() -> list[tuple[int, str]]:
+    """(pane pid, pane tty) for every tmux pane; [] without tmux."""
+    try:
+        out = subprocess.run([TMUX, "list-panes", "-a", "-F", "#{pane_pid}\t#{pane_tty}"],
+                             capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    rows = []
+    for line in out.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 2 and parts[0].isdigit() and parts[1]:
+            rows.append((int(parts[0]), parts[1]))
+    return rows
+
+
+def pane_tty_of(pid: int, table: dict[int, int], panes: list[tuple[int, str]]) -> str | None:
+    """tty of the tmux pane `pid` runs in (the pane's top process is one of its ancestors)."""
+    up = ancestors(pid, table)
+    for pane_pid, tty in panes:
+        if pane_pid in up:
+            return tty
+    return None
+
+
+def announce(rows: list[dict], table: dict[int, int], panes: list[tuple[int, str]], max_live: int = 12) -> int:
+    """Tell each reaped session's pane what ended it. `table` and `panes` are from before the
+    kill (the ancestry is gone afterwards); call this after it, or the line is drawn on claude's
+    alternate screen and lost when that closes. Returns the number of panes written."""
+    n = 0
+    for r in rows:
+        if r.get("skip"):
+            continue
+        tty = pane_tty_of(r["pid"], table, panes)
+        if not tty:
+            continue
+        why = (f"over the {max_live}-session cap, idle {r['idle_h']}h" if r.get("cap")
+               else f"idle {r['idle_h']}h")
+        try:
+            with open(tty, "a") as f:
+                f.write(f"\r\n\u26a0 reaped by reap-idle-claude ({why}); nothing lost: "
+                        f"cc --resume {r['session']}\r\n")
+            n += 1
+        except OSError:
+            pass
+    return n
+
+
 def tmux_panes() -> list[tuple[str, int, str, int]]:
     """(session, clients attached, pane foreground command, pane pid) for every pane; [] without tmux."""
     try:
@@ -247,7 +300,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--waiting-hours", type=float, default=24, help="bar for a pending permission prompt")
     ap.add_argument("--claim-hours", type=float, default=24, help="bar for sessions holding a dtd claim")
     ap.add_argument("--max-live", type=int, default=12, help="cap on surviving interactive sessions")
-    ap.add_argument("--cap-min-idle", type=float, default=1, help="hours idle before the cap may take a session")
+    ap.add_argument("--cap-min-idle", type=float, default=CAP_MIN_IDLE_H,
+                    help="hours idle before the cap may take a session")
     a = ap.parse_args(argv)
     now = time.time()
     table = ps_table()
@@ -255,7 +309,10 @@ def main(argv: list[str]) -> int:
                       waiting_hours=a.waiting_hours, claim_hours=a.claim_hours)
     capped = cap(rows, a.max_live, a.cap_min_idle)
     doomed = [r["pid"] for r in rows if not r["skip"]]
+    panes = pane_ttys() if doomed and not a.dry_run else []
     killed = {} if a.dry_run or not doomed else reap(doomed, table)
+    if killed:
+        announce(rows, table, panes, a.max_live)
     ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
     LOG.parent.mkdir(parents=True, exist_ok=True)
     with LOG.open("a") as f:
