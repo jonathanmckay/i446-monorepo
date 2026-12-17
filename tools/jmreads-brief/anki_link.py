@@ -43,10 +43,17 @@ def _in_venv() -> None:
 
 def _op(field: str) -> str:
     env = dict(os.environ, OP_SERVICE_ACCOUNT_TOKEN=OP_TOKEN.read_text().strip())
-    r = subprocess.run(["op", "read", f"op://agents/{OP_ITEM}/{field}"],
+    # Any item whose title mentions AnkiWeb (1Password's autosave calls it
+    # "Sign Up - AnkiWeb"); read by id so the title's spaces do not matter.
+    ls = subprocess.run(["op", "item", "list", "--vault", "agents", "--format", "json"],
+                        capture_output=True, text=True, env=env, timeout=30)
+    ids = [i["id"] for i in json.loads(ls.stdout or "[]") if OP_ITEM.lower() in i["title"].lower()]
+    if len(ids) != 1:
+        sys.exit(f"anki_link: expected one `{OP_ITEM}` item in the 1Password agents vault, found {len(ids)}")
+    r = subprocess.run(["op", "read", f"op://agents/{ids[0]}/{field}"],
                        capture_output=True, text=True, env=env, timeout=30)
-    if r.returncode != 0:
-        sys.exit(f"anki_link: no `{field}` on the `{OP_ITEM}` item in the 1Password agents vault")
+    if r.returncode != 0 or not r.stdout.strip():
+        sys.exit(f"anki_link: the `{OP_ITEM}` item in the 1Password agents vault has no `{field}`")
     return r.stdout.strip()
 
 
@@ -62,7 +69,10 @@ def _auth():
         saved = json.loads(KEY_FILE.read_text())
     except (OSError, ValueError):
         sys.exit("anki_link: not logged in; run `anki_link.py login`")
-    return SyncAuth(hkey=saved["hkey"], endpoint=saved.get("endpoint") or "")
+    auth = SyncAuth(hkey=saved["hkey"])
+    if saved.get("endpoint"):   # unset means AnkiWeb's default; "" is rejected
+        auth.endpoint = saved["endpoint"]
+    return auth
 
 
 def _save_key(hkey: str, endpoint: str) -> None:
