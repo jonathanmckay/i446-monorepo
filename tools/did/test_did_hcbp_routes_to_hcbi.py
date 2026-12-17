@@ -51,13 +51,17 @@ def test_fen_appends_skip_hcbi_domain_and_hcbi_appends_take_the_points():
         "the 0分 points append must be gated off for hcbi-routed domains"
     hstart = body.index("hcbi_appends = []")
     hcbi_loop = body[hstart:body.index("hcbi_result = None", hstart)]
-    assert "_hcbi_domain_col(r.fen_col)" in hcbi_loop and "r.fen_points" in hcbi_loop, \
+    assert "_hcbi_item_credits(r)" in hcbi_loop, \
         "hcbi append batch must carry the hcbp-routed points"
+    m = _load()
+    (r,) = m.route_items(m.parse_input("stretch [20] @hcbp"), {"0n": {}, "1n": {}},
+                         {"0neon": [], "夜neon": [], "1neon": [], "today": []}, skip_todoist=True)
+    assert m._hcbi_item_credits(r) == [("Y", 20, "pts")]
 
 
 def test_result_entry_records_hcbi_pts_not_0fen():
     body = _main_body()
-    rec = body[body.index('entry["hcbi"] = {"col": dom_col, "pts": r.fen_points}'):]
+    rec = body[body.index('entry["hcbi"] = {"col": _hcol, _hkind: _hamt}'):]
     assert 'if r.fen_col and not _hcbi_domain_col(r.fen_col):' in rec, \
         'the "0fen" result entry must be suppressed for hcbi-routed points (undo would strip 0分)'
 

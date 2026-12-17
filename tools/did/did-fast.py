@@ -564,6 +564,28 @@ HCBI_ROUTE_PREFIX = "hcbi:"
 ZERO_N_ROUTE_PREFIX = "0n:"
 
 
+def _hcbi_item_credits(r) -> list:
+    """What one routed item adds to the hcbi sheet: [(col, amount, kind)],
+    kind "pts" for an hcbi-routed domain's points (hcbp -> Y) or "mins" for
+    an HCBI_HABITS minutes log (bball -> Y). At most one credit per column:
+    "bball 60 @hcbp" is both at once, and writing both put +60+60 in hcbi!Y
+    (2026-12-16, the phone's swipe adds the entry's @project). The habit's
+    amount is the typed or timed minutes, else the item's points (a bball
+    point is a minute); never write_value, whose default 1 is a done mark and
+    landed as a stray +1 from a bare "bball"."""
+    out = []
+    dom_col = _hcbi_domain_col(r.fen_col)
+    if (dom_col and _fen_pts_ok(r)
+            and not (r.step == "1n" and not r.is_variable_1n)):
+        out.append((dom_col, r.fen_points, "pts"))
+    hcbi_col = HCBI_HABITS.get(r.item.name.lower())
+    if hcbi_col and all(c != hcbi_col for c, _, _ in out):
+        mins = r.item.time_value or (r.fen_points if _fen_pts_ok(r) else 0) or 0
+        if mins > 0:
+            out.append((hcbi_col, mins, "mins"))
+    return out
+
+
 def _0n_domain_header(fen_col) -> Optional[str]:
     """0n header name when `fen_col` is a "0n:<header>" route (a domain
     whose credit is MINUTES in a 0n column, e.g. xk20 -> AJ), else None."""
@@ -5446,19 +5468,11 @@ def main():
     # 5b. hcbi writes (habits that log minutes to the hcbi sheet)
     hcbi_appends = []
     for r in fast:
-        hcbi_col = HCBI_HABITS.get(r.item.name.lower())
-        if hcbi_col:
-            mins = r.item.time_value or r.write_value or 0
-            if mins > 0:
-                hcbi_appends.append({"col": hcbi_col, "value": f"+{mins}",
-                                     "idem": _idem_key("hcbi", r, target_date, hcbi_col)})
-        # hcbi-routed DOMAIN points (hcbp -> hcbi!Y): the points step 5
-        # skipped for this item land here instead, same formula-append.
-        dom_col = _hcbi_domain_col(r.fen_col)
-        if (dom_col and _fen_pts_ok(r)
-                and not (r.step == "1n" and not r.is_variable_1n)):
-            hcbi_appends.append({"col": dom_col, "value": f"+{r.fen_points}",
-                                 "idem": _idem_key("hcbi", r, target_date, dom_col)})
+        # An HCBI_HABITS minutes log and/or the hcbi-routed DOMAIN points
+        # step 5 skipped for this item (hcbp -> hcbi!Y), one per column.
+        for _hcol, _hamt, _ in _hcbi_item_credits(r):
+            hcbi_appends.append({"col": _hcol, "value": f"+{_hamt}",
+                                 "idem": _idem_key("hcbi", r, target_date, _hcol)})
     hcbi_result = None
     if hcbi_appends:
         # Daemon /batch (journaled, idempotent, double-written; the client's
@@ -5937,16 +5951,10 @@ def main():
             entry["week_mark"] = dated_1n_marks[id(r)]
         if r.item.curly_points and r.item.curly_points > 0:
             entry["curly_q"] = r.item.curly_points
-        hcbi_col = HCBI_HABITS.get(r.item.name.lower())
-        if hcbi_col:
-            mins = r.item.time_value or r.write_value or 0
-            if mins > 0:
-                entry["hcbi"] = {"col": hcbi_col, "mins": mins}
-        dom_col = _hcbi_domain_col(r.fen_col)
-        if (dom_col and _fen_pts_ok(r)
-                and not (r.step == "1n" and not r.is_variable_1n)):
-            # Points, not minutes; undo-fast strips "+pts" from hcbi!<col>.
-            entry["hcbi"] = {"col": dom_col, "pts": r.fen_points}
+        # Same credits step 5b wrote; undo-fast strips "+pts" or "+mins"
+        # from hcbi!<col>. Minutes first, so a points credit wins the key.
+        for _hcol, _hamt, _hkind in reversed(_hcbi_item_credits(r)):
+            entry["hcbi"] = {"col": _hcol, _hkind: _hamt}
         if r.session_minutes is not None:
             entry["session_value"] = r.session_minutes   # value is the day's total
         if r.is_variable_1n:
