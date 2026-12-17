@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import socket
 import subprocess
 import sys
 import unicodedata
@@ -43,6 +44,18 @@ ADDRESS_FIELDS = (
 # race us into duplicates.
 MAX_CREATES = 150
 MAX_REGISTRY_ROWS = 25
+# The one Mac that writes. This script, the vault and the Google login are all
+# mirrored to every Mac, so a second Mac's launchd job ran the same sync a few
+# hours later: Contacts ids are per device, so it rewrote apple_contact_id on
+# ~64 profiles each morning, Ix wrote them back at 03:50, and with the state
+# keyed by id those contacts never got past their first, fill-only sync
+# (2026-12-14..16, found 2026-12-17). iCloud already carries the cards to the
+# other Macs. A dry run is allowed anywhere. None = no check (tests).
+SYNC_HOSTS = {"ix"}
+
+
+def on_sync_host() -> bool:
+    return SYNC_HOSTS is None or socket.gethostname().split(".")[0].lower() in SYNC_HOSTS
 
 # --- frontmatter helpers (text-level, matches the pattern used elsewhere in this vault's tooling) ---
 
@@ -381,6 +394,9 @@ def main():
     args = parser.parse_args()
     apply_changes = args.apply
     fields = args.field or FIELDS
+    if apply_changes and not on_sync_host():
+        print(f"not the sync host ({', '.join(sorted(SYNC_HOSTS))}): nothing written here; drop --apply for a dry run")
+        return
 
     if not BRIDGE.is_file():
         print(f"✗ contacts-bridge not found at {BRIDGE}", file=sys.stderr)

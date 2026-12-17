@@ -11,6 +11,13 @@
 # /1-i446-style staleness checks.
 
 set -u
+# Ix only: this script is mirrored to every Mac, and a second Mac running it
+# rewrote ~64 profiles' apple_contact_id each morning (see SYNC_HOSTS in
+# d359-contacts-sync.py). The Python refuses --apply off Ix as well.
+case "$(hostname -s | tr '[:upper:]' '[:lower:]')" in
+    ix) ;;
+    *) exit 0 ;;
+esac
 TOOLDIR="$HOME/i446-monorepo/tools/d359"
 STATE_DIR="$HOME/.local/state/jm/d359-apple-sync"
 LAST_SUCCESS="$STATE_DIR/last-success"

@@ -451,6 +451,10 @@ def main() -> int:
     ap.add_argument("--account", action="append", choices=sorted(ACCOUNTS), help="default: every account that has a login")
     ap.add_argument("--person", action="append", default=[], metavar="SLUG")
     args = ap.parse_args()
+    if args.apply and not cs.on_sync_host():
+        # two Macs with a state file each would both create the missing contacts
+        print(f"not the sync host ({', '.join(sorted(cs.SYNC_HOSTS))}): nothing written here; drop --apply for a dry run")
+        return 0
     status = 0
     for account in args.account or list(ACCOUNTS):
         cred = ACCOUNTS[account]

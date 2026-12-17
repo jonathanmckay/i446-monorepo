@@ -19,6 +19,7 @@ def load_sync(tmp_path, monkeypatch):
     module.REVIEW_FILE = module.STATE_DIR / "review.md"
     module.CONFLICTS_FILE = module.STATE_DIR / "conflicts.md"
     module.REGISTRY = tmp_path / "contacts-registry.md"
+    module.SYNC_HOSTS = None                # the host check is its own test
     monkeypatch.setattr(sys, "argv", ["sync", "--apply", "--person", "test-person-d359"])
     return module
 
@@ -199,3 +200,20 @@ def test_title_suffix_is_not_part_of_the_name_and_a_first_name_never_links(tmp_p
     by_id = {"e": elliot, "k": kate}
     assert module.match_apple(by_slug["elliot-silvers-d359"], {}, {}, by_name, by_id, set()) == (elliot, "")
     assert module.match_apple(by_slug["kate-d359"], {}, {}, by_name, by_id, set()) == (None, "")
+
+
+def test_apply_writes_nothing_off_the_sync_host(tmp_path, monkeypatch, capsys):
+    """2026-12-17: a second Mac ran the mirrored script every morning and
+    rewrote ~64 profiles' apple_contact_id with its own per-device ids."""
+    module = load_sync(tmp_path, monkeypatch)
+    path = profile(module)
+    before = path.read_text()
+    applied = setup_bridge(module, monkeypatch, ADDRESS)
+    module.SYNC_HOSTS = {"ix"}
+    monkeypatch.setattr(module.socket, "gethostname", lambda: "Straylight-Refit.local")
+    module.main()
+    assert path.read_text() == before and applied == [] and not module.STATE_FILE.exists()
+    assert "not the sync host" in capsys.readouterr().out
+    monkeypatch.setattr(module.socket, "gethostname", lambda: "Ix.local")
+    module.main()
+    assert module.STATE_FILE.exists()
