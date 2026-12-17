@@ -1,14 +1,5 @@
 {
   "version": 1,
-  "tasks": {
-    "pass on cos and do more here": {
-      "todoist_id": "6j9wF9jCXCgFgG32",
-      "minutes": 40
-    },
-    "get 500分 i9 「40」": {
-      "todoist_id": "6j9wF9j96HRXhQvW",
-      "minutes": 15
-    }
-  },
-  "last_sync": "2026-12-17T03:55:01.772227-08:00"
+  "tasks": {},
+  "last_sync": "2026-12-17T04:00:06.873282-08:00"
 }
