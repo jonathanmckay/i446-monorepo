@@ -1835,6 +1835,38 @@ def day_summary(force: bool = False) -> dict:
 # ---------------------------------------------------------------------------
 app = Flask(__name__)
 
+# A 500 from any route also lands in new-notes, JM's inbox for errors to fix
+# (2026-12-17: "can we make it so that dtd send error logs to new-notes so
+# that they get automatically triaged and fixed?"), as terminal dtd's failed
+# header messages do (tools/did/dtd_note_error.py). Keyed on method + route,
+# so one broken route is one line however often the phone retries; the error
+# text rides as context. Network blips to Todoist/Toggl/Ix are not bugs.
+_TRANSIENT_ERR = re.compile(r"timed? ?out|temporarily|connection|unreachable|urlopen error|"
+                            r"\b(429|502|503|504)\b|name or service not known|nodename nor servname", re.I)
+
+
+def _server_error_note(method: str, route: str, status: int, error: str):
+    """(message, context) for a 5xx worth a note, else None. Pure."""
+    if status < 500 or _TRANSIENT_ERR.search(error or ""):
+        return None
+    return f"web {method} {route} -> {status}", " ".join(str(error or "").split())[:240]
+
+
+@app.after_request
+def _note_server_error(resp):
+    try:
+        if resp.status_code >= 500:
+            body = resp.get_json(silent=True) if resp.is_json else None
+            err = (body or {}).get("error") if isinstance(body, dict) else ""
+            route = request.url_rule.rule if request.url_rule else request.path
+            hit = _server_error_note(request.method, route, resp.status_code, str(err or ""))
+            if hit:
+                import error_notes
+                error_notes.note("dtd error", hit[0], hit[1])
+    except Exception:  # noqa: BLE001 - a note must never break a response
+        pass
+    return resp
+
 @app.route("/api/tasks")
 def api_tasks():
     try:

@@ -16,22 +16,25 @@ Read `~/vault/z_ibx/new-notes.md`. Then read every file in `~/vault/z_ibx/phone/
 
 If new-notes.md is empty (only the "DO NOT delete" header line) AND `z_ibx/phone/` has no files, tell the user there's nothing to sort and skip straight to Step 9 (mark notes habit done) — an empty inbox still completes the habit for today.
 
-### Step 1a: Leave error lines where they are
+### Step 1a: Tool-written lines
 
-new-notes is also JM's inbox for errors to fix (2026-12-17). A line that
-starts with `autofix `, `janus error ` or `janus needs you ` was written by a
-tool (`tools/autofix/autofix.py`, janus), not by JM. It is not a note, not an
-app block and not a request, whatever app it names:
+new-notes is also JM's inbox for errors to fix (2026-12-17). Tools append
+one-line reports there. They are not notes: never route them to a vault file.
+Which kind it is decides what happens:
 
-- Do not route it, file a task for it, or pass it to `/inkwelltodo`.
-- Do not remove it in Step 5. It goes only when JM says that error is fixed
-  or tells you to drop it.
-- List each one, verbatim, under "Errors to fix" in the Step 6 report.
-- An inbox holding only the header and error lines is empty for Step 1.
+| Line starts with | Written by | What to do |
+|---|---|---|
+| `dtd error `, `janus error ` | dtd (`tools/did/dtd_note_error.py`, `tools/dtd/dtd.py`), janus | A bug report. Hand it to `/inkwelltodo` in Step 1b, which files one fix task and starts an agent. The line goes once its task exists. |
+| `autofix `, `janus needs you ` | `tools/autofix/autofix.py`, janus | Already triaged; only JM can act (apply a held patch, finish a sign-in). Leave the line in place, list it verbatim under "Errors to fix" in the Step 6 report, never remove it in Step 5. It goes only when JM says it is handled. |
+
+An inbox holding only the header and `autofix ` / `janus needs you ` lines is
+empty for Step 1. One holding a `dtd error ` or `janus error ` line is not:
+run Step 1b.
 
 ### Step 1b: Hand app requests to /inkwelltodo
 
-If the inbox (new-notes or phone captures) holds an app block, as `/inkwelltodo`
+If the inbox (new-notes or phone captures) holds a `dtd error ` / `janus error `
+line (Step 1a) or an app block, as `/inkwelltodo`
 defines it (a line naming dtd / janus / inkwell / dash / vault, or a numbered
 list of requests and bugs about those apps), invoke the `/inkwelltodo` skill
 now, before routing anything else (JM 2026-12-05: "incorporate inkwelltodo

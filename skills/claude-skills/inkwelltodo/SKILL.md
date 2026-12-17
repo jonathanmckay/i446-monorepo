@@ -19,9 +19,28 @@ under each. This skill turns them into shipped work. First run: 2026-10-25.
   empty items (`5.`). Ignore everything else (o314, people notes, todos):
   that stays for `/notes`. `/notes` calls this skill first (its Step 1b)
   whenever the inbox holds an app block, so the usual entry point is `/notes`.
-- A line starting `autofix `, `janus error ` or `janus needs you ` is a tool's
-  error report, never an app block or a request, even though it names janus:
-  leave it in new-notes untouched (`/notes` Step 1a).
+- **Error lines** (2026-12-17). dtd and janus append their own failures:
+  `dtd error 12-17 09:41: ✗ edit form exited  (KeyError: 'due'; last action: enter 6j4r…; stderr: …)`.
+  A line starting `dtd error ` or `janus error ` is one request by itself:
+  a bug to fix in that app. It never opens an app block, so bullets JM wrote
+  beneath it are not its items.
+  - The text before the two-space `  (` is the error's class; the bracket is
+    evidence (task, last action, stderr). Put the whole line in the task
+    description. For dtd, the ids in `last action` are Todoist task ids and
+    the raw output of a failed completion is in
+    `~/.local/state/jm/dtd-unparsed.jsonl`.
+  - Name the task `😈 <app>: fix "<error class>" (5) [2]`. `(5)` is JM's time
+    to check the fix, not the agent's.
+  - **Search before filing.** If an open task already names that error class,
+    file nothing: delete the line and add its timestamp to that task as a
+    comment. The line is the tools' only memory of an unfixed error, so
+    without this check the same bug is filed again each time it recurs.
+  - The agent reproduces before it changes anything. If the cause is not in
+    the code (a network blip, a sign-in, JM's own input), it changes nothing
+    and marks the task ✅ with that finding as the proof line.
+- A line starting `autofix ` or `janus needs you ` is already triaged and
+  waits on JM: never an app block or a request, even though it names an app.
+  Leave it in new-notes untouched (`/notes` Step 1a).
 - Image embeds (`![[z_ibx--phone--….jpg]]`, pasted from the phone) are
   usually a screenshot of the bug: open `~/vault/z_asts/<name>` with Read and
   use what it shows. An embed inside or heading an app block belongs to that
