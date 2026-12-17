@@ -868,6 +868,7 @@ HCBI_DOZEN_TARGETS = (3, 1, 3, 1, 2, 2, 1, None, 1, 1, 2)  # water 2 (JM 2026-12
 # protein g, kcal (a ceiling), caf, hcbp 分 (JM 2026-11-26: "can you show the hcbp column?")
 HCBI_EXTRA = (("P", 140, ">="), ("U", 1800, "<="), ("W", None, None), ("Y", 45, ">="))
 HCBI_MET = "bg:#5fd75f #000000"     # on pace / reached, in a column the sheet left unfilled all week
+HCBI_MISSED = "bg:#ff5f5f #000000"  # a Δ behind its pace, in such a column
 HCBI_BLOCKS = "卯辰巳午未申戌"     # header glyphs of the meal triads: name, kcal, protein g
 HCBI_HCBP = "Y"
 # The day's net hcb 分, between the weekday and beans (JM 2026-12-01: "the net
@@ -1176,11 +1177,15 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         cells = [x for x in cells if x[0] is not None]
         total = sum(x[0] for x in cells)
         fill = _cell_style(sh, max(cells, key=lambda x: x[0])[1]) if cells else ""
+        # the Δ row marks what was missed, not what was hit (JM 2026-12-16:
+        # "I want it to highlight the ones that I've missed"): the column's
+        # own fill when behind, plain bold when on pace. The ∑ row is unchanged.
+        miss = fill if "bg:" in fill else HCBI_MISSED
         fill = fill if "bg:" in fill else HCBI_MET
         if target is None:
             sums.append((_big(total), HCBI_GREY if col == HCBI_GRAINS else "bold"))
-            # caffeine's target is 0, so its Δ is the week's sum, filled at or above it
-            goals.append(("%d" % round(total), fill if total >= 0 else "bold")
+            # caffeine's target is 0, so its Δ is the week's sum, filled below it
+            goals.append(("%d" % round(total), miss if total < 0 else "bold")
                          if col == HCBI_CAF and cells else ("", ""))
             texts.append([rows[r][ci(col)][0].strip().replace(",", "") if r <= today else "" for r in days])
             continue
@@ -1196,10 +1201,10 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
         sums.append((_big(total), (fill + " bold") if on_pace else "bold"))
         # Δ: over (+) or under (-) the pace for the days so far, whole numbers
         # (JM 2026-12-07: "beans should be -11 (15 for 5 days so far in the
-        # week) - 4 eaten this week"); filled like the ∑ when on pace, which
-        # is also how water fills ("water should be filled in based on
-        # current pace"). Replaces the week's flat targets.
-        goals.append(("%d" % round(total - pace), fill if on_pace else "bold"))
+        # week) - 4 eaten this week"); filled when behind a goal or over a
+        # ceiling. Replaces the week's flat targets.
+        missed = total < pace if kind == ">=" else total > pace
+        goals.append(("%d" % round(total - pace), miss if missed else "bold"))
         texts.append([rows[r][ci(col)][0].strip().replace(",", "") if r <= today else "" for r in days])
     # 3b. the year's standing against its targets (JM 2026-11-26: "also show
     # the annual total targets below target but above the food area"): the
@@ -1276,8 +1281,8 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
                     pts.append((food or 0) + (hcbp or 0))
             if pts:
                 net_sum = ("%d" % round(sum(pts)), "bold")
-        if wk is not None:
-            net_delta = signed(wk)
+        if wk is not None:                                   # the Δ row: filled when the week is behind
+            net_delta = ("%d" % round(wk), HCBI_NET_FILL if round(wk) < 0 else "bold")
         if year_pts is not None:
             net_year = signed(year_pts)
         nw = 1 + max(neon_grid.cwidth(t) for t, _ in net + [net_sum, net_delta, net_year])

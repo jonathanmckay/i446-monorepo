@@ -191,9 +191,11 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     assert (nt.HCBI_MET + " bold", "  12") in frags and ("bold", "  310") in frags
     assert ("bold", " 1.5") in frags and ("bold", "   0") in frags
     assert ("bg:#f13df5 #000000 bold", "  4210") in frags
-    # the Δ wears the same fill as its ∑ when on pace, bold when behind
-    assert ("bg:#ffc7ce #000000", "   1") in frags and (nt.HCBI_MET, "   1") in frags
-    assert ("bold", "  -8") in frags and ("bold", " -110") in frags and ("bg:#f13df5 #000000", " -1190") in frags
+    # the Δ marks the misses (JM 2026-12-16: "highlight the ones that I've missed"): filled when
+    # behind, bold when on pace or under the kcal ceiling
+    assert ("bg:#ffc7ce #000000", "   1") not in frags and (nt.HCBI_MET, "   1") not in frags
+    assert frags.count(("bold", "   1")) == 2 and ("bold", " -1190") in frags
+    assert (nt.HCBI_MISSED, "  -8") in frags and (nt.HCBI_MISSED, " -110") in frags
     assert (nt.HCBI_GREY, "   0") in frags                  # grains: grey, whatever the sheet says
     assert lines[8] == ""
     assert lines[9] == "11/22 K  卯 mocha 390 12"
@@ -214,7 +216,10 @@ def test_hcbi_opens_with_the_current_week_above_the_log(tmp_path):
     assert nt._hcbi_window(_hcbi(today=3))[1] == [1, 2, 3]           # no Thursday in reach: what there is
     done = _hcbi()
     done["rows"][6][done["cols"].index("E")] = ["12", 1]    # beans 22 for 3 days: 13 ahead of pace
-    assert ("bg:#660200 #ffffff", "  13") in [f for ln in nt.hcbi_panel(done, 70) for f in ln]
+    assert ("bold", "  13") in [f for ln in nt.hcbi_panel(done, 70) for f in ln]    # ahead: the Δ is not filled
+    done["rows"][6][done["cols"].index("E")] = ["", 0]
+    done["rows"][5][done["cols"].index("E")] = ["0", 1]     # beans 3 for 3 days: 6 behind, in the column's fill
+    assert ("bg:#660200 #ffffff", "  -6") in [f for ln in nt.hcbi_panel(done, 70) for f in ln]
     bare = _hcbi()
     bare["cols"], bare["rows"], bare["widths"] = bare["cols"][:5], [r[:5] for r in bare["rows"]], bare["widths"][:5]
     assert nt.hcbi_panel(bare, 60) == []                    # not the hcbi we know: no panel
@@ -255,12 +260,13 @@ def test_hcbi_thursday_shows_thursday_through_thursday_sums_last_k_to_w_and_show
     # Δ for the closed K-W week only (JM 2026-12-10): today's fruit and kcal are not in it
     assert lines[11] == "Δ           0  -1 -21  -7 -14 -14  -7      -7  -7 -14 -380     0     0"
     assert (nt.DATE_STYLE, "11/19 K  ") in frags and (nt.TODAY_STYLE, "11/26 K  ") in frags
-    assert ("bg:#660200 #ffffff bold", "  21") in frags and ("bg:#660200 #ffffff", "   0") in frags      # beans: met
-    assert ("bg:#ffc7ce #000000 bold", " 315") in frags and ("bg:#ffc7ce #000000", "   0") in frags      # hcbp: met
-    assert ("bg:#f13df5 #000000 bold", " 12.6k") in frags and ("bg:#f13df5 #000000", "     0") in frags
+    # met: the ∑ is filled, the Δ is not (it fills on a miss)
+    assert ("bg:#660200 #ffffff bold", "  21") in frags and ("bg:#660200 #ffffff", "   0") not in frags  # beans
+    assert ("bg:#ffc7ce #000000 bold", " 315") in frags and ("bg:#ffc7ce #000000", "   0") not in frags  # hcbp
+    assert ("bg:#f13df5 #000000 bold", " 12.6k") in frags and ("bg:#f13df5 #000000", "     0") not in frags
+    assert (nt.HCBI_MISSED, "  -1") in frags and (nt.HCBI_MISSED, " -21") in frags                      # berries, fruit
     # berries 6 of 7, protein 600 of 700 and a single day's fruit: on a Thursday short of the week is uncoloured
     assert ("bold", "   6") in frags and ("bold", "   0") in frags and ("bold", "  600") in frags
-    assert ("bold", "  -1") in frags
     assert not [f for f in frags if f[0].endswith("bold") and "bg:" in f[0] and f[1].strip() in ("6", "600")]
     put(8, U=("9,999", 3))                                  # today is not in the closed week's sum
     assert ("bg:#f13df5 #000000 bold", " 12.6k") in [f for ln in nt.hcbi_panel(sh, 80) for f in ln]
@@ -1085,7 +1091,7 @@ def test_hcbi_panel_points_column_has_sum_delta_and_year():
     panel = nt.hcbi_panel(sh, 100)
     line = lambda lead: next(ln for ln in panel if ln[0][1].startswith(lead))
     assert line("∑")[1] == ("bold", "   417")                        # 112 + 115 (capped) + 190
-    assert line("Δ")[1] == (nt.HCBI_NET_FILL, "    69")
+    assert line("Δ")[1] == ("bold", "    69")                        # ahead: the Δ fills only when behind
     assert line("2026")[1] == ("bold", " -1866")
     assert line("12/10")[1] == ("bold", "   -20")                    # the days pad to the same width
 
@@ -1121,17 +1127,17 @@ def test_hcbi_caffeine_is_its_own_tally_in_the_panel():
     k = 1 + 1 + len(nt.HCBI_DOZEN)                               # lead, the points column, the dozen: caf
     panel = nt.hcbi_panel(sh, 100)
     line = lambda lead: next(ln for ln in panel if ln[0][1].startswith(lead))
-    assert line("∑")[k] == ("bold", "  90") and line("Δ")[k] == (nt.HCBI_MET, "  90")       # 120 - 30
+    assert line("∑")[k] == ("bold", "  90") and line("Δ")[k] == ("bold", "  90")            # 120 - 30
     assert line("2026")[k] == (nt.HCBI_MET, " 150")              # every day row: -180 + 240 + 90
     assert line("∑")[1] == ("bold", "   227")                    # 50 + 62 + 48 + 67: ∑c's caffeine is not in it
     assert line("12/10")[k][1] == " 120" and line("12/11")[k][1] == " -30"
-    # below target the Δ and the year are bold, and a year too wide for the column reads in thousands
+    # below target the Δ is filled and the year bold, and a year too wide for the column reads in thousands
     sh = _hcbi_caf()
     ci = sh["cols"].index
     sh["rows"][9][ci("W")] = ["-60", 0]
     sh["rows"][2][ci("W")] = ["-1,400", 0]
     panel = nt.hcbi_panel(sh, 100)
-    assert line("∑")[k] == ("bold", " -90") and line("Δ")[k] == ("bold", " -90")
+    assert line("∑")[k] == ("bold", " -90") and line("Δ")[k] == (nt.HCBI_MISSED, " -90")
     assert line("2026")[k] == ("bold", " -1k")                   # -1430: no room for it
     # a sheet with no caffeine figure at all draws none
     bare = _hcbi_caf()
