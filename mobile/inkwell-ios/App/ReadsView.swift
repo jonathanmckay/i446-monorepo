@@ -231,12 +231,26 @@ extension ReadsDay {
 struct ReadsView: View {
     @ObservedObject var store: ReadsStore
     var onSettings: () -> Void
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 0) {
             HeaderView(title: "jm reads", status: store.status, onLongPress: onSettings,
                        actionIcon: "arrow.clockwise", onAction: { Task { await store.load() } },
                        onRetry: { Task { await store.load() } })
+            // Vocab lives in Anki, added by hand (2026-12-17, JM: "It should
+            // link to it, and I should manually add words to anki"). AnkiMobile
+            // answers anki://; ankimobile:// is the older x953 redirect's guess.
+            HStack {
+                Spacer()
+                Button("📚 anki ↗") {
+                    openURL(URL(string: "anki://")!) { ok in
+                        if !ok { openURL(URL(string: "ankimobile://")!) }
+                    }
+                }
+                .buttonStyle(.plain).font(Theme.monoSmall).foregroundStyle(Theme.accent)
+            }
+            .padding(.horizontal, 14).padding(.bottom, 6)
             if store.stories.isEmpty {
                 Spacer()
                 Text(store.status.hasPrefix("⚠") ? "No brief yet." : "Loading…")
