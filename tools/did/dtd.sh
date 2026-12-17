@@ -217,6 +217,12 @@ DTD_TIMER="/tmp/dtd-$DTD_ID.timer"
 # POSTs change-footer to it ~10x/s. See dtd-ticker.py.
 DTD_PORT="/tmp/dtd-$DTD_ID.port"
 DTD_HDRGEN="/tmp/dtd-$DTD_ID.hdrgen"
+# Failures also land in new-notes (JM 2026-12-17: "can we make it so that dtd
+# send error logs to new-notes so that they get automatically triaged and
+# fixed?"). HDRGEN hands a failure text to dtd_note_error.py the first time
+# it shows; $DTD_NOTED remembers which text, so a repaint does not repeat it.
+DTD_NOTED="/tmp/dtd-$DTD_ID.noted"
+DTD_NOTE_ERR="$HOME/i446-monorepo/tools/did/dtd_note_error.py"
 # Stuck-tty guard, POSTed by the watcher as transform($DTD_TTYGUARD) (see the tty guard note there).
 # Mouse back on after a bind chain (2026-12-05, "garbage scroll reports"). An
 # action blocking > 1s makes fzf Pause(false): mouse OFF, tty cooked + ECHO.
@@ -376,7 +382,7 @@ if [[ -z "$_dtd_refresh_sync_done" && $due_today -lt 30 ]]; then
 fi
 
 # --- Background worker ---
-rm -f "$DTD_FIFO" "$DTD_HDR" "$DTD_LOG" "$DTD_LOG.err" "$DTD_QUERY" "$DTD_ORDER" "/tmp/dtd-$DTD_ID.start.sh" \
+rm -f "$DTD_FIFO" "$DTD_HDR" "$DTD_LOG" "$DTD_LOG.err" "$DTD_NOTED" "$DTD_QUERY" "$DTD_ORDER" "/tmp/dtd-$DTD_ID.start.sh" \
       "$DTD_JOURNAL" "$DTD_PUSHED" "$DTD_PUSHED.log" "$DTD_PROCESSED" "$DTD_PROCESSED_IDS" \
       "$DTD_SESSION" "$DTD_TIMER" "$DTD_STOP" "$DTD_FAILED" "$DTD_FAILED.tmp" \
       "/tmp/dtd-$DTD_ID.removed.ids" "/tmp/dtd-$DTD_ID.blockpick"
@@ -553,6 +559,9 @@ touch "$DTD_JOURNAL" "$DTD_PUSHED" "$DTD_PROCESSED" "$DTD_PROCESSED_IDS" "$DTD_S
                   '!($3==id && $4==c)' "$DTD_FAILED" > "$DTD_FAILED.tmp" 2>/dev/null \
                   && mv "$DTD_FAILED.tmp" "$DTD_FAILED"
                 echo "✗ gave up on $rcontent after $(( rtry - 1 )) retries" >> "$DTD_LOG"
+                # Never reaches the header, so it is noted here. 3>&-: the
+                # child must not hold the worker's FIFO fd open.
+                ( python3 "$DTD_NOTE_ERR" --dtd-id "$DTD_ID" "✗ gave up on $rcontent after $(( rtry - 1 )) retries" </dev/null >/dev/null 2>&1 3>&- & )
               else
                 rback=$(( 30 * (1 << (rtry - 1)) )); (( rback > 300 )) && rback=300
                 awk -F'\t' -v id="$rid" -v c="$rcontent" -v nn="$(( rnow + rback ))" -v at="$rtry" \
@@ -4415,6 +4424,19 @@ if [[ "\$1" == footer ]]; then
   exit 0
 fi
 ws=""; [[ -r "$DTD_HDR" ]] && ws="\$(<"$DTD_HDR")"; ws="\${ws//\$'\n'/ }"
+# A failure text goes to new-notes once (dtd_note_error.py decides what is a
+# real error and keys it). Builtins only until one shows; the child is fully
+# detached with no stdout, so transform-header never waits on it. When the
+# header moves on, the memory clears and the same failure can be noted again.
+if [[ -n "$DTD_NOTED" && "\$ws" == *(✗|Traceback|NOT logged| failed)* ]]; then
+  _np=""; [[ -r "$DTD_NOTED" ]] && _np="\$(<"$DTD_NOTED")"
+  if [[ "\$ws" != "\$_np" ]]; then
+    print -r -- "\$ws" >| "$DTD_NOTED" 2>/dev/null
+    ( python3 "$DTD_NOTE_ERR" --dtd-id "$DTD_ID" "\$ws" </dev/null >/dev/null 2>&1 3>&- & )
+  fi
+elif [[ -n "$DTD_NOTED" && -s "$DTD_NOTED" ]]; then
+  : >| "$DTD_NOTED" 2>/dev/null
+fi
 # Stale-list warning (2026-10-25: "I thought I marked lock down #data channel
 # done but I see it today"): dtd opens instantly on the saved task cache and
 # refreshes in the background, so after a laptop wake it showed last night's
@@ -5078,5 +5100,5 @@ kill "$TALLY_PID" 2>/dev/null
 # precedent) -- it's the only postmortem record of what a session pushed,
 # and is what made the 2026-08-01 false-positive diagnosis possible.
 stty susp '^Z' < /dev/tty 2>/dev/null   # give ^Z back to the shell (see DTD_ID)
-rm -f "$DTD_FIFO" "$DTD_HDR" "$DTD_LOG" "$DTD_LOG.err" "$DTD_START" "$DTD_ENTER" "$DTD_DONE" "$DTD_DONE_HIDE" "$DTD_DONE_ROUTER" "$DTD_DEFER" "$DTD_DELETE" "$DTD_SPLIT" "$DTD_AGENT" "$DTD_SKIP" "$DTD_UNSTART" "$DTD_BUMP" "$DTD_UNDO" "$DTD_REFRESH" "$DTD_BGREFRESH" "$DTD_CACHE_FILE" "$DTD_REMOVED" "$DTD_REMOVED.ids" "$DTD_REMOVED.paid" "$DTD_REMOVED.paid.json" "$DTD_LIST" "$DTD_DONE_FILE" "$DTD_JOURNAL" "$DTD_PUSHED" "$DTD_PROCESSED" "$DTD_PROCESSED_IDS" "$DTD_STOP" "$DTD_SESSION" "$DTD_TIMER" "$DTD_FAILED" "$DTD_FAILED.tmp" "$DTD_PORT" "$DTD_HDRGEN" "$DTD_TALLY" "$DTD_VIEW" "$DTD_VIEWTOGGLE" "$DTD_BLOCKPICK" "$DTD_BLOCKPICK.mode" "$DTD_BLOCKPICK.custom" "$DTD_BLOCKPICK.days" "$DTD_BLOCKPICK.hint" "$DTD_BLOCKPICK.snoozed" "$DTD_BLOCKARM" "$DTD_BLOCKAPPLY" "$DTD_PICKENTER" "$DTD_BACK" "$DTD_EDIT" "$DTD_FORM" "$DTD_WARM_DONE" "$DTD_CTRLO" "$DTD_EXPANDED" "$DTD_HEADS"
+rm -f "$DTD_FIFO" "$DTD_HDR" "$DTD_LOG" "$DTD_LOG.err" "$DTD_NOTED" "$DTD_START" "$DTD_ENTER" "$DTD_DONE" "$DTD_DONE_HIDE" "$DTD_DONE_ROUTER" "$DTD_DEFER" "$DTD_DELETE" "$DTD_SPLIT" "$DTD_AGENT" "$DTD_SKIP" "$DTD_UNSTART" "$DTD_BUMP" "$DTD_UNDO" "$DTD_REFRESH" "$DTD_BGREFRESH" "$DTD_CACHE_FILE" "$DTD_REMOVED" "$DTD_REMOVED.ids" "$DTD_REMOVED.paid" "$DTD_REMOVED.paid.json" "$DTD_LIST" "$DTD_DONE_FILE" "$DTD_JOURNAL" "$DTD_PUSHED" "$DTD_PROCESSED" "$DTD_PROCESSED_IDS" "$DTD_STOP" "$DTD_SESSION" "$DTD_TIMER" "$DTD_FAILED" "$DTD_FAILED.tmp" "$DTD_PORT" "$DTD_HDRGEN" "$DTD_TALLY" "$DTD_VIEW" "$DTD_VIEWTOGGLE" "$DTD_BLOCKPICK" "$DTD_BLOCKPICK.mode" "$DTD_BLOCKPICK.custom" "$DTD_BLOCKPICK.days" "$DTD_BLOCKPICK.hint" "$DTD_BLOCKPICK.snoozed" "$DTD_BLOCKARM" "$DTD_BLOCKAPPLY" "$DTD_PICKENTER" "$DTD_BACK" "$DTD_EDIT" "$DTD_FORM" "$DTD_WARM_DONE" "$DTD_CTRLO" "$DTD_EXPANDED" "$DTD_HEADS"
 rm -rf "$DTD_RESOLVED_DIR" 2>/dev/null
