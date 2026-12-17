@@ -93,3 +93,26 @@ def test_group_word_without_numbers_stays_in_the_name():
 def test_kcal_on_the_name_with_protein_slot():
     p = ja.parse("/ate mocha 390,12, water")
     assert (p["name"], p["kcal"], p["protein"], p["groups"]) == ("mocha", "390", "12", "water")
+
+
+def test_a_bare_preset_name_skips_the_estimate(monkeypatch):
+    """JM 2026-12-17: "Go ahead and build the presets". "/ate mocha" writes the preset's
+    numbers with no model call; a typed number or an unknown part still goes the old way."""
+    monkeypatch.setattr(ja._ate(), "_PRESETS", {
+        "mocha": {"kcal": 390, "protein": 12, "groups": "water 1"},
+        "apple": {"kcal": 40, "protein": 0.5, "groups": "fruit 1"}})
+    calls = []
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[0] == "claude":
+            return _r('{"kcal": 500, "protein": 20, "groups": {}}')
+        return _r("ate x → hcbi\n")
+    assert ja.run_ate(ja.parse("/ate mocha + 2 apples"), run=run) == "ate x → hcbi · preset"
+    assert len(calls) == 1 and calls[0][3:] == ["mocha + 2 apples", "--kcal", "470", "--protein", "13",
+                                               "--groups", "wtr 1, fr 2"]
+    calls.clear()
+    assert ja.run_ate(ja.parse("/ate mocha, 200"), run=run).endswith("est. protein/groups")    # typed kcal: not the preset's portion
+    assert calls[0][0] == "claude" and "--kcal" in calls[1] and calls[1][calls[1].index("--kcal") + 1] == "200"
+    calls.clear()
+    assert ja.run_ate(ja.parse("/ate mocha + chili"), run=run).endswith("est. kcal/protein/groups")
+    assert calls[0][0] == "claude"

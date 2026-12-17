@@ -1,0 +1,14 @@
+{
+  "_doc": "Staple foods for /ate (tools/ate/ate.py --resolve / --preset). Numbers are JM's own most-logged values from the Neon ledger (Oct-Dec 2026) unless a note says otherwise. One entry = one unit; a count multiplies it (2 apples, tea x 2). countable=false: a serving-size preset, so a bare count is refused (use cups where 'cup' gives the serving size, e.g. '1 cup beans'). groups use ate.py's group syntax.",
+  "mocha": {"kcal": 390, "protein": 12, "groups": "water 1", "aliases": ["coffee"]},
+  "tea": {"kcal": 150, "protein": 9, "groups": "water 1"},
+  "water": {"kcal": 0, "protein": 0, "groups": "water 1"},
+  "flax": {"kcal": 30, "protein": 2, "groups": "flax 1"},
+  "pb+j": {"kcal": 200, "protein": 10, "groups": "fruit 1, flax 1, grains 1, nuts 1", "aliases": ["pbj", "pb&j", "pbjf"]},
+  "apple": {"kcal": 40, "protein": 0.5, "groups": "fruit 1"},
+  "banana": {"kcal": 100, "protein": 1, "groups": "fruit 1"},
+  "carrots": {"kcal": 60, "protein": 2, "groups": "vegetables 2", "countable": false},
+  "blueberries": {"kcal": 80, "protein": 1, "groups": "berries 3", "countable": false},
+  "beans": {"kcal": 115, "protein": 7, "groups": "beans 1", "cup": 0.5, "countable": false,
+            "note": "one level 1/2 cup cooked beans = 1 Daily Dozen serving; kcal/protein are a generic estimate (2026-12-17), replace with the label's once measured"}
+}

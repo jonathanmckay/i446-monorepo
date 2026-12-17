@@ -54,6 +54,36 @@ Examples:
 /ate tofu scramble, help, 22 (help)  # protein given; kcal + groups decided for you
 ```
 
+### Presets and photos (2026-12-17)
+
+**Presets.** JM's staples have fixed numbers in
+`~/i446-monorepo/config/ate-presets.json` (mocha, tea, water, flax, pb+j,
+apple, banana, carrots, blueberries, beans by the 1/2 cup). Before estimating
+anything, ask the writer what it knows:
+
+```bash
+python3 ~/i446-monorepo/tools/ate/ate.py --resolve "<name>"
+# {"kcal": 470, "protein": 13, "groups": "wtr 1, fr 2", "known": ["mocha", "2 apples"], "unknown": []}
+```
+
+| JM typed | `unknown` | Do |
+|---|---|---|
+| a name only (no kcal, protein or groups) | empty | `ate.py --name "<name>" --preset`: nothing is estimated, no `~` marks |
+| a name only | not empty | Start from the returned kcal / protein / groups for the `known` parts, estimate only the `unknown` parts, add the two, write with explicit `--kcal --protein --groups` |
+| any number or group | either | His values are the entry. Estimate only the slots he left out; never pass `--preset` |
+
+`--preset` refuses a name it cannot fully price and refuses typed numbers
+beside it, so a preset is never mixed with a different portion. To add or
+change a staple, edit the JSON; nothing else needs touching.
+
+**Photos.** A picture of the meal is a valid `/ate` input, with or without
+words (JM: "How about I just take a picture and let you sort it out?").
+Name the entry from what is on the plate, estimate kcal, protein and groups
+from the visible portions, mark all three with `~`, and log it. A 1/2 cup
+measure in frame is the scale: one level 1/2 cup of beans is one beans
+serving. Anything not cooked at home gets a flat +150 kcal for oil; say so in
+the note line.
+
 ### Nutrition groups (Daily Dozen)
 
 When parenthesized groups are present, increment those columns in `hcbi` for today's row.
@@ -175,7 +205,8 @@ higher value (e.g. a one-off bonus) is never clobbered downward.
    evaluate any arithmetic expression that IS present (e.g. `300+200+60`).
    `groups_str` is `None` when no parenthesized groups were given.
 
-1b. **Estimate whatever the user left out.** Do this yourself from nutritional
+1b. **Estimate whatever the user left out**, after the presets have had
+   their turn (see [Presets and photos](#presets-and-photos-2026-12-17)). Do this yourself from nutritional
    knowledge of `name` — never ask the user to fill in numbers you can
    reasonably estimate, and never override a value the user actually typed.
    - **`kcal` is `None`** → estimate total calories for the named food/portion

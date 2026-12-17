@@ -20,6 +20,13 @@ Usage:
 skill's loose syntax: full names or abbrevs, "x 2" / "x2" / trailing count,
 comma-separated, optionally wrapped in () or {}. --skip-food writes only
 the groups (for topping up an entry whose food/kcal already landed).
+
+Presets (2026-12-17, config/ate-presets.json): JM's staples with fixed numbers.
+    ate.py --resolve "mocha + 2 apples"     # JSON: kcal, protein, groups, known, unknown; writes nothing
+    ate.py --name "mocha + 2 apples" --preset
+--preset is all-or-nothing: every part of the name must be a preset and none
+of --kcal / --protein / --groups may be passed, so a typed number is never
+mixed with a preset one. Without --preset nothing is filled in.
 """
 from __future__ import annotations
 
@@ -91,6 +98,81 @@ def parse_groups(spec: str | None) -> list[tuple[str, float]]:
     return out
 
 
+PRESETS_FILE = Path.home() / "i446-monorepo" / "config" / "ate-presets.json"
+_PRESETS: dict | None = None        # loaded on first use: janus imports this module for parse_groups
+_QTY = r"\d+/\d+|\d*\.?\d+"
+
+
+def _presets() -> dict:
+    """name -> preset, aliases included. {} when the file is missing or unreadable."""
+    global _PRESETS
+    if _PRESETS is None:
+        try:
+            _PRESETS = json.loads(PRESETS_FILE.read_text())
+        except (OSError, ValueError):
+            _PRESETS = {}
+    out = {}
+    for name, p in _PRESETS.items():
+        if isinstance(p, dict) and "kcal" in p:
+            for key in [name, *p.get("aliases", [])]:
+                out[re.sub(r"\s+", "", key.lower())] = p
+    return out
+
+
+def _qty(text: str) -> float:
+    a, _, b = text.partition("/")
+    return float(a) / float(b) if b else float(a)
+
+
+def resolve_presets(name: str) -> dict:
+    """Price a food name from the presets: {"kcal", "protein", "groups", "known", "unknown"}.
+    The name is split on "+" and ","; a part is "<preset>", "<n> <preset>", "<n>x <preset>",
+    "<preset> x <n>" or "<n> cup(s) [of] <preset>". Whole parts only ("steak" is not tea), and
+    a serving-size preset (countable: false) takes no bare count: "2 carrots" is two carrots,
+    not two servings, so it is left for an estimate. The sums cover the known parts only."""
+    table = _presets()
+    text = re.sub(r"\s*([+&])\s*", r"\1", " ".join(name.lower().split()))
+    held = {}
+    for key in sorted((k for k in table if "+" in k or "&" in k), key=len, reverse=True):
+        tok = "\x00%d\x00" % len(held)
+        text, n = re.subn(r"(?<![a-z0-9])" + re.escape(key) + r"(?![a-z0-9])", tok, text)
+        if n:
+            held[tok] = key
+    kcal = protein = 0.0
+    groups: dict[str, float] = {}
+    known, unknown = [], []
+    for part in filter(None, (x.strip() for x in re.split(r"[+,]", text))):
+        shown = part
+        for tok, key in held.items():
+            shown = shown.replace(tok, key)
+        m = re.fullmatch(rf"(?:({_QTY})\s*x?\s*)?(cups?\s+(?:of\s+)?)?(.+?)(?:\s*x\s*({_QTY}))?", part)
+        qty = cup = p = None
+        if m and not (m.group(1) and m.group(4)):
+            qty, cup, food = m.group(1) or m.group(4), m.group(2), held.get(m.group(3), m.group(3)).replace(" ", "")
+            p = table.get(food) or table.get(food[:-1] if food.endswith("s") else "") \
+                or table.get(food[:-2] if food.endswith("es") else "")
+        n = None
+        if p is not None:
+            if cup:
+                n = _qty(qty or "1") / p["cup"] if p.get("cup") else None
+            elif qty is None:
+                n = 1.0
+            elif p.get("countable", True):
+                n = _qty(qty)
+        if n is None:
+            unknown.append(shown)
+            continue
+        known.append(shown)
+        kcal += n * p["kcal"]
+        protein += n * p.get("protein", 0)
+        for ab, cnt in parse_groups(p.get("groups")):
+            groups[ab] = groups.get(ab, 0) + n * cnt
+    tidy = lambda v: int(v) if float(v).is_integer() else round(v, 1)
+    return {"kcal": tidy(kcal), "protein": tidy(protein),
+            "groups": ", ".join(f"{ab} {tidy(c):g}" for ab, c in groups.items()),
+            "known": known, "unknown": unknown}
+
+
 def build_appends(name: str | None, kcal: float | None, protein: float | None,
                   groups: list[tuple[str, float]], band: dict, *, skip_food: bool) -> list[dict]:
     """The batch items for one entry: name/kcal/protein into the band's
@@ -123,9 +205,28 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--branch", help="force a time band glyph (卯辰巳午未申戌)")
     ap.add_argument("--date", help="M/D row (default today)")
     ap.add_argument("--skip-food", action="store_true", help="write only the groups")
+    ap.add_argument("--preset", action="store_true",
+                    help="take kcal, protein and groups from config/ate-presets.json (every part must be a preset)")
+    ap.add_argument("--resolve", metavar="NAME", help="print what the presets know about NAME as JSON; writes nothing")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
+
+    if args.resolve is not None:
+        print(json.dumps(resolve_presets(args.resolve), ensure_ascii=False))
+        return 0
+    if args.preset:
+        # All or nothing: a typed number beside preset ones would mix two portions
+        # (a half mocha typed as 200 kcal must not pick up the full 12 g and a water).
+        if args.skip_food or not args.name or any(v is not None for v in (args.kcal, args.protein, args.groups)):
+            print("ERROR: --preset takes --name alone: no --kcal, --protein, --groups or --skip-food", file=sys.stderr)
+            return 2
+        got = resolve_presets(args.name)
+        if got["unknown"] or not got["known"]:
+            print("ERROR: --preset: no preset for " + ", ".join(got["unknown"] or [args.name])
+                  + "; pass the numbers instead", file=sys.stderr)
+            return 2
+        args.kcal, args.protein, args.groups = str(got["kcal"]), str(got["protein"]), got["groups"]
 
     now = _dt.datetime.now(TZ)
     today = args.date or f"{now.month}/{now.day}"
@@ -198,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     gtxt = " ".join(f"{ab}{n}" for ab, n in groups)
     cal_txt = f" · cal today {cal:g}" if cal is not None else ""
     print(f"ate {food}→ hcbi {band['branch']} band ({'/'.join(band['cols'])}), row {row}"
-          + (f" · groups {gtxt}" if gtxt else "") + cal_txt + bump)
+          + (f" · groups {gtxt}" if gtxt else "") + (" · preset" if args.preset else "") + cal_txt + bump)
     return 0
 
 

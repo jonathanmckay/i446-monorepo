@@ -7,7 +7,8 @@ Same grammar as the /ate skill:
 The write is tools/ate/ate.py's single batch. What the line leaves out (kcal,
 protein, or the groups; `help` in a slot means the same) is estimated first by
 a headless `claude -p` that returns JSON and touches nothing; a typed value is
-never overridden. `()` says "no groups" without asking for an estimate.
+never overridden. A bare name made only of presets (config/ate-presets.json:
+"/ate mocha", "/ate tea x 2 + apple") takes their numbers and skips the estimate. `()` says "no groups" without asking for an estimate.
 No prompt_toolkit here: janus.py only routes the line.
 """
 from __future__ import annotations
@@ -42,19 +43,40 @@ def _is_slot(text: str) -> bool:
 _ate_mod = None
 
 
-def _is_group(text: str) -> bool:
-    """A Daily Dozen item as ate.py reads it ("flax x2", "bean x 3",
-    "spice", "water"). Uses ate.py's own parser so the two never drift."""
+def _ate():
+    """tools/ate/ate.py as a module: its group parser and its presets, so the two never drift."""
     global _ate_mod
     if _ate_mod is None:
         import importlib.util
         spec = importlib.util.spec_from_file_location("ate_groups", ATE)
         _ate_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_ate_mod)
+    return _ate_mod
+
+
+def _is_group(text: str) -> bool:
+    """A Daily Dozen item as ate.py reads it ("flax x2", "bean x 3",
+    "spice", "water")."""
     try:
-        return bool(_ate_mod.parse_groups(text))
+        return bool(_ate().parse_groups(text))
     except ValueError:
         return False
+
+
+def preset(spec: dict) -> dict | None:
+    """`spec` priced from config/ate-presets.json, or None. Only a bare name
+    whose every part is a preset ("/ate mocha", "/ate mocha + 2 apples"; JM
+    2026-12-17): a typed number or group means the portion is not the
+    preset's, and a part the presets do not know still needs the estimate."""
+    if len(missing(spec)) != 3:
+        return None
+    try:
+        got = _ate().resolve_presets(spec["name"])
+    except Exception:                                       # noqa: BLE001
+        return None
+    if got["unknown"] or not got["known"]:
+        return None
+    return dict(spec, kcal="%g" % got["kcal"], protein="%g" % got["protein"], groups=got["groups"])
 
 
 def parse(text: str) -> dict | None:
@@ -164,8 +186,11 @@ def run_ate(spec: dict, date: str | None = None, run=subprocess.run) -> str:
     """Blocking (call from a worker thread): estimate what is missing, write
     once, return the line to flash."""
     need = missing(spec)
+    known = preset(spec)
+    if known:
+        need = []
     try:
-        full = estimate(spec, run) if need else spec
+        full = known or (estimate(spec, run) if need else spec)
     except RuntimeError as e:
         return "err: ate: %s" % e
     try:
@@ -179,4 +204,4 @@ def run_ate(spec: dict, date: str | None = None, run=subprocess.run) -> str:
     line = out[-1] if out else "(no output)"
     if r.returncode != 0:
         return "err: " + line
-    return line + (" · est. " + "/".join(need) if need else "")
+    return line + (" · est. " + "/".join(need) if need else " · preset" if known else "")
