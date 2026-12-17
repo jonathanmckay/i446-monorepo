@@ -81,4 +81,4 @@ def test_enter_passes_id_so_started_log_matches_by_id():
     body = _enter_body()
     assert '"\\$START" "\\$task"' not in body
     assert '"\\$START" "\\$1"' in body
-    assert 'ctrl-s:execute-silent($DTD_START {2})' in SRC
+    assert 'ctrl-s:execute-silent($DTD_START {2} toggle)' in SRC

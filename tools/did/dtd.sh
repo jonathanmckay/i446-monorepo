@@ -764,6 +764,7 @@ touch "$DTD_SKIPPED"
 
 # --- Start script used by fzf enter/ctrl-s binding ---
 DTD_START="/tmp/dtd-$DTD_ID.start.sh"
+DTD_TIMER_TOGGLE="$HOME/i446-monorepo/tools/did/dtd_timer_toggle.py"
 cat > "$DTD_START" << STARTEOF
 #!/bin/zsh
 [[ -n "\${DTD_WARM:-}" ]] && exit 0   # DTD_WARM pre-exec (Defender first-exec scan), see the warm loop before the UI loop
@@ -793,6 +794,17 @@ print(bare); print(proj)
 " "\$clean" 2>/dev/null)
 clean=\$(printf '%s' "\$_rr" | sed -n 1p)
 project=\$(printf '%s' "\$_rr" | sed -n 2p)
+# ctrl-s is a toggle (2026-12-17: "if I hit ctrl+s on an active task in dtd it
+# should stop the timer"): the binding passes "toggle", and on the row dtd
+# shows as running dtd_timer_toggle.py stops the timer instead of restarting
+# it. Enter passes no 2nd arg and always starts. Any other answer starts.
+_tg=""
+[[ "\$2" == toggle ]] && _tg=\$(python3 "$DTD_TIMER_TOGGLE" "\$TIMER" "\$1" "\$clean" 2>/dev/null)
+if [[ "\$_tg" == STOPPED* || "\$_tg" == IDLE ]]; then
+  : > "\$TIMER"
+  _stopmsg="■ Stopped: \$clean (\${_tg#STOPPED }m)"
+  [[ "\$_tg" == IDLE ]] && _stopmsg="■ \$clean: no timer was running"
+else
 [ -z "\$project" ] && project=\$(python3 "\$TG_FAST" --resolve "\$clean" 2>/dev/null)
 python3 "\$TOGGL_CLI" stop >/dev/null 2>&1
 python3 "\$TOGGL_CLI" start "\$clean" \$project --task "\$1" >/dev/null 2>&1   # --task: timer ↔ task link (agent_claims.link_timer)
@@ -815,6 +827,7 @@ printf '%s\t%s\t%s\n' "\$(date +%Y-%m-%d)" "\$1" "\$(date +%s)" >> "\$_sd/dtd-st
 # ...and to this host's file in ~/vault/z_ibx/dtd-shared/started (2026-12-05), so the
 # phone list (dtd.py on Ix) puts the same started task on top.
 ( python3 "\$HOME/i446-monorepo/tools/did/dtd_started.py" record "\$1" >/dev/null 2>&1 & )
+fi   # end of the start branch (ctrl-s toggle stop skips it)
 # DTD_FORM runs this in the BACKGROUND while a prompt_toolkit form owns the
 # tty (2026-10-18: Enter on -1g "flashes through a bunch of screens and is
 # not fast" -- the two Toggl calls sat on the form's critical path). Skip
@@ -842,7 +855,11 @@ printf '%s\t%s\t%s\n' "\$(date +%Y-%m-%d)" "\$1" "\$(date +%s)" >> "\$_sd/dtd-st
 printf '\033[?1002l\033[?1003l' > /dev/tty 2>/dev/null || true
 stty -echo < /dev/tty 2>/dev/null || true  # echo OFF before draining (bug 2026-09-24, see DRAIN_ECHO note)
 while read -t 0.05 -k 1 _discard 2>/dev/null; do : ; done < /dev/tty
-echo "▶ Started: \$clean → \$project" > "\$HDR"
+if [[ -n "\$_stopmsg" ]]; then
+  echo "\$_stopmsg" > "\$HDR"
+else
+  echo "▶ Started: \$clean → \$project" > "\$HDR"
+fi
 STARTEOF
 chmod +x "$DTD_START"
 
@@ -4343,7 +4360,7 @@ fzf --id-nth=2 --filter=x </dev/null >/dev/null 2>&1; (( $? == 2 )) && DTD_FZF_I
 # bindings (which run in fzf's child shell) can read it. With --header-first the
 # header renders BELOW the prompt (Claude-style status line): the live match
 # count ($FZF_MATCH_COUNT), any worker status ($DTD_HDR), and these keys.
-export DTD_KEYS="enter: start (0l 1s xk887 -1g 0g 1hcme 1i9 1hcb: form) or new task if no match + [N] | ⌥⏎: done | ctrl-s: timer | ctrl-d: 📅schedule | ctrl-p: ✂done-so-far | ctrl-n: ↳subtask | ctrl-v/k: ⏰delay | esc: back | ⌥↑: p1 top | ⌥↓: back in line | ctrl-o: 📦 expand / details+edit | ctrl-g: details+edit | ctrl-l: open link | ctrl-x: del | ctrl-z: undo | ctrl-r: refresh | ctrl-t: view | ctrl-f: focus domain | ⇧↑↓: mark multi"
+export DTD_KEYS="enter: start (0l 1s xk887 -1g 0g 1hcme 1i9 1hcb: form) or new task if no match + [N] | ⌥⏎: done | ctrl-s: timer start/stop | ctrl-d: 📅schedule | ctrl-p: ✂done-so-far | ctrl-n: ↳subtask | ctrl-v/k: ⏰delay | esc: back | ⌥↑: p1 top | ⌥↓: back in line | ctrl-o: 📦 expand / details+edit | ctrl-g: details+edit | ctrl-l: open link | ctrl-x: del | ctrl-z: undo | ctrl-r: refresh | ctrl-t: view | ctrl-f: focus domain | ⇧↑↓: mark multi"
 
 # Status-line generator (the header, below the prompt): "<N left>   <worker
 # status>   <keys>". fzf exports $FZF_MATCH_COUNT to this child; $DTD_KEYS is
@@ -4941,7 +4958,7 @@ while true; do
       --bind "alt-enter:transform($DTD_DONE_ROUTER {2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "alt-n:transform($DTD_SUBARM {2})" \
       --bind "ctrl-n:transform($DTD_SUBARM {2})" \
-      --bind "ctrl-s:execute-silent($DTD_START {2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
+      --bind "ctrl-s:execute-silent($DTD_START {2} toggle)+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       --bind "ctrl-d:select+execute-silent(DTD_PICK_MODE=days $DTD_BLOCKARM {+2})+deselect-all+reload-sync($DTD_RELOAD)+clear-query+$DTD_MOUSE_ON" \
       --bind "ctrl-x:select+execute-silent($DTD_DELETE {+2})+deselect-all+reload($DTD_RELOAD)+clear-query+transform-header($DTD_HDRGEN)+$DTD_MOUSE_ON" \
       $( : "ctrl-p clears the query only after a SAVE (2026-10-22, 'cancelling out of the split leads to the task disappearing'): an unconditional clear-query wiped the search on a cancel too, so a task found by typing snapped back to row 64 of 70 and read as deleted. A cancel keeps query and cursor (fzf preserves both across reload)." ) \
