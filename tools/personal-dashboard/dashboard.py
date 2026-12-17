@@ -4163,6 +4163,27 @@ def jmreads_vote():
     return jsonify({"ok": code == 200, "error": err or None}), code
 
 
+@app.route("/jmreads/anki/<cmd>", methods=["POST"])
+def jmreads_anki(cmd):
+    """Anki review session on /jmreads (2026-12-17): session hands out ten due
+    cards, answer grades one, finish syncs to AnkiWeb. POST only: every one of
+    them writes (session syncs and records what it handed out)."""
+    j = request.get_json(silent=True) or {}
+    if cmd == "session":
+        ok, out = jmreads.anki("session", "10")
+    elif cmd == "answer":
+        cid, grade, ms = str(j.get("id") or ""), j.get("grade"), j.get("ms")
+        if not cid.isdigit() or isinstance(grade, bool) or grade not in (1, 2, 3, 4):
+            return jsonify({"ok": False, "why": "need id and grade 1-4"}), 400
+        ms = int(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0 else 0
+        ok, out = jmreads.anki("answer", cid, str(grade), str(ms))
+    elif cmd == "finish":
+        ok, out = jmreads.anki("finish")
+    else:
+        return jsonify({"error": "unknown command"}), 404
+    return jsonify(out), (200 if ok else 502)
+
+
 @app.route("/api/reads")
 def api_reads():
     return jsonify(jmreads.data(force=request.args.get("fresh") == "1"))

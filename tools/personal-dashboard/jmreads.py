@@ -679,6 +679,32 @@ def build(today: date | None = None, reviews_dir: Path = REVIEWS_DIR,
     }
 
 
+# --- Anki sessions (2026-12-17) ------------------------------------------------
+#
+# The page reviews ten due cards through tools/jmreads-brief/anki_link.py, a
+# CLI over a headless AnkiWeb-synced collection. It lives in its own venv, so
+# every call is a subprocess; anki_link serialises them with a file lock.
+
+ANKI_LINK = Path(__file__).resolve().parents[1] / "jmreads-brief" / "anki_link.py"
+
+
+def anki(*args: str, timeout: float = 120) -> tuple[bool, dict]:
+    """Run one anki_link command and return (ok, its JSON or {"error": ...})."""
+    import sys
+    try:
+        r = subprocess.run([sys.executable, str(ANKI_LINK), *args], capture_output=True,
+                           text=True, encoding="utf-8", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, {"error": f"anki_link did not finish ({type(e).__name__})"}
+    if r.returncode != 0:
+        tail = (r.stderr or r.stdout).strip().splitlines()
+        return False, {"error": tail[-1] if tail else "anki_link failed"}
+    try:
+        return True, json.loads(r.stdout)
+    except ValueError:
+        return False, {"error": "anki_link returned no JSON"}
+
+
 LAUNCHER = Path(__file__).with_name("open-claude-tab.sh")
 
 
@@ -824,6 +850,14 @@ __SHARED_STYLE__
 .shelf > div { min-width: 0; }
 .shelf .cover { width: 100%; height: auto; aspect-ratio: 2 / 3; display: block; font-size: 7px; }
 .muted { color: var(--h2); font-size: 12px; }
+.anki-frame { position: relative; margin: 8px 0; }
+.anki-frame iframe { width: 100%; height: 150px; border: 1px solid var(--grid); border-radius: 4px; background: #fff; display: block; }
+.anki-cover { position: absolute; inset: 0; cursor: pointer; }   /* keeps focus (and keys) out of the iframe */
+.anki-grades { display: flex; gap: 6px; }
+.anki-grades button { flex: 1; font: 12px Georgia, serif; padding: 6px 2px; border-radius: 3px; cursor: pointer;
+                      background: var(--badge-bg); color: inherit; border: 1px solid var(--grid); line-height: 1.4; }
+.anki-grades button:disabled { opacity: .5; cursor: default; }
+.anki-grades small { display: block; color: var(--h2); font-size: 10px; }
 .review-btn { font: 12px Georgia, serif; padding: 5px 12px; margin-right: 10px; border-radius: 3px; cursor: pointer;
               background: #409d69; color: #fff; border: 1px solid #357f55; }
 .review-btn:disabled { background: var(--badge-bg); color: var(--h2); border-color: var(--grid); cursor: default; }
@@ -901,6 +935,10 @@ __SHARED_STYLE__
 
 <div class="reads">
   <div>
+    <div class="card" style="margin-bottom:24px">
+      <h2>Anki</h2>
+      <div id="anki"><button class="review-btn" id="ankiStart">Review 10 cards</button></div>
+    </div>
     <div class="card" style="margin-bottom:24px">
       <h2>Currently Reading</h2>
       <div id="reading"><div class="muted">loading…</div></div>
@@ -1113,6 +1151,78 @@ function openStory(id) {
 function closeView() { document.getElementById('viewDlg').classList.remove('show'); }
 document.getElementById('viewDlg').addEventListener('click', ev => { if (ev.target.id === 'viewDlg') closeView(); });
 document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeView(); });
+
+// Anki (2026-12-17): ten due cards, graded through Anki's own scheduler on Ix
+// and synced to AnkiWeb. The card renders in a script-less iframe under a
+// click cover, so all input stays with this page.
+const ANKI = {cards: [], i: 0, shown: false, busy: false, t0: 0, done: 0, active: false, note: ''};
+const ANKI_GRADES = ['Again', 'Hard', 'Good', 'Easy'];
+function ankiPost(path, body) {
+  return fetch(PREFIX + '/jmreads/anki/' + path, {method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body || {})}).then(r => r.json());
+}
+function ankiIdle(msg) {
+  ANKI.active = false;
+  document.getElementById('anki').innerHTML =
+    `<button class="review-btn" id="ankiStart">Review 10 cards</button><div class="muted" style="margin-top:8px">${esc(msg || '')}</div>`;
+}
+function ankiStart() {
+  const box = document.getElementById('anki');
+  box.innerHTML = '<div class="muted">syncing with AnkiWeb…</div>';
+  ankiPost('session').then(j => {
+    if (j.error) return ankiIdle(j.error);
+    if (!(j.cards || []).length) return ankiIdle('Nothing due.');
+    Object.assign(ANKI, {cards: j.cards, i: 0, shown: false, busy: false, done: 0, active: true, note: '', due: j.due});
+    ankiRender();
+  }).catch(() => ankiIdle('Could not reach the dashboard.'));
+}
+function ankiRender() {
+  const c = ANKI.cards[ANKI.i];
+  const controls = ANKI.shown
+    ? '<div class="anki-grades">' + ANKI_GRADES.map((g, n) =>
+        `<button data-g="${n + 1}">${g}<small>${esc(c.next[n] || '')}</small></button>`).join('') + '</div>'
+    : '<button class="review-btn" id="ankiShow">Show answer</button>';
+  document.getElementById('anki').innerHTML =
+    `<div class="muted">${ANKI.i + 1} / ${ANKI.cards.length} · ${ANKI.due} due${ANKI.note ? ' · ' + esc(ANKI.note) : ''}</div>
+     <div class="anki-frame"><iframe sandbox="allow-same-origin" id="ankiFrame" title="Anki card"></iframe><div class="anki-cover" id="ankiCover"></div></div>${controls}`;
+  const f = document.getElementById('ankiFrame');
+  f.onload = () => { try { f.style.height = Math.min(520, f.contentDocument.documentElement.scrollHeight + 2) + 'px'; } catch (e) {} };
+  f.srcdoc = ANKI.shown ? c.back : c.front;
+  if (!ANKI.shown) ANKI.t0 = Date.now();
+}
+function ankiShow() { if (ANKI.active && !ANKI.shown) { ANKI.shown = true; ankiRender(); } }
+function ankiGrade(g) {
+  if (!ANKI.active || !ANKI.shown || ANKI.busy) return;
+  ANKI.busy = true;
+  document.querySelectorAll('.anki-grades button').forEach(b => b.disabled = true);
+  const c = ANKI.cards[ANKI.i];
+  ankiPost('answer', {id: c.id, grade: g, ms: Date.now() - ANKI.t0}).then(j => {
+    if (j.ok) { ANKI.done++; ANKI.note = ''; } else ANKI.note = 'last card skipped: ' + (j.why || j.error || 'not saved');
+  }).catch(() => { ANKI.note = 'last card not saved'; }).then(() => {
+    ANKI.busy = false; ANKI.i++; ANKI.shown = false;
+    if (ANKI.i < ANKI.cards.length) return ankiRender();
+    const n = ANKI.done, skipped = ANKI.note;
+    ANKI.active = false;
+    document.getElementById('anki').innerHTML = `<div class="muted">${n} reviewed · syncing…</div>`;
+    ankiPost('finish').then(j => ankiIdle(`${n} reviewed · ` + (j.error ? 'sync failed; the grades go up with the next session' : 'synced to AnkiWeb')
+      + (skipped ? ' · ' + skipped : ''))).catch(() => ankiIdle(`${n} reviewed · sync not confirmed`));
+  });
+}
+document.getElementById('anki').addEventListener('click', ev => {
+  if (ev.target.closest('#ankiStart')) return ankiStart();
+  if (ev.target.closest('#ankiShow, #ankiCover')) return ankiShow();
+  const g = ev.target.closest('.anki-grades button');
+  if (g) ankiGrade(Number(g.dataset.g));
+});
+document.addEventListener('keydown', ev => {
+  if (!ANKI.active || ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName) || document.querySelector('.show#draftDlg, .show#viewDlg')) return;
+  if (ev.key === ' ' || ev.key === 'Enter') {
+    ev.preventDefault();
+    return ANKI.shown ? ankiGrade(3) : ankiShow();   // Anki's own default: space = Good
+  }
+  if (ANKI.shown && '1234'.includes(ev.key)) { ev.preventDefault(); ankiGrade(Number(ev.key)); }
+});
 
 cachedJSON('/api/reads').then(d => {   // offline-capable, mount-prefix aware (dashboard.py shared head, 2026-11-12)
   // Currently reading
