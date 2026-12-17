@@ -60,6 +60,8 @@ _RULES: list[tuple[str, re.Pattern]] = [
                      r"grocer(y|ies)|hardware store)\b")),
     (HANDS, re.compile(r"\b(cook|bake|pack|unpack|laundry|fold|tidy|declutter|dishes|"
                        r"vacuum|mop|water (the )?plants|assemble|"
+                       # the weekly "1 xk87 kids clean" card (JM 2026-12-17)
+                       r"kids clean|"
                        r"clean (the |up the )?(kitchen|house|room|garage|car|closet|fridge|"
                        r"bathroom|desk|toys)|"
                        r"(fix|repair|hang|mount) (the|a) (?!bug|test|script|build|page|card))\b")),

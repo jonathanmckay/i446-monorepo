@@ -56,7 +56,15 @@ from urllib.parse import urlparse
 
 TECHMEME = "https://www.techmeme.com/"
 STORIES_DIR = Path.home() / ".local" / "state" / "jmreads" / "stories"
-TOP_N = 25                    # was 14 at 200-280 words; 2026-12-10 halved length, kept the reading time
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import feed_policy  # noqa: E402
+
+# Stories picked and written. Was 14 at 200-280 words; 25 from 2026-12-10
+# (length halved, reading time kept). Since 2026-12-17 (JM: "limit all
+# cards") it is also held to the feed's per-source daily cap, so the vote-led
+# selection picks the stories that will be shown instead of the feed cutting
+# the tail of 25.
+TOP_N = min(25, feed_policy.cap_for("Techmeme"))
 POOL_N = 40                   # candidates the votes choose from; the front page holds ~27
 ARTICLE_CHARS = 4000          # per article handed to Claude
 WORDS_TARGET = "60-80"     # 100-140 from 2026-12-10 (averaged ~121); 2026-12-11 JM: "news needs to be shorter"

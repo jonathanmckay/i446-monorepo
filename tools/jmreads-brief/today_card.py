@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Today card for jm reads: weather, calendar, goals. Facts only.
+"""Today card for jm reads: weather only (2026-12-17). Facts only.
+
+2026-12-17, JM: "remove cal goals and vocab". main() now builds the card from
+ITEMS = ("weather",); calendar() and goals() stay below, tested and unused,
+so putting one back is a one-word change to ITEMS.
 
 2026-12-10, JM: jm reads should be the one app he opens morning and evening.
 This card leads the day's feed (vault-mobile GET /brief sorts source "Today"
 first) and replaces glancing at the weather app, the calendar and the build
 order separately.
 
-Items (each skipped, never invented, when its source fails):
+Items (each skipped, never invented, when its source fails; only those named
+in ITEMS are built):
   * Weather, San Francisco 94110: high / low / rain chance / conditions, from
     Open-Meteo (no key).
   * Calendar: today's events on every calendar visible to mckay@m5c7.com,
@@ -39,6 +44,9 @@ BUILD_ORDER = Path.home() / "vault" / "g245" / "5e-1" / "build-order.md"
 # San Francisco 94110 (Mission / Bernal).
 LAT, LON = 37.7485, -122.4184
 MAX_EVENTS = 5
+# Which items main() puts on the card, in order. "calendar" and "goals" were
+# on it from 2026-12-10 until JM cut them on 2026-12-17.
+ITEMS = ("weather",)
 WEEKDAY = "MTWKFSS"            # JM's one-letter weekdays, K = Thursday
 BRANCHES = "卯辰巳午未申酉戌亥"
 
@@ -152,17 +160,28 @@ def write_story(story: dict, out_dir: Path) -> Path:
     return path
 
 
+def _goals_item(day: date) -> dict | None:
+    try:
+        return goals(BUILD_ORDER.read_text(encoding="utf-8"))
+    except OSError as e:
+        print(f"build order unreadable: {e}", file=sys.stderr)
+        return None
+
+
+def build_items(day: date, names: tuple = None) -> list[dict]:
+    """The card's items, in ITEMS order; a source that fails is left out."""
+    makers = {"weather": weather, "calendar": calendar, "goals": _goals_item}
+    made = (makers[n](day) for n in (ITEMS if names is None else names))
+    return [i for i in made if i]
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="print, do not write")
     ap.add_argument("--out", type=Path, default=STORIES_DIR)
     a = ap.parse_args(argv)
     day = date.today()
-    items = [i for i in (weather(day), calendar(day)) if i]
-    try:
-        items.append(goals(BUILD_ORDER.read_text(encoding="utf-8")))
-    except OSError as e:
-        print(f"build order unreadable: {e}", file=sys.stderr)
+    items = build_items(day)
     if not items:
         print("nothing to write", file=sys.stderr)
         return 1

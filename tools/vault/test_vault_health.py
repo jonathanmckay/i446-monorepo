@@ -597,6 +597,8 @@ def test_autofix_finding_states():
     fresh = json.dumps({"ts": "2026-11-25T15:55:00"}) + "\nRUNS\n" + old + "\n<<<<<<< junk\n" + run
     f = vh.autofix_finding(fresh, now)
     assert f.status == "ok" and "1 run(s) this week, 1 fixed" in f.summary
+    noop = json.dumps({"run": "1125-153000", "ts": "2026-11-25T15:30:00", "tool": "janus-intent", "outcome": "no_change"})
+    assert "2 run(s) this week, 1 fixed, 0 handed to JM, 1 needed no change" in vh.autofix_finding(fresh + "\n" + noop, now).summary
     stale = vh.autofix_finding(json.dumps({"ts": "2026-11-25T14:00:00"}) + "\nRUNS\n", now)
     assert stale.status == "fail" and stale.review and "stale" in stale.summary
     assert vh.autofix_finding("\nRUNS\n", now).status == "fail"

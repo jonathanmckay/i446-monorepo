@@ -519,6 +519,40 @@ def test_brief_serves_recent_stories_newest_first_techmeme_leading(vault, tmp_pa
     assert len(c.get("/brief?days=14").get_json()["stories"]) == 3
 
 
+def test_brief_hides_vocab_and_legacy_today_items_and_caps_every_source(vault, tmp_path, monkeypatch):
+    """2026-12-17, JM: "remove cal goals and vocab", "limit all cards". The
+    files stay as written; /brief stops serving them, and a vote on a card
+    the cap cut is still accepted."""
+    import json as _json
+    from datetime import date
+    v, server = vault
+    d = tmp_path / "stories"
+    d.mkdir()
+    today = date.today().isoformat()
+
+    def write(stem, source, sections):
+        (d / f"{stem}-{today}.json").write_text(_json.dumps({"date": today, "source": source, "sections": [
+            {"name": n, "items": [{"title": t, "text": "x"} for t in titles]} for n, titles in sections]}, ensure_ascii=False))
+    write("vocab", "中文词汇", [("中文词汇", ["维持原判"])])
+    write("today", "Today", [("Today", ["Weather · 60° / 50°", "Calendar · 2 events", "Goals · 1 for today"])])
+    write("techmeme", "Techmeme", [("Techmeme", ["t1", "t2", "t3", "t4"])])
+    write("brief", "The Economist", [("财新", ["c1", "c2", "c3"]), ("The Economist", ["e1"])])
+    write("letters", "Letters", [("Stratechery", ["s1", "s2", "s3"])])
+    monkeypatch.setattr(server, "STORIES_DIR", d)
+    monkeypatch.setattr(server.feed_policy, "CARDS_PER_SOURCE_PER_DAY", 2)
+    monkeypatch.setattr(server.feed_policy, "CARD_CAPS", {})
+    c = server.app.test_client()
+    c.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {server.mint_token('imago-c')}"
+    got = c.get("/brief").get_json()["stories"]
+    assert [s["source"] for s in got] == ["Today", "Techmeme", "Letters", "The Economist"]
+    cards = {sec["name"]: [i["title"] for i in sec["items"]] for s in got for sec in s["sections"]}
+    assert cards == {"Today": ["Weather · 60° / 50°"], "Techmeme": ["t1", "t2"], "Stratechery": ["s1", "s2"],
+                     "财新": ["c1", "c2"], "The Economist": ["e1"]}
+    import hashlib
+    cut = hashlib.sha1(b"t4\nx").hexdigest()[:12]
+    assert c.post("/brief/feedback", json={"story": f"techmeme-{today}", "key": cut, "vote": 1}).status_code == 200
+
+
 def test_brief_url_passthrough_https_only_key_unchanged(vault, tmp_path, monkeypatch):
     import hashlib
     import json as _json

@@ -15,8 +15,14 @@ source text; the example sentence is always the source's own, never the
 model's. If Claude fails, no file is written (a vocab card of nothing is
 worse than none).
 
+RETIRED 2026-12-17 (JM: "remove cal goals and vocab"; the words are headed
+for Anki instead). ENABLED is False, so the 05:40 launchd run exits 0 without
+reading anything or calling Claude; --force runs it as before (e.g. with
+--dry-run, to feed an Anki export). vault-mobile GET /brief also stops
+serving source "中文词汇", which hides the vocab-*.json files already written.
+
 Output: ~/.local/state/jmreads/stories/vocab-YYYY-MM-DD.json.
-Usage: vocab_card.py [--dry-run] [--out DIR] [--n N]
+Usage: vocab_card.py --force [--dry-run] [--out DIR] [--n N]
 """
 from __future__ import annotations
 
@@ -30,6 +36,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 STORIES_DIR = Path.home() / ".local" / "state" / "jmreads" / "stories"
+ENABLED = False               # retired 2026-12-17; main() is a no-op without --force
 LOOKBACK_DAYS = 3
 AVOID_DAYS = 14
 N_WORDS = 8
@@ -204,7 +211,11 @@ def main(argv=None) -> int:
     ap.add_argument("--dry-run", action="store_true", help="print, do not write")
     ap.add_argument("--out", type=Path, default=STORIES_DIR)
     ap.add_argument("--n", type=int, default=N_WORDS)
+    ap.add_argument("--force", action="store_true", help="run although the card is retired (ENABLED = False)")
     a = ap.parse_args(argv)
+    if not (ENABLED or a.force):
+        print("vocab card retired 2026-12-17: nothing written (--force to run)", file=sys.stderr)
+        return 0
     today = date.today()
     sentences = chinese_sentences(STORIES_DIR, today)
     if not sentences:

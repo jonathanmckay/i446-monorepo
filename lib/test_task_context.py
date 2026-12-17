@@ -73,6 +73,15 @@ def test_ping_is_not_phone():
     assert tc.infer("ingest china docs then ping on next steps") is None
 
 
+def test_kids_clean_card_is_embodied():
+    # JM 2026-12-17: "1 xk87 kids clean should be an embodied task". The card
+    # carries only its domain label, so the text has to say it.
+    t = {"labels": ["xk87"], "content": "1 xk87 kids clean (15) [20]"}
+    assert tc.contexts_of(t) == (tc.HANDS,)
+    assert tc.glyphs(t) == tc.HANDS
+    assert tc.infer("clean up the kids table in neon") is None
+
+
 def test_two_labels_fit_either_state():
     t = {"labels": ["1neon", tc.OUT, "\U0001F590"], "content": "1 kids nature"}
     assert tc.contexts_of(t) == (tc.HANDS, tc.OUT)

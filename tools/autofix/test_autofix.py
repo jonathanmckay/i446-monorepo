@@ -124,10 +124,50 @@ def test_email_lane_never_waits_on_a_card():
     assert not af.blocked_by_card(LANE, None, lambda _: True)
 
 
-def test_janus_intent_lane_is_email():
+def test_janus_intent_lane_writes_to_new_notes():
+    """JM 2026-12-17: "write these to new-notes rather than email"."""
     cfg = json.load(open(af.CONFIG))
-    assert {**af.DEFAULTS, **cfg["lanes"]["janus-intent"]}["notify"] == "email"
-    assert af.DEFAULTS["notify"] == "card"
+    lane = {**af.DEFAULTS, **cfg["lanes"]["janus-intent"]}
+    assert lane["notify"] == "notes" and af.cardless(lane)
+    assert af.DEFAULTS["notify"] == "card" and not af.cardless(af.DEFAULTS)
+    assert "leave `ask` empty" in lane["brief"]
+
+
+# ── notes lanes, and runs that changed nothing (2026-12-17) ─────────────────
+
+NOTES_LANE = {**af.DEFAULTS, "enabled": True, "notify": "notes"}
+
+
+def test_no_patch_no_ask_no_health_is_no_change_not_a_failed_health_check():
+    """12/17: 'computer update' needed no change, and the lane has no health
+    command; JM was mailed "the health check still fails after the fix"."""
+    fixed = {"status": "fixed", "summary": "JM already relogged it", "ask": ""}
+    assert af.decide(fixed, "", [], [], NOTES_LANE) == ("no_change", "")
+    assert af.decide(fixed, "", [], [], {**NOTES_LANE, "health": "true"}) == ("verify", "")
+    assert af.decide(fixed, "", ["a"], [], NOTES_LANE) == ("hold", "")
+
+
+def test_notes_lane_is_cardless_like_an_email_lane():
+    a = alert(tool="janus-intent", detail="JM typed '+4 o314'")
+    b = alert(tool="janus-intent", detail="JM typed 'WM + JM 1500-1530'")
+    assert af.run_key(a, NOTES_LANE) != af.run_key(b, NOTES_LANE)
+    assert not af.blocked_by_card(NOTES_LANE, "6j6j", lambda _: True)
+
+
+def test_note_is_one_capped_line_appended_after_whatever_is_there(tmp_path, monkeypatch):
+    import datetime as dt
+    notes = tmp_path / "new-notes.md"
+    notes.write_text("note: header\n\nhalf a thought")          # no trailing newline
+    monkeypatch.setattr(af, "NEW_NOTES", notes)
+    line = af.note_line("janus-intent", "1217-064059", "hold", "s " * 400, "type\n`+4 @hcm o314`",
+                        alert(detail="JM typed\n'+4 o314'"), now=dt.datetime(2026, 12, 17, 6, 41))
+    assert "\n" not in line and len(line) < 800
+    assert line.startswith("autofix janus-intent 12-17 06:41: hold. s s")
+    assert " Needs you: type `+4 @hcm o314`  (alert: JM typed '+4 o314'; run 1217-064059)" in line
+    assert af.write_note(line) == "" and af.write_note("second") == ""
+    assert notes.read_text() == f"note: header\n\nhalf a thought\n{line}\nsecond\n"
+    monkeypatch.setattr(af, "NEW_NOTES", tmp_path / "missing-dir" / "new-notes.md")
+    assert af.write_note("x")                                    # the reason, for the card fallback
 
 
 def test_email_subject_names_outcome_and_reason():

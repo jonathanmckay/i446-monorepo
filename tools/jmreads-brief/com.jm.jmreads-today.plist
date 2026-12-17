@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Today card for jm reads (weather, calendar, goals; 2026-12-10). 05:30 on Ix,
-     rewritten 06:30 and 07:30 so 0₲ goals set after waking and calendar
-     changes show up. /usr/bin/python3: it has the google-api client that
+<!-- Today card for jm reads (2026-12-10; weather only since 2026-12-17, when
+     JM cut calendar and goals). 05:30 on Ix, rewritten 06:30 and 07:30 (a
+     schedule kept from the goals days; it now just refreshes the forecast). /usr/bin/python3: it has the google-api client that
      tools/tg/gcal_client.py needs.
      Install: cp to ~/Library/LaunchAgents && launchctl bootstrap gui/$(id -u) <path>. -->
 <plist version="1.0">

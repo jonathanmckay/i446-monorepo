@@ -16,6 +16,19 @@ Read `~/vault/z_ibx/new-notes.md`. Then read every file in `~/vault/z_ibx/phone/
 
 If new-notes.md is empty (only the "DO NOT delete" header line) AND `z_ibx/phone/` has no files, tell the user there's nothing to sort and skip straight to Step 9 (mark notes habit done) — an empty inbox still completes the habit for today.
 
+### Step 1a: Leave error lines where they are
+
+new-notes is also JM's inbox for errors to fix (2026-12-17). A line that
+starts with `autofix `, `janus error ` or `janus needs you ` was written by a
+tool (`tools/autofix/autofix.py`, janus), not by JM. It is not a note, not an
+app block and not a request, whatever app it names:
+
+- Do not route it, file a task for it, or pass it to `/inkwelltodo`.
+- Do not remove it in Step 5. It goes only when JM says that error is fixed
+  or tells you to drop it.
+- List each one, verbatim, under "Errors to fix" in the Step 6 report.
+- An inbox holding only the header and error lines is empty for Step 1.
+
 ### Step 1b: Hand app requests to /inkwelltodo
 
 If the inbox (new-notes or phone captures) holds an app block, as `/inkwelltodo`

@@ -1250,7 +1250,9 @@ def autofix_finding(out: str, now: dt.datetime) -> Finding:
               for r in runs]
     fixed = sum(1 for r in runs if r["outcome"] == "fixed")
     cost = sum(r.get("cost_usd", 0) for r in runs)
-    summary = f"{len(runs)} run(s) this week, {fixed} fixed, {len(runs) - fixed} handed to JM, ${cost:.2f}"
+    quiet = sum(1 for r in runs if r["outcome"] == "no_change")   # nothing to fix, nothing sent to JM
+    summary = (f"{len(runs)} run(s) this week, {fixed} fixed, {len(runs) - fixed - quiet} handed to JM"
+               + (f", {quiet} needed no change" if quiet else "") + f", ${cost:.2f}")
     if now - beat > AUTOFIX_STALE:
         return Finding("autofix", "fail", f"dispatcher stale: last tick {beat:%m-%d %H:%M}; {summary}",
                        detail + ["launchctl kickstart -k gui/$(id -u)/com.jm.autofix"], review=True)

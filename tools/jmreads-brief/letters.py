@@ -47,6 +47,9 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import feed_policy  # noqa: E402
+
 STATE = Path.home() / ".local" / "state" / "jmreads"
 STORIES_DIR = STATE / "stories"
 SEEN_FILE = STATE / "letters-seen.json"
@@ -246,6 +249,10 @@ def letters_story(items: list[dict], day: date) -> dict | None:
     by_src: dict[str, list[dict]] = {}
     for it in sorted(items, key=lambda i: i["when"]):
         by_src.setdefault(it["source"], []).append({"title": it["title"], "text": it["text"]})
+    if not by_src:
+        return None
+    # The feed's per-source daily cap (2026-12-17): the newest issues win.
+    by_src = {src: v[-cap:] for src, v in by_src.items() if (cap := feed_policy.cap_for(src)) > 0}
     if not by_src:
         return None
     words = sum(len(i["text"].split()) for v in by_src.values() for i in v)

@@ -13,16 +13,20 @@ and for each one whose `tool` has an enabled lane in config/autofix.json:
      lane's health command,
   4. marks the card ✅ on a verified fix, or rewrites it to `needs you: ...`.
 
-A lane with "notify": "email" (janus-intent) skips steps 1 and 4: no card, no
-dtd row, no points; the outcome arrives as an email to JM's own Gmail. A card
-is the fallback only when the email cannot be sent.
+A lane with "notify": "notes" (janus-intent) skips steps 1 and 4: no card, no
+dtd row, no points; the outcome is one line appended to
+~/vault/z_ibx/new-notes.md, JM's inbox for errors to fix (2026-12-17; it was an
+email to his own Gmail before, and "notify": "email" still does that). A card
+is the fallback only when the note cannot be written. A run on such a lane that
+changed nothing and asks nothing of JM is recorded as no_change and tells him
+nothing.
 
 The agent never touches the live tree, commits or pushes: git-autopush sweeps
 the live tree every 10 minutes and other sessions edit it, so only a patch
 this dispatcher has vetted lands there, as a path-limited commit.
 
 One attempt per problem: a key (tool + reason) with an open card is skipped.
-Email lanes have no card to wait on; their key also carries the alert's detail
+Cardless lanes have no card to wait on; their key also carries the alert's detail
 (what JM typed), so each distinct input gets one run, bounded by max_per_day.
 A lane's shell is not sandboxed; the lane bounds what is APPLIED, the budget
 and timeout bound the run.
@@ -51,6 +55,7 @@ from pathlib import Path
 HOME = Path.home()
 MONO = HOME / "i446-monorepo"
 ALERTS = HOME / "vault" / "z_ibx" / "alerts.jsonl"
+NEW_NOTES = HOME / "vault" / "z_ibx" / "new-notes.md"
 CONFIG = MONO / "config" / "autofix.json"
 STATE = Path(os.environ.get("AUTOFIX_STATE") or HOME / ".local" / "state" / "jm" / "autofix")
 SEEN, RUNS, OPEN, HEARTBEAT = STATE / "seen.json", STATE / "runs.jsonl", STATE / "open.json", STATE / "heartbeat.json"
@@ -65,7 +70,8 @@ DEFAULTS = {"enabled": False, "paths": [], "runbook": "", "evidence": "", "healt
             # max_per_day: the lane's own daily cap; its runs then do NOT count
             # toward MAX_RUNS_PER_DAY, so a noisy lane cannot starve the others.
             "any_host": False, "brief": "", "max_per_day": 0,
-            # notify: "card" (Todoist/dtd) or "email" (Gmail to JM, no card).
+            # notify: "card" (Todoist/dtd), "notes" (one line in new-notes.md, no
+            # card) or "email" (Gmail to JM, no card).
             "notify": "card"}
 
 sys.path.insert(0, str(MONO / "lib"))
@@ -102,23 +108,39 @@ def alert_key(a):
     return f"{a['tool']}|{' '.join(reason.split())}"
 
 
+def cardless(lane):
+    """Lanes whose outcome goes to new-notes or email instead of a Todoist card."""
+    return lane["notify"] in ("notes", "email")
+
+
 def run_key(a, lane):
-    """alert_key, plus a hash of the detail for email lanes: with no card to
+    """alert_key, plus a hash of the detail for cardless lanes: with no card to
     hold the gate, two different typed commands sharing did-fast's generic
     reason must not collapse into one run."""
     key = alert_key(a)
-    if lane["notify"] == "email":
+    if cardless(lane):
         key += "|" + hashlib.sha1(str(a.get("detail") or "").encode()).hexdigest()[:8]
     return key
 
 
 def blocked_by_card(lane, prior_card, is_open):
     """Card lanes wait for JM to close the previous card for the same key."""
-    return lane["notify"] != "email" and bool(prior_card) and is_open(prior_card)
+    return not cardless(lane) and bool(prior_card) and is_open(prior_card)
 
 
 def email_subject(tool, outcome, a):
     return f"autofix {tool}: {outcome} · {' '.join(str(a.get('reason') or '').split())}"[:150]
+
+
+def note_line(tool, run_id, outcome, summary, ask, a, now=None):
+    """The one line a notes lane leaves in new-notes: janus's `janus error`
+    lines are the model (one line, time first), so /notes reads both alike."""
+    def one(text, n):
+        return " ".join(str(text or "").split())[:n]
+    now = now or dt.datetime.now()
+    return (f"autofix {tool} {now:%m-%d %H:%M}: {outcome}. {one(summary, 300)}"
+            + (f" Needs you: {one(ask, 400)}" if ask else "")
+            + f"  (alert: {one(a.get('detail'), 200)}; run {run_id})")
 
 
 def lane_for(a, cfg):
@@ -301,6 +323,21 @@ def finish_card(card_id, run_id, ok, title, comment):
         log(f"card finish failed: {e}")
 
 
+# ── new-notes ───────────────────────────────────────────────────────────────
+
+def write_note(line):
+    """Append one line to new-notes.md. janus, the phone and /notes write the
+    same file, so this only ever appends, as janus's _note_error does.
+    Returns "" when written, else why not."""
+    try:
+        old = NEW_NOTES.read_text() if NEW_NOTES.exists() else ""
+        with open(NEW_NOTES, "a") as f:
+            f.write(("" if not old or old.endswith("\n") else "\n") + line + "\n")
+        return ""
+    except Exception as e:  # noqa: BLE001 -- the caller falls back to a card
+        return f"{type(e).__name__}: {str(e)[:200]}"
+
+
 # ── email ───────────────────────────────────────────────────────────────────
 
 GWS_CREDS = HOME / ".google_workspace_mcp" / "credentials"
@@ -421,7 +458,8 @@ def healthy(lane):
 
 
 def decide(result, err, files, outside, lane):
-    """(outcome, ask) before anything is applied. outcome: apply | verify | hold | needs_jm."""
+    """(outcome, ask) before anything is applied.
+    outcome: apply | verify | hold | needs_jm | no_change."""
     if err:
         return "needs_jm", f"the repair session did not finish ({err})"
     if not result:
@@ -431,9 +469,14 @@ def decide(result, err, files, outside, lane):
     if outside:
         return "needs_jm", f"its patch touches files outside the lane: {', '.join(outside[:4])}"
     if not files:
-        if result.get("ask") and not lane["health"]:
+        if lane["health"]:
+            return "verify", ""
+        if result.get("ask"):
             return "needs_jm", result["ask"]   # nothing to verify; the agent's ask is the card
-        return "verify", ""
+        # No patch, no ask, no health command: there is nothing to check and
+        # nothing for JM to do (12/17: this was mailed to him as "the health
+        # check still fails after the fix").
+        return "no_change", ""
     if lane["resume"] != "auto":
         return "hold", ""
     return "apply", ""
@@ -444,7 +487,7 @@ def run_fix(a, lane, key):
     tool, t0 = a["tool"], time.time()
     log(f"run {run_id}: {key}")
     card, notified = "", "card"
-    if lane["notify"] != "email":
+    if not cardless(lane):
         card = open_card(a, lane, run_id)
         opened = _read_json(OPEN, {})
         opened[key] = card
@@ -466,10 +509,14 @@ def run_fix(a, lane, key):
     if outcome == "apply":
         why = apply_patch(patch, files, f"autofix({tool}): {summary[:120]}\n\nrun {run_id}; alert {a.get('ts')} {a.get('reason')}")
         outcome, ask = ("verify", "") if not why else ("needs_jm", why)
+    if outcome == "verify" and not lane["health"]:
+        outcome, ask = "needs_jm", "the patch is applied, but this lane has no health command: confirm the job has recovered"
     if outcome == "verify":
         ok, detail = healthy(lane)
         outcome = "fixed" if ok else "needs_jm"
         ask = "" if ok else f"the health check still fails after the fix ({detail[-160:]})"
+    if outcome == "no_change" and not cardless(lane):   # a card is already open: hand it over, truthfully
+        outcome, ask = "needs_jm", "no code change was made and this lane has no health command: confirm the job has recovered"
     if outcome == "hold":
         ask = ((f"{result['ask']}; then " if (result or {}).get("ask") else "") + f"review and apply the patch: python3 ~/i446-monorepo/tools/autofix/autofix.py apply {run_id}"
                + (f" (then: {lane['restart']})" if lane["restart"] else ""))
@@ -478,21 +525,27 @@ def run_fix(a, lane, key):
                + (f"Patch: {patch}\n" if patch and outcome != "fixed" else "")
                + (f"Needs you: {ask}\n" if ask else "")
                + f"Cost ${cost:.2f}, {int(time.time() - t0)}s.")
-    if lane["notify"] == "email":
-        body = (f"{comment}\n\nAlert {a.get('ts')} on {a.get('host')}:\n{str(a.get('detail') or '')[:1500]}\n\n"
-                f"Run log: ~/Library/Logs/autofix.log · record: {RUNS}")
-        why = send_email(email_subject(tool, outcome, a), body)
+    if outcome == "no_change":
+        notified = "none"                      # nothing for JM to fix; runs.jsonl keeps the record
+    elif cardless(lane):
+        how = lane["notify"]
+        if how == "notes":
+            why = write_note(note_line(tool, run_id, outcome, summary or err, ask, a))
+        else:
+            body = (f"{comment}\n\nAlert {a.get('ts')} on {a.get('host')}:\n{str(a.get('detail') or '')[:1500]}\n\n"
+                    f"Run log: ~/Library/Logs/autofix.log · record: {RUNS}")
+            why = send_email(email_subject(tool, outcome, a), body)
         if why:
-            log(f"run {run_id}: email failed ({why}); falling back to a card")
+            log(f"run {run_id}: {how} failed ({why}); falling back to a card")
             try:
                 card = open_card(a, lane, run_id)
-                finish_card(card, run_id, ok, f"{tool}: {ask}", comment + f"\n(email failed: {why})")
-                notified = "card (email failed)"
+                finish_card(card, run_id, ok, f"{tool}: {ask}", comment + f"\n({how} failed: {why})")
+                notified = f"card ({how} failed)"
             except Exception as e:  # noqa: BLE001 -- runs.jsonl must still get the record
                 log(f"run {run_id}: card fallback failed too: {e}")
                 notified = "none"
         else:
-            notified = "email"
+            notified = how
     else:
         finish_card(card, run_id, ok, f"{tool}: {ask}", comment)
     run = {"run": run_id, "ts": dt.datetime.now().isoformat(timespec="seconds"), "key": key, "tool": tool,

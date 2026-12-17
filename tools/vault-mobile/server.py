@@ -59,6 +59,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from manifest import ManifestService, SubsetTooLarge  # noqa: E402
 from merge3 import drop_delivered, merge3  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jmreads-brief"))
+import feed_policy  # noqa: E402  (jm reads: hidden sources + per-source daily card cap, 2026-12-17)
+
 VAULT = Path(os.environ.get("VAULT_MOBILE_VAULT", Path.home() / "vault"))
 TOKENS_FILE = Path(os.environ.get("VAULT_MOBILE_TOKENS", Path.home() / ".config" / "vault-mobile" / "tokens.json"))
 CACHE_FILE = Path(os.environ.get("VAULT_MOBILE_CACHE", Path.home() / ".cache" / "vault-mobile" / "hash-cache.json"))
@@ -746,7 +749,9 @@ def _votes() -> Dict[tuple, int]:
 def brief():
     """Daily brief stories, newest first. A malformed file is skipped. Only
     the fields the app renders go out; nothing here joins request input onto
-    the filesystem."""
+    the filesystem. feed_policy.apply (tools/jmreads-brief) then drops the
+    retired sources and items and cuts every source to its daily card cap
+    (2026-12-17, JM: "remove cal goals and vocab", "limit all cards")."""
     try:
         days = min(max(int(request.args.get("days", 3)), 1), 14)
     except ValueError:
@@ -775,12 +780,12 @@ def brief():
                     "kind": str(rec.get("kind") or ""), "title": str(rec.get("title") or rec.get("kind") or ""),
                     "minutes": rec.get("minutes") if isinstance(rec.get("minutes"), int) else None,
                     "sections": [x for x in sections if x["items"]]})
-    # Newest day first; within a day the Today card (weather, calendar,
-    # goals) leads, then the 中文词汇 vocab card, then the Techmeme brief
-    # (the morning read), then the rest (2026-12-10).
-    lead = {"Today": 3, "中文词汇": 2, "Techmeme": 1}
+    # Newest day first; within a day the Today card (weather) leads, then
+    # the Techmeme brief (the morning read), then the rest (2026-12-10).
+    lead = {"Today": 2, "Techmeme": 1}
     out.sort(key=lambda st: (st["date"], lead.get(st["source"], 0), st["id"]), reverse=True)
-    resp = jsonify({"stories": out})
+    # After the sort: a source's cap keeps its first cards in display order.
+    resp = jsonify({"stories": feed_policy.apply(out)})
     resp.headers["Cache-Control"] = "no-cache"
     return resp
 
