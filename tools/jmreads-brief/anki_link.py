@@ -17,7 +17,15 @@ Safety. This copy never does a full upload. When AnkiWeb and this copy have
 diverged past a normal merge, AnkiWeb wins and this copy is replaced by a
 full download, so a mistake here cannot overwrite JM's collection.
 
-Usage: anki_link.py login | sync | status
+Sessions. `session [N]` syncs, then prints N due cards as JSON (rendered
+front and back, plus the interval each grade would give). `answer ID GRADE
+[MS]` records a grade (1 again, 2 hard, 3 good, 4 easy) through Anki's own
+scheduler, exactly as the app would; it only accepts cards the last session
+handed out, and skips one that changed since (reviewed on the phone
+meanwhile). `finish` syncs the grades up. An abandoned session is harmless:
+its grades ride along with the next sync.
+
+Usage: anki_link.py login | sync | status | session [N] | answer ID GRADE [MS] | finish
 """
 from __future__ import annotations
 
@@ -29,7 +37,13 @@ from pathlib import Path
 
 HOME = Path.home() / ".local" / "share" / "jmreads-anki"
 VENV_PY = HOME / "venv" / "bin" / "python"
-COLLECTION = HOME / "collection.anki2"
+# ANKI_LINK_DIR points a test at a scratch copy; such a copy never syncs.
+DATA = Path(os.environ.get("ANKI_LINK_DIR") or HOME)
+OFFLINE = bool(os.environ.get("ANKI_LINK_DIR"))
+COLLECTION = DATA / "collection.anki2"
+SESSION_FILE = DATA / "session.json"
+SESSION_SIZE = 10
+MAX_ANSWER_MS = 60_000      # Anki's own default cap on time counted per card
 KEY_FILE = Path.home() / ".config" / "jmreads-anki" / "sync.json"
 OP_TOKEN = Path.home() / ".config" / "op-agents" / "ix-agents.token"
 OP_ITEM = "AnkiWeb"
@@ -57,9 +71,19 @@ def _op(field: str) -> str:
     return r.stdout.strip()
 
 
+_lock_fh = None
+
+
 def _open():
+    """Open the collection, holding a file lock until this process exits, so
+    the dashboard's overlapping calls queue up instead of colliding."""
+    global _lock_fh
+    import fcntl
     from anki.collection import Collection
-    HOME.mkdir(parents=True, exist_ok=True)
+    DATA.mkdir(parents=True, exist_ok=True)
+    if _lock_fh is None:
+        _lock_fh = open(DATA / "lock", "w")
+        fcntl.flock(_lock_fh, fcntl.LOCK_EX)
     return Collection(str(COLLECTION))
 
 
@@ -99,6 +123,8 @@ def login() -> None:
 def sync(col=None) -> str:
     """Bring this copy level with AnkiWeb. Returns what happened."""
     from anki.sync_pb2 import SyncCollectionResponse as R
+    if OFFLINE:
+        return "offline copy"
     own = col is None
     col = col or _open()
     try:
@@ -130,6 +156,58 @@ def status() -> None:
         col.close()
 
 
+def _plain(label: str) -> str:
+    return "".join(ch for ch in label if ch not in "\u2068\u2069")   # bidi isolates
+
+
+def session(n: int = SESSION_SIZE) -> dict:
+    col = _open()
+    try:
+        synced = sync(col)
+        q = col.sched.get_queued_cards(fetch_limit=n)
+        cards, issued = [], {}
+        for qc in q.cards:
+            c = col.get_card(qc.card.id)
+            cards.append({"id": str(c.id), "front": c.question(), "back": c.answer(),
+                          "next": [_plain(x) for x in col.sched.describe_next_states(qc.states)]})
+            issued[str(c.id)] = c.mod
+        SESSION_FILE.write_text(json.dumps(issued))
+        return {"sync": synced, "cards": cards,
+                "due": q.new_count + q.learning_count + q.review_count}
+    finally:
+        col.close()
+
+
+def answer(card_id: str, grade: int, ms: int = 0) -> dict:
+    import anki.collection   # noqa: F401  (must load before anki.scheduler)
+    from anki.scheduler.v3 import CardAnswer
+    from anki.utils import int_time
+    ratings = {1: CardAnswer.AGAIN, 2: CardAnswer.HARD, 3: CardAnswer.GOOD, 4: CardAnswer.EASY}
+    if grade not in ratings:
+        return {"ok": False, "why": "grade must be 1-4"}
+    try:
+        issued = json.loads(SESSION_FILE.read_text())
+    except (OSError, ValueError):
+        issued = {}
+    if card_id not in issued:
+        return {"ok": False, "why": "card was not handed out by the last session"}
+    col = _open()
+    try:
+        card = col.get_card(int(card_id))
+        if card.mod != issued[card_id]:
+            return {"ok": False, "why": "card changed since it was handed out"}
+        states = col._backend.get_scheduling_states(card.id)
+        new = {1: states.again, 2: states.hard, 3: states.good, 4: states.easy}[grade]
+        col.sched.answer_card(CardAnswer(
+            card_id=card.id, current_state=states.current, new_state=new, rating=ratings[grade],
+            answered_at_millis=int_time(1000), milliseconds_taken=max(0, min(int(ms), MAX_ANSWER_MS))))
+        del issued[card_id]                       # one grade per hand-out
+        SESSION_FILE.write_text(json.dumps(issued))
+        return {"ok": True, "left": len(issued)}
+    finally:
+        col.close()
+
+
 if __name__ == "__main__":
     _in_venv()
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
@@ -139,5 +217,11 @@ if __name__ == "__main__":
         print("sync:", sync())
     elif cmd == "status":
         status()
+    elif cmd == "session":
+        print(json.dumps(session(int(sys.argv[2]) if len(sys.argv) > 2 else SESSION_SIZE), ensure_ascii=False))
+    elif cmd == "answer" and len(sys.argv) >= 4:
+        print(json.dumps(answer(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]) if len(sys.argv) > 4 else 0)))
+    elif cmd == "finish":
+        print(json.dumps({"sync": sync()}))
     else:
-        sys.exit("usage: anki_link.py login | sync | status")
+        sys.exit("usage: anki_link.py login | sync | status | session [N] | answer ID GRADE [MS] | finish")
