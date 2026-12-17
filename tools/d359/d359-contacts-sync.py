@@ -149,6 +149,74 @@ def field_key(field, value):
     return value.strip().lower()
 
 
+OMIT = object()   # decide(): leave this field out of the snapshot
+
+
+def decide(field, c_val, d_val, snap):
+    """What one field needs, given the contact side (Apple or Google), the
+    d359 side and that pair's last-synced snapshot: (op, value, baseline).
+    op is "none", "to_d359", "to_contact", "review" or "conflict"; value is
+    what to write for the two fills; baseline is the field's next snapshot
+    value, or OMIT to leave it without one. Shared by every leg so the rules
+    cannot drift.
+
+    No snapshot for the field: fill blanks only. A mismatch is a review item
+    and gets NO baseline (either value as baseline would make the next run
+    read the other side as "changed" and overwrite it: the 2026-07-30 bug).
+
+    With a snapshot: a 3-way diff. A value removed on one side is never
+    carried to the other: it is restored from the side that still has it. d359
+    is the hub of several legs, so a blank written into it would be read by
+    the next leg as a d359-side loss and put back, and the legs would pass the
+    value round (2026-12-17). To delete a value, delete it everywhere."""
+    c_key, d_key = field_key(field, c_val), field_key(field, d_val)
+    if field not in snap:
+        if c_key and not d_key:
+            return "to_d359", c_val, c_val
+        if d_key and not c_key:
+            return "to_contact", d_val, d_val
+        if c_key and d_key and c_key != d_key:
+            return "review", None, OMIT
+        return "none", None, c_val or d_val
+    s_val = snap[field]
+    s_key = field_key(field, s_val)
+    c_changed, d_changed = c_key != s_key, d_key != s_key
+    if not c_changed and not d_changed:
+        return "none", None, s_val
+    if c_key == d_key:
+        return "none", None, c_val
+    if c_changed and not d_changed:
+        return ("to_d359", c_val, c_val) if c_key else ("to_contact", d_val, d_val)
+    if d_changed and not c_changed:
+        return ("to_contact", d_val, d_val) if d_key else ("to_d359", c_val, c_val)
+    return "conflict", None, s_val
+
+
+def patch_channel_fields(fm: list, updates: dict) -> None:
+    """Set channels: sub-fields in frontmatter lines, creating the block when
+    missing. A None is never written (it used to land as the text "None")."""
+    chan_idx = next((i for i, ln in enumerate(fm) if re.match(r"^channels\s*:\s*$", ln)), None)
+    for field, val in updates.items():
+        if val is None:
+            continue
+        if field == "home_address":
+            patch_home_address(fm, val)
+            continue
+        if chan_idx is None:
+            fm.append("channels:")
+            chan_idx = len(fm) - 1
+        line = f'  {field}: "{val}"' if field == "phone" else f"  {field}: {val}"
+        sub_pat = re.compile(rf"^\s+{field}\s*:")
+        j = chan_idx + 1
+        while j < len(fm) and (fm[j].strip() == "" or re.match(r"^\s", fm[j])):
+            if sub_pat.match(fm[j]):
+                fm[j] = line
+                break
+            j += 1
+        else:
+            fm.insert(chan_idx + 1, line)
+
+
 def add_apple_field(update, field, value):
     if field == "home_address":
         address = {key: value.get(key, "") for key in ADDRESS_FIELDS}
@@ -224,7 +292,11 @@ def load_d359_profiles():
         relationship = fm_get(fm, "relationship")
         profiles.append({
             "path": f, "slug": f.stem, "title": title,
-            "norm_name": normalize_name(title),
+            # the " d359" title suffix is not part of the name: left in, no title
+            # that carries it ever matched a contact by name, and an address-only
+            # profile got a fresh duplicate card every night (2026-12-17: four
+            # Elliot Silvers)
+            "norm_name": normalize_name(re.sub(r"\s+d359$", "", title.strip(), flags=re.I)),
             "channels": channels, "apple_contact_id": apple_id,
             "home_address": parse_home_address(fm),
             "relationship": relationship, "fm_lines": fm, "body": body,
@@ -288,6 +360,9 @@ def match_apple(p, by_phone, by_email, by_name, by_id, claimed):
             return by_id[ids[0]], ""
         if len(ids) > 1:
             return None, "ambiguous"
+    # by name only for a full name: a lone first name ("Kate") is not a person
+    if " " not in p["norm_name"]:
+        return None, ""
     names = [c for c in by_name.get(p["norm_name"], []) if c["id"] not in claimed]
     if len(names) == 1:
         return names[0], ""
@@ -408,58 +483,19 @@ def main():
         resolved = dict(snap)
         for field in fields:
             a_val, d_val = apple_vals.get(field), d359_vals.get(field)
-            s_val = snap.get(field)
-            a_key, d_key, s_key = field_key(field, a_val), field_key(field, d_val), field_key(field, s_val)
-
-            if first_sync_contact or field not in snap:
-                # FILL-ONLY mode — no snapshot to diff against.
-                if a_val and not d_val:
-                    fills_to_d359.append((p, field, a_val))
-                    resolved[field] = a_val
-                elif d_val and not a_val:
-                    fills_to_apple.append((p, contact, field, d_val))
-                    resolved[field] = d_val
-                elif a_val and d_val and a_key != d_key:
-                    review.append(f"- **{p['title']}** (`{p['slug']}`): pre-existing mismatch on `{field}` — d359=`{d_val}` vs Apple=`{a_val}` (first sync, not auto-resolving)")
-                    # Deliberately omit `field` from `resolved`: an unresolved
-                    # mismatch must NOT get a snapshot baseline. Writing either
-                    # side's value here would make the next run's 3-way diff
-                    # see Apple's still-different value as "changed since
-                    # baseline" and silently force-fill it into d359 — this
-                    # exact bug clobbered a real phone number on 2026-07-30.
-                    # Leaving the field out of `resolved` keeps it re-entering
-                    # this fill-only/review branch every run until a human
-                    # edits one side to actually match.
-                else:
-                    resolved[field] = a_val or d_val
-                continue
-
-            # normal 3-way diff against snapshot
-            a_changed = a_key != s_key
-            d_changed = d_key != s_key
-            if not a_changed and not d_changed:
-                resolved[field] = s_val
-            elif a_changed and not d_changed:
-                fills_to_d359.append((p, field, a_val))
-                resolved[field] = a_val
-            elif d_changed and not a_changed:
-                if d_val is not None:
-                    fills_to_apple.append((p, contact, field, d_val))
-                    resolved[field] = d_val
-                else:
-                    # d359 lost a value Apple still holds (field cleared,
-                    # or a parsing bug got fixed and a garbage value
-                    # stopped being read as real — see 2026-07-30 incident).
-                    # Never propagate a d359-side deletion to Apple; Apple's
-                    # unchanged value is authoritative, so restore it into
-                    # d359 instead of pushing the deletion outward.
-                    fills_to_d359.append((p, field, a_val))
-                    resolved[field] = a_val
-            elif a_key == d_key:
-                resolved[field] = a_val
+            op, val, baseline = decide(field, a_val, d_val, {} if first_sync_contact else snap)
+            if op == "to_d359":
+                fills_to_d359.append((p, field, val))
+            elif op == "to_contact":
+                fills_to_apple.append((p, contact, field, val))
+            elif op == "review":
+                review.append(f"- **{p['title']}** (`{p['slug']}`): pre-existing mismatch on `{field}` — d359=`{d_val}` vs Apple=`{a_val}` (first sync, not auto-resolving)")
+            elif op == "conflict":
+                conflicts.append((p, field, snap.get(field), a_val, d_val))
+            if baseline is OMIT:
+                resolved.pop(field, None)
             else:
-                conflicts.append((p, field, s_val, a_val, d_val))
-                resolved[field] = s_val  # neither side touched until resolved
+                resolved[field] = baseline
 
         state["contacts"][aid] = {"d359_path": str(p["path"]), "last_synced": resolved}
 
@@ -523,26 +559,7 @@ def main():
     for path, (p, updates) in by_path.items():
         text = path.read_text(encoding="utf-8")
         fm, body, had_fm = split_frontmatter(text)
-        # patch channels: block textually — find or create it
-        chan_idx = next((i for i, ln in enumerate(fm) if re.match(r"^channels\s*:\s*$", ln)), None)
-        if chan_idx is None:
-            fm.append("channels:")
-            chan_idx = len(fm) - 1
-        for field, val in updates.items():
-            if field == "home_address":
-                patch_home_address(fm, val)
-                continue
-            sub_pat = re.compile(rf"^\s+{field}\s*:")
-            j = chan_idx + 1
-            found = False
-            while j < len(fm) and (fm[j].strip() == "" or re.match(r"^\s", fm[j])):
-                if sub_pat.match(fm[j]):
-                    fm[j] = f"  {field}: {val}"
-                    found = True
-                    break
-                j += 1
-            if not found:
-                fm.insert(chan_idx + 1, f"  {field}: {val}")
+        patch_channel_fields(fm, updates)
         if p["apple_contact_id"]:
             aid_idx = next((i for i, ln in enumerate(fm) if re.match(r"^apple_contact_id\s*:", ln)), None)
             line = f'apple_contact_id: "{p["apple_contact_id"]}"'

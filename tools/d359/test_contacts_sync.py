@@ -182,3 +182,20 @@ def test_address_only_profile_creates_contact_once(tmp_path, monkeypatch):
     monkeypatch.setattr(module, "bridge_dump", lambda: [contact])
     module.main()
     assert len(applied) == 1
+
+
+def test_title_suffix_is_not_part_of_the_name_and_a_first_name_never_links(tmp_path, monkeypatch):
+    """2026-12-17: " d359" stayed in norm_name, so a suffixed title never
+    matched a contact by name and an address-only profile got a new card
+    every night. A lone first name must not link by name at all."""
+    module = load_sync(tmp_path, monkeypatch)
+    for slug, title in (("elliot-silvers-d359", "Elliot Silvers d359"), ("kate-d359", "Kate d359")):
+        (tmp_path / f"{slug}.md").write_text(f'---\ntitle: "{title}"\n---\nBody\n')
+    by_slug = {p["slug"]: p for p in module.load_d359_profiles()}
+    assert by_slug["elliot-silvers-d359"]["norm_name"] == "elliot silvers"
+    elliot = {"id": "e", "givenName": "Elliot", "familyName": "Silvers", "phones": {}, "emails": {}}
+    kate = {"id": "k", "givenName": "Kate", "familyName": "", "phones": {}, "emails": {}}
+    by_name = {"elliot silvers": [elliot], "kate": [kate]}
+    by_id = {"e": elliot, "k": kate}
+    assert module.match_apple(by_slug["elliot-silvers-d359"], {}, {}, by_name, by_id, set()) == (elliot, "")
+    assert module.match_apple(by_slug["kate-d359"], {}, {}, by_name, by_id, set()) == (None, "")
