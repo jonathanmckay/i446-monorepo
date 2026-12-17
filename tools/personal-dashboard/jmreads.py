@@ -832,6 +832,7 @@ __SHARED_STYLE__
 .stat-line { font-size: 12px; color: var(--h2); line-height: 1.8; }
 .ev { display: flex; gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--grid); }
 .ev:last-child { border-bottom: none; }
+#ankiEv { border-bottom: 1px solid var(--grid); }
 .ev .who { font-size: 13px; line-height: 1.5; }
 .ev .who b { font-weight: bold; }
 .ev .when { font-size: 11px; color: var(--h2); white-space: nowrap; margin-left: auto; padding-left: 12px; }
@@ -936,10 +937,6 @@ __SHARED_STYLE__
 <div class="reads">
   <div>
     <div class="card" style="margin-bottom:24px">
-      <h2>Anki</h2>
-      <div id="anki"><button class="review-btn" id="ankiStart">Review 10 cards</button></div>
-    </div>
-    <div class="card" style="margin-bottom:24px">
       <h2>Currently Reading</h2>
       <div id="reading"><div class="muted">loading…</div></div>
     </div>
@@ -955,6 +952,15 @@ __SHARED_STYLE__
 
   <div class="card">
     <h2>Updates</h2>
+    <!-- Anki leads the feed (2026-12-17, JM: "I don't see an anki card in my
+         feed"). Outside #feed, which is rebuilt from /api/reads. -->
+    <div class="ev" id="ankiEv">
+      <div class="avatar story-av story-av-alt">A</div>
+      <div style="flex:1; min-width:0">
+        <div class="head"><div class="who"><span class="muted">flashcards</span> <b class="serif">Anki</b></div></div>
+        <div id="anki" style="margin-top:8px"><button class="review-btn" id="ankiStart">Review 10 cards</button></div>
+      </div>
+    </div>
     <div id="feed"><div class="muted">loading…</div></div>
   </div>
 
