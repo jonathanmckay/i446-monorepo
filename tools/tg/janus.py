@@ -9642,6 +9642,16 @@ ANSI_SEQUENCES["\x1b[45;5u"] = Keys.F24  # Ctrl+-
 # encoding for Ctrl+/ in many terminals) so whichever encoding this
 # terminal actually sends has a matching binding.
 ANSI_SEQUENCES["\x1b[47;5u"] = Keys.F22  # Ctrl+/
+# Every other modified printable key in CSI-u form is swallowed. Unparsed,
+# prompt_toolkit reads the ESC as Escape and types the rest into the command
+# line: Ctrl+Shift+T left "[116;6u" in the input box (JM 2026-12-17).
+# Modifier field 2..8 = shift/alt/ctrl combinations; setdefault keeps the
+# aliases above.
+# CSI_U_SWALLOW_BEGIN
+for _cp in range(32, 127):
+    for _mod in range(2, 9):
+        ANSI_SEQUENCES.setdefault(f"\x1b[{_cp};{_mod}u", Keys.Ignore)
+# CSI_U_SWALLOW_END
 
 
 # Bare "-"/"=" are NOT bound: even gated on an empty command line they
