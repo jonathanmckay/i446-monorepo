@@ -544,9 +544,9 @@ def test_brief_hides_vocab_and_legacy_today_items_and_caps_every_source(vault, t
     c = server.app.test_client()
     c.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {server.mint_token('imago-c')}"
     got = c.get("/brief").get_json()["stories"]
-    assert [s["source"] for s in got] == ["Today", "Techmeme", "Letters", "The Economist"]
+    assert [s["source"] for s in got] == ["Techmeme", "Letters", "The Economist"]   # Today cut 2026-12-17
     cards = {sec["name"]: [i["title"] for i in sec["items"]] for s in got for sec in s["sections"]}
-    assert cards == {"Today": ["Weather · 60° / 50°"], "Techmeme": ["t1", "t2"], "Stratechery": ["s1", "s2"],
+    assert cards == {"Techmeme": ["t1", "t2"], "Stratechery": ["s1", "s2"],
                      "财新": ["c1", "c2"], "The Economist": ["e1"]}
     import hashlib
     cut = hashlib.sha1(b"t4\nx").hexdigest()[:12]

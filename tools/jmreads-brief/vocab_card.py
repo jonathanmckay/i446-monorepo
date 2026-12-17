@@ -114,7 +114,8 @@ Text:
 
 def _claude(prompt: str, timeout: int = 600) -> str:
     try:
-        r = subprocess.run([CLAUDE, "-p", "--model", MODEL, "--output-format", "json"],
+        r = subprocess.run([CLAUDE, "-p", "--model", MODEL, "--output-format", "json",
+                            "--tools", "", "--strict-mcp-config"],   # third-party text in: no tools, no MCP (2026-12-17)
                            input=prompt, capture_output=True, text=True, timeout=timeout,
                            cwd="/tmp", env=CLAUDE_ENV)
         return str(json.loads(r.stdout).get("result", ""))

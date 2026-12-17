@@ -46,7 +46,8 @@ def test_per_source_override_and_zero(monkeypatch):
     assert [(s["name"], len(s["items"])) for s in got[1]["sections"]] == [("The Economist", 1)]
 
 
-def test_vocab_hidden_and_legacy_today_items_cut():
+def test_vocab_hidden_and_legacy_today_items_cut(monkeypatch):
+    monkeypatch.setattr(feed_policy, "HIDDEN_SOURCES", frozenset({"中文词汇"}))
     got = feed_policy.apply([
         _story("Today", "2026-12-16", [("Today", ["Weather · 60° / 50° · 0% rain", "Calendar · 3 events", "Goals · 2 for today"])]),
         _story("中文词汇", "2026-12-16", [("中文词汇", ["维持原判"])]),
@@ -57,6 +58,7 @@ def test_vocab_hidden_and_legacy_today_items_cut():
 
 def test_legacy_items_do_not_use_up_the_cap(monkeypatch):
     monkeypatch.setattr(feed_policy, "CARD_CAPS", {"Today": 1})
+    monkeypatch.setattr(feed_policy, "HIDDEN_SOURCES", frozenset())
     got = feed_policy.apply([_story("Today", "2026-12-16", [("Today", ["Calendar · 1 event", "Weather · x"])])])
     assert [i["title"] for i in got[0]["sections"][0]["items"]] == ["Weather · x"]
 
@@ -64,7 +66,8 @@ def test_legacy_items_do_not_use_up_the_cap(monkeypatch):
 def test_shipped_defaults():
     """The numbers JM gets; change them here and in feed_policy together."""
     assert feed_policy.CARDS_PER_SOURCE_PER_DAY == 10 and feed_policy.CARD_CAPS == {}
-    assert "中文词汇" in feed_policy.HIDDEN_SOURCES
+    assert feed_policy.HIDDEN_SOURCES == {"中文词汇", "Today"}     # Today cut 2026-12-17
+    assert not feed_policy.apply([_story("Today", "2026-12-16", [("Today", ["Weather · x"])])])
     assert techmeme_brief.TOP_N == 10                             # min(25, the cap)
 
 

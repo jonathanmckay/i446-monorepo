@@ -44,6 +44,10 @@ BUILD_ORDER = Path.home() / "vault" / "g245" / "5e-1" / "build-order.md"
 # San Francisco 94110 (Mission / Bernal).
 LAT, LON = 37.7485, -122.4184
 MAX_EVENTS = 5
+# Cut 2026-12-17 (JM, /1hcmc: "Cut the today card"; every item had drawn a
+# thumbs-down). The launchd job stays loaded and does nothing; feed_policy
+# hides the files already written.
+ENABLED = False
 # Which items main() puts on the card, in order. "calendar" and "goals" were
 # on it from 2026-12-10 until JM cut them on 2026-12-17.
 ITEMS = ("weather",)
@@ -179,7 +183,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true", help="print, do not write")
     ap.add_argument("--out", type=Path, default=STORIES_DIR)
+    ap.add_argument("--force", action="store_true", help="write even though the card is cut")
     a = ap.parse_args(argv)
+    if not ENABLED and not a.force and not a.dry_run:
+        print("today card is cut (ENABLED = False); --force to write one", file=sys.stderr)
+        return 0
     day = date.today()
     items = build_items(day)
     if not items:

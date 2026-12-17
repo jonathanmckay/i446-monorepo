@@ -201,7 +201,8 @@ Candidates:
 def _claude(prompt: str, model: str, timeout: int) -> str:
     """The model's text reply, "" on any failure."""
     try:
-        r = subprocess.run([CLAUDE, "-p", "--model", model, "--output-format", "json"],
+        r = subprocess.run([CLAUDE, "-p", "--model", model, "--output-format", "json",
+                            "--tools", "", "--strict-mcp-config"],   # third-party text in: no tools, no MCP (2026-12-17)
                            input=prompt, capture_output=True, text=True, timeout=timeout,
                            cwd="/tmp", env=CLAUDE_ENV)
         return str(json.loads(r.stdout).get("result", ""))
@@ -241,11 +242,21 @@ def is_small_funding(c: dict) -> bool:
     return bool(funding) and amount < FUNDING_FLOOR and not _SUBSTANCE.search(head)
 
 
+# Outlets JM does not want in the brief (2026-12-17: "I don't think I need the
+# verge, it's more whiny culture than I need"). Matched on the lead link's host.
+SKIP_HOSTS = ("theverge.com",)
+
+
+def is_skipped_outlet(c: dict) -> bool:
+    host = (urlparse(c.get("url") or "").hostname or "").lower()
+    return any(host == h or host.endswith("." + h) for h in SKIP_HOSTS)
+
+
 def prefilter(clusters: list[dict]) -> list[dict]:
-    kept = [c for c in clusters if not is_small_funding(c)]
+    kept = [c for c in clusters if not is_small_funding(c) and not is_skipped_outlet(c)]
     for c in clusters:
         if c not in kept:
-            print(f"skip (funding): {c['headline'][:90]}", file=sys.stderr)
+            print(f"skip ({'outlet' if is_skipped_outlet(c) else 'funding'}): {c['headline'][:90]}", file=sys.stderr)
     return kept
 
 

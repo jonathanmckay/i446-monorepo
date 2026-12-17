@@ -68,14 +68,24 @@ def test_today_card_is_weather_only(tmp_path, monkeypatch):
     monkeypatch.setattr(today_card, "calendar", boom)
     monkeypatch.setattr(today_card, "goals", boom)
     assert today_card.ITEMS == ("weather",)
-    assert today_card.main(["--out", str(tmp_path)]) == 0
+    assert today_card.main(["--force", "--out", str(tmp_path)]) == 0
     rec = json.loads(next(tmp_path.glob("today-*.json")).read_text())
     assert [i["title"] for i in rec["sections"][0]["items"]] == ["Weather · 60° / 50° · 0% rain"]
 
 
 def test_today_card_writes_nothing_when_weather_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(today_card, "weather", lambda day: None)
-    assert today_card.main(["--out", str(tmp_path)]) == 1
+    assert today_card.main(["--force", "--out", str(tmp_path)]) == 1
+    assert not list(tmp_path.iterdir())
+
+
+def test_today_card_cut_is_a_noop_without_force(tmp_path, monkeypatch):
+    """2026-12-17, JM in /1hcmc: "Cut the today card"."""
+    def boom(*a, **k):
+        raise AssertionError("the cut today card must not fetch anything")
+    monkeypatch.setattr(today_card, "weather", boom)
+    assert today_card.ENABLED is False
+    assert today_card.main(["--out", str(tmp_path)]) == 0
     assert not list(tmp_path.iterdir())
 
 

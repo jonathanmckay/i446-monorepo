@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Perun videos + trailers of films forecast at $200m or more, for jm reads (2026-12-17). Three runs a day on Ix: the trailer feed holds only 15 uploads.
+     Install: cp to ~/Library/LaunchAgents && launchctl bootstrap gui/$(id -u) <path>.
+     HOME + PATH set, no SessionCreate: claude -p reads the mirrored
+     ~/.claude/.credentials.json like the other headless jobs. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.jm.jmreads-videos</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>/Users/mckay/i446-monorepo/tools/jmreads-brief/videos.py</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HOME</key><string>/Users/mckay</string>
+    </dict>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>10</integer></dict>
+        <dict><key>Hour</key><integer>18</integer><key>Minute</key><integer>10</integer></dict>
+    </array>
+    <key>StandardOutPath</key><string>/Users/mckay/.local/state/jmreads/videos.log</string>
+    <key>StandardErrorPath</key><string>/Users/mckay/.local/state/jmreads/videos.log</string>
+</dict>
+</plist>

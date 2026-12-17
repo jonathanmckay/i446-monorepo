@@ -46,3 +46,11 @@ def test_select_falls_back_on_garbage(monkeypatch):
     pool = [c(f"S{i}") for i in range(1, 11)]
     monkeypatch.setattr(t, "_claude", lambda *a, **k: "nope")
     assert len(t.select(pool, [], 8)) == 8
+
+
+def test_verge_clusters_are_dropped():
+    """2026-12-17, JM: "I don't think I need the verge"."""
+    import techmeme_brief as tb
+    keep = {"headline": "Apple ships a thing", "excerpt": "", "url": "https://www.theregister.com/x", "more": []}
+    verge = {"headline": "A culture piece", "excerpt": "", "url": "https://www.theverge.com/x", "more": []}
+    assert tb.prefilter([keep, verge]) == [keep]

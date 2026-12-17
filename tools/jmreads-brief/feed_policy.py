@@ -19,7 +19,9 @@ from __future__ import annotations
 # Story sources the feed no longer shows. 中文词汇 = vocab_card.py, retired
 # 2026-12-17 (the words are headed for Anki); this hides vocab-*.json files
 # already written.
-HIDDEN_SOURCES = frozenset({"中文词汇"})
+# Today = today_card.py, cut the same week (JM in /1hcmc: "Cut the today
+# card", after 7 thumbs-down and no thumbs-up).
+HIDDEN_SOURCES = frozenset({"中文词汇", "Today"})
 # Items cut from a source, by title prefix: the Calendar and Goals items in
 # today-*.json files written before today_card.py went weather-only. Safe to
 # empty once those files are older than the feed window (a week).
