@@ -12,8 +12,11 @@ both behind POST endpoints (2026-10-18).
 """
 from __future__ import annotations
 
+import html
 import json
 import re
+import subprocess
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -144,11 +147,25 @@ def cover_path(key: str) -> Path | None:
     return p if p.exists() else None
 
 
-def _get(url: str, timeout: float = 6.0) -> bytes | None:
+def _get(url: str, timeout: float = 6.0, headers: dict | None = None,
+         cap: int | None = None, deadline: float | None = None) -> bytes | None:
+    """GET a URL. `cap` stops reading after that many bytes (the truncated body
+    is returned); `deadline` bounds the whole download in seconds, where
+    `timeout` only bounds each socket read."""
     try:
-        req = urllib.request.Request(url, headers=_UA)
+        req = urllib.request.Request(url, headers=headers or _UA)
+        end = time.time() + deadline if deadline else None
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.read()
+            if cap is None and end is None:
+                return r.read()
+            buf = bytearray()
+            while chunk := r.read(65536):
+                buf += chunk
+                if cap and len(buf) >= cap:
+                    break
+                if end and time.time() > end:
+                    return None
+            return bytes(buf)
     except Exception:
         return None
 
@@ -250,6 +267,116 @@ def _itunes(title: str, author: str) -> str | None:
     return None
 
 
+# --- pictures for essays and papers (want-to-read rows, 2026-12-17) ----------
+#
+# A to-read row carries a "link" key (load_books dicts do not). Rows the book
+# catalogues miss get, in order: the linked page's social-card image, then
+# the first page of an open-access PDF of the paper.
+
+_BROWSER_UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                             "(KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+               "Accept": "text/html,application/pdf,*/*"}
+_META_IMAGE = ("og:image", "og:image:secure_url", "og:image:url", "twitter:image", "twitter:image:src")
+PDF_CAP = 30 * 1024 * 1024
+
+
+def _link_image(link: str | None) -> str | None:
+    """The og:image / twitter:image a page advertises, as an absolute URL."""
+    if not link:
+        return None
+    raw = _get(link, timeout=10, headers=_BROWSER_UA, cap=400_000, deadline=15)
+    if not raw:
+        return None
+    found: dict = {}
+    for tag in re.findall(r"<meta\b[^>]*>", raw.decode("utf-8", "replace"), re.I):
+        name = re.search(r"""(?:property|name)\s*=\s*["']([^"']+)["']""", tag, re.I)
+        content = re.search(r"""content\s*=\s*["']([^"']+)["']""", tag, re.I)
+        if name and content and name[1].lower() in _META_IMAGE:
+            found.setdefault(name[1].lower(), html.unescape(content[1]).strip())
+    for key in _META_IMAGE:
+        if found.get(key):
+            return urllib.parse.urljoin(link, found[key])
+    return None
+
+
+def _translator(note: str | None) -> str:
+    """"tr. Sherman Jackson" out of a row's parenthetical: catalogues often file
+    a translation under the translator."""
+    m = re.search(r"\btr\.\s+([^;)]+)", note or "")
+    return m[1].strip() if m else ""
+
+
+def _author_tokens(author: str) -> list[str]:
+    """Surname-ish words of an author cell ("Vaswani et al 2017" -> vaswani)."""
+    return [w for w in _norm(author).split() if len(w) >= 4 and w.isalpha()]
+
+
+def _author_ok(author: str, names: list[str]) -> bool:
+    want = _author_tokens(author)
+    have = set(_norm(" ".join(names)).split())
+    return not want or any(w in have for w in want)
+
+
+def _arxiv_pdf(title: str, author: str) -> list[str]:
+    q = urllib.parse.urlencode({"search_query": f'ti:"{title}"', "max_results": "5"})
+    raw = _get("https://export.arxiv.org/api/query?" + q, timeout=15)
+    out = []
+    for entry in re.findall(r"<entry>(.*?)</entry>", (raw or b"").decode("utf-8", "replace"), re.S):
+        t = re.search(r"<title>(.*?)</title>", entry, re.S)
+        i = re.search(r"<id>https?://arxiv\.org/abs/([^<v]+)", entry)
+        if t and i and _norm(html.unescape(t[1])) == _norm(title) \
+                and _author_ok(author, re.findall(r"<name>(.*?)</name>", entry)):
+            out.append(f"https://arxiv.org/pdf/{i[1]}")
+    return out
+
+
+def _openalex_pdf(title: str, author: str, link: str | None) -> list[str]:
+    """Open-access PDF URLs for a paper: by DOI when the row links to one
+    (trusted as is), else by title search, which must match title and author."""
+    doi = re.search(r"doi\.org/(10\.[^\s?#]+)", link or "")
+    flt = f"doi:{doi[1]}" if doi else "title.search:" + re.sub(r"[,:|]", " ", title)
+    q = urllib.parse.urlencode({"filter": flt, "per-page": "5",
+                                "select": "title,authorships,best_oa_location,locations"})
+    d = _json("https://api.openalex.org/works?" + q) or {}
+    out: list[str] = []
+    for w in d.get("results", []):
+        if not doi:
+            names = [a.get("author", {}).get("display_name", "") for a in w.get("authorships", [])]
+            if not _norm(w.get("title")).startswith(_norm(title)) or not names \
+                    or not _author_ok(author, names) or not _author_tokens(author):
+                continue
+        for loc in [w.get("best_oa_location")] + (w.get("locations") or []):
+            u = (loc or {}).get("pdf_url")
+            if u and u not in out:
+                out.append(u)
+    return out[:4]
+
+
+def _pdf_first_page(pdf: bytes) -> bytes | None:
+    """Page 1 of a PDF as a PNG, rendered by macOS sips."""
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "in.pdf", Path(tmp) / "out.png"
+            src.write_bytes(pdf)
+            subprocess.run(["/usr/bin/sips", "-s", "format", "png", "-Z", "600", str(src), "--out", str(dst)],
+                           capture_output=True, timeout=30, check=True)
+            data = dst.read_bytes()
+            return data if len(data) > 2500 and data[:3] == b"\x89PN" else None
+    except Exception:
+        return None
+
+
+def _paper_page(b: dict) -> bytes | None:
+    title, author = b["title"], b.get("author", "")
+    for find in (lambda: _arxiv_pdf(title, author), lambda: _openalex_pdf(title, author, b.get("link"))):
+        for url in find():
+            pdf = _get(url, timeout=15, headers=_BROWSER_UA, cap=PDF_CAP, deadline=45)
+            if pdf and pdf[:4] == b"%PDF" and len(pdf) < PDF_CAP:
+                if png := _pdf_first_page(pdf):
+                    return png
+    return None
+
+
 def fetch_cover(b: dict) -> tuple[bytes | None, str]:
     title = re.sub(r":.*$", "", b["title"]).strip()
     author = (b.get("author") or "").split(",")[0].strip()
@@ -283,9 +410,22 @@ def fetch_cover(b: dict) -> tuple[bytes | None, str]:
     # times (2026-10-05). A text card beats a wrong cover.
     steps.append(("google-search", lambda: _gbooks_thumb(
         f'intitle:"{title}"' + (f' inauthor:"{author}"' if author else ""))))
+    if tr := _translator(b.get("note")):
+        for t in variants:
+            steps.append(("openlibrary-translator", lambda t=t: _ol_search(t, tr)))
+        for t in variants:
+            steps.append(("amazon-ol-translator", lambda t=t: next(
+                (u for u in (_amazon(i) for i in _ol_isbns(t, tr)) if u and _image(u)), None)))
+    if "link" in b:
+        # Essays and papers. After the catalogues on purpose: a review of the
+        # same title+author shares this cache key, and a book should keep its
+        # real cover rather than a publisher's social card.
+        steps.append(("link-image", lambda: _link_image(b.get("link"))))
+        steps.append(("paper-first-page", lambda: _paper_page(b)))
     for name, url_fn in steps:
         try:
-            data = _image(url_fn())
+            got = url_fn()   # a URL to download, or image bytes already in hand
+            data = got if isinstance(got, bytes) else _image(got)
         except Exception:
             data = None
         if data:
@@ -307,9 +447,10 @@ def _save_index(idx: dict) -> None:
     tmp.replace(COVER_DIR / "index.json")
 
 
-def fill_covers(books: list[dict], limit: int | None = None) -> dict:
+def fill_covers(books: list[dict], limit: int | None = None, retry: bool = False) -> dict:
     """Download covers for books that don't have one yet. Misses are retried
-    after COVER_MISS_RETRY_DAYS. Returns counts by source."""
+    after COVER_MISS_RETRY_DAYS, or at once with retry=True. Returns counts
+    by source."""
     with _cover_lock:
         COVER_DIR.mkdir(parents=True, exist_ok=True)
         idx = _index()
@@ -320,7 +461,7 @@ def fill_covers(books: list[dict], limit: int | None = None) -> dict:
             if cover_path(k):
                 continue
             hit = idx.get(k)
-            if hit and now - hit.get("t", 0) < COVER_MISS_RETRY_DAYS * 86400:
+            if hit and not retry and now - hit.get("t", 0) < COVER_MISS_RETRY_DAYS * 86400:
                 continue
             todo.append((k, b))
         if limit:
@@ -490,8 +631,11 @@ def build(today: date | None = None, reviews_dir: Path = REVIEWS_DIR,
             # A few new books (the usual case: one just added via /book) are
             # fetched inline so the very next page load has their covers;
             # a large backlog goes to the background thread instead.
-            if len(missing) <= SYNC_COVER_LIMIT and not _filling.is_set():
-                fill_covers(missing)
+            # To-read rows never go inline: their essay/paper lookups fetch
+            # pages and PDFs, far too slow to hold /api/reads for.
+            inline = [b for b in missing if "link" not in b]
+            if inline and len(inline) <= SYNC_COVER_LIMIT and not _filling.is_set():
+                fill_covers(inline)
                 missing = attach_covers(shown_books)
             if missing:
                 _background_fill(missing)
@@ -1116,12 +1260,14 @@ def _cli_fill_covers() -> None:
     book-add.py spawns this detached right after creating a stub, so a new
     book's cover is ready by the next page load even if the dashboard is
     down at add time."""
+    import sys
     books = load_books() + load_to_read()
     missing = attach_covers(books)
     if not missing:
         print("covers: none missing")
         return
-    print("covers:", fill_covers(missing))
+    # --retry: look again at rows recorded as misses (after a new source lands).
+    print("covers:", fill_covers(missing, retry="--retry" in sys.argv))
     try:
         urllib.request.urlopen("http://localhost:5558/api/reads?fresh=1", timeout=60)
     except Exception:
@@ -1133,4 +1279,4 @@ if __name__ == "__main__":
     if "--fill-covers" in sys.argv:
         _cli_fill_covers()
     else:
-        sys.exit("usage: jmreads.py --fill-covers")
+        sys.exit("usage: jmreads.py --fill-covers [--retry]")
