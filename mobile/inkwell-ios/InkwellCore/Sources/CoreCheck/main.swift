@@ -533,6 +533,25 @@ do {
     eq(DtdTask.collapsed(ts, expanded: ["P"], filtering: false).map(\.id), ["P", "A", "B", "X"], "tapped open")
     eq(DtdTask.collapsed(ts, expanded: [], filtering: true).map(\.id), ["P", "A", "B", "X"], "a filter reaches inputs")
     eq(DtdTask.payParent(ts, child: ts[1], by: 40)[0].meta, "(55) [254]", "ticking an input lowers the rollup too")
+    // "N left" = terminal dtd's "N tasks": rows on screen, collapsed inputs not counted (2026-12-17).
+    eq(DtdTask.leftCount(ts, expanded: []), 3, "left: a collapsed outcome is one row")
+    eq(DtdTask.leftCount(ts, expanded: ["P"]), 4, "left: an opened outcome counts its inputs")
+    let lj = JSON.parse(#"{"tasks":[{"id":"P","raw":"p [9]","title":"p","groupParent":true,"groupSize":2},{"id":"A","raw":"a","title":"a","groupChild":true,"parentId":"P","lifted":true},{"id":"B","raw":"b","title":"b","groupChild":true,"parentId":"P"}]}"#)!
+    eq(DtdTask.collapsed(Parsers.tasks(lj), expanded: [], filtering: false).map(\.id), ["P", "A"], "a started or claimed input stays on screen, as in the terminal")
+    eq(DtdTask.leftCount(Parsers.tasks(lj), expanded: []), 2, "left counts the lifted input")
+}
+
+// 😈 -1ibx says where the unread is (2026-12-17): the per-inbox badge leads
+// the meta and the row links to the busiest inbox.
+do {
+    let j = JSON.parse(#"{"tasks":[{"id":"R","raw":"😈 -1ibx","title":"😈 -1ibx","badge":"em:1 e个:0 sm:0 si:2","link":"slack://open","linkName":"si"},{"id":"H","raw":"ibx i9 (4) [20]","title":"ibx i9","est":4,"points":20,"badge":"✉3"},{"id":"X","raw":"plain (5) [5]","title":"plain","est":5,"points":5}]}"#)!
+    let ts = Parsers.tasks(j)
+    eq(ts[0].meta, "em:1 e个:0 sm:0 si:2 ↗", "ritual card: badge then the link mark")
+    eq(ts[0].link, "slack://open", "ritual card carries the busiest inbox's link")
+    eq(ts[0].linkName, "si", "and its label")
+    eq(ts[1].meta, "✉3 (4) [20]", "inbox habit: envelope count ahead of (time) [value]")
+    eq(ts[2].meta, "(5) [5]", "no badge, meta unchanged")
+    eq(ts[0].withRunning(true).badge, "em:1 e个:0 sm:0 si:2", "badge survives a copy")
 }
 
 // janus habit strip (2026-11-10): habits.line1/line2 -> Timeline.habits; absent

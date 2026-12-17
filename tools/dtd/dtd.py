@@ -741,8 +741,24 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
         # snapshots terminal dtd reads. A field of its own: title
         # and raw go back to did-fast and the edit box and must stay clean.
         badge = ""
-        if ibx_badges:
+        # The per-inbox badge belongs to the 😈 -1ibx ritual card alone, as in
+        # terminal dtd (is_ritual): a plain task that merely names "-1ibx" in
+        # its title was getting it too (2026-12-17).
+        ritual_ibx = _inbox_counts.is_ritual_ibx(strip_ann(raw))
+        if ibx_badges and (not ritual_ibx or has(t, "-1neon")):
             badge = _inbox_counts.card_badge(strip_ann(raw), ibx_badges)
+        # Where the unread is (JM 2026-12-17: "-1ibx should tell me where it
+        # is"): the busiest inbox's link and its badge label, the same pick as
+        # terminal dtd's ctrl-l (inbox_counts.ritual_link). "" at inbox zero.
+        link, link_name = "", ""
+        if ibx_badges and ritual_ibx and has(t, "-1neon"):
+            try:
+                _busy = _inbox_counts.busiest(ibx_badges)
+                if _busy:
+                    link = _inbox_counts.RITUAL_LINKS[_busy][0]
+                    link_name = dict(_inbox_counts.RITUAL_HABITS)[_busy]
+            except Exception:  # noqa: BLE001 — a link must never lose the list
+                link, link_name = "", ""
         color, dom = color_of(t.get("labels", []), raw)
         out.append({
             "id": tid,
@@ -750,6 +766,8 @@ def build_tasks(force_refresh: bool = False) -> list[dict]:
             "title": title,
             "est": est,
             "badge": badge,
+            "link": link,
+            "linkName": link_name,
             "ctx": _tc.glyphs(t),
             # Task group block (lib/dtd_groups.py): an input listed under its
             # outcome, drawn indented with a corner.
@@ -843,6 +861,10 @@ def cli_tiers(rows: list, started: dict, claim_ids: set, heads: set,
         is_work = bool(r.get("agent"))
         is_claim = is_work or (rid in claim_ids and not is_run)
         is_started = rid in started and not is_run and not is_claim
+        # Lifted to a top tier (started today, or an agent's claim): the phone
+        # keeps such an input on screen under a collapsed 📦 and counts it in
+        # "N left", as terminal dtd does (dtd.sh, the collapsed-inputs skip).
+        r["lifted"] = bool(not is_run and (is_started or is_claim))
         if is_run:
             running.append(r)
         elif is_started:

@@ -14,6 +14,7 @@ struct DtdView: View {
     @State private var splitTarget: DtdTask? = nil
     @State private var formOpen: (task: DtdTask, form: DtdForm)? = nil
     @FocusState private var addFocused: Bool
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 0) {
@@ -133,13 +134,20 @@ struct DtdView: View {
                         .id(t.id)
                         // Tap a 📦 outcome to show or hide its inputs (terminal ctrl-o, 2026-12-08).
                         .contentShape(Rectangle())
-                        .onTapGesture { if t.groupParent && t.groupSize > 0 { withAnimation(.snappy) { store.toggleGroup(t) } } }
+                        // Tap 😈 -1ibx to open the inbox holding the most unread (terminal ctrl-l, 2026-12-17).
+                        .onTapGesture {
+                            if t.groupParent && t.groupSize > 0 { withAnimation(.snappy) { store.toggleGroup(t) } }
+                            else if !t.link.isEmpty { openLink(t) }
+                        }
                         .listRowBackground(store.revealId == t.id ? Theme.accent.opacity(0.25) : Theme.bg)
                         .listRowSeparatorTint(Color(white: 0.15))
                         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneButton(t) }
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailingButtons(t) }
                         // Long-press: project focus (terminal ctrl-f, 2026-12-06).
                         .contextMenu {
+                            if !t.link.isEmpty {
+                                Button { openLink(t) } label: { Label("open \(t.linkName) inbox", systemImage: "envelope.open") }
+                            }
                             if store.focus.on {
                                 Button { store.toggleFocus("") } label: { Label("end focus on \(store.focus.domain)", systemImage: "scope") }
                             } else if !t.domain.isEmpty {
@@ -205,6 +213,27 @@ struct DtdView: View {
         // Last, so it is never the full-swipe action. No confirm: the row goes
         // at once and an undo toast covers mistakes (DtdStore.delete).
         Button { store.delete(t) } label: { Label("delete", systemImage: "trash") }.tint(.red)
+    }
+
+    /// The 😈 -1ibx card's link: the inbox with the most unread. The server
+    /// sends the desktop target (Gmail web, imessage://, slack://open); on the
+    /// phone the Gmail and Messages apps are tried first, each falling back
+    /// to the next when iOS has nothing to open it with.
+    private func openLink(_ t: DtdTask) {
+        guard let url = URL(string: t.link) else { return }
+        var tries: [URL] = []
+        if url.host == "mail.google.com" { tries += ["googlegmail://"].compactMap { URL(string: $0) } }
+        if url.scheme == "imessage" { tries += ["messages://", "sms:"].compactMap { URL(string: $0) } }
+        tries.append(url)
+        openFirst(tries, name: t.linkName)
+    }
+
+    private func openFirst(_ urls: [URL], name: String) {
+        guard let u = urls.first else {
+            Toaster.shared.show("couldn't open the \(name) inbox")
+            return
+        }
+        openURL(u) { ok in if !ok { openFirst(Array(urls.dropFirst()), name: name) } }
     }
 
     private func openEdit(_ t: DtdTask) {
@@ -275,14 +304,16 @@ private struct DelayDialog: ViewModifier {
     func body(content: Content) -> some View {
         content.confirmationDialog("⏰ delay", isPresented: isPresented($task), titleVisibility: .visible,
                                    presenting: task) { t in
+            // ↻ first (JM 2026-12-17: "delay next occurrence should be at top
+            // not in middle"), then today's blocks and minutes, then the day rows.
+            Button("↻ next occurrence / one day") { store.delayDays(t, days: 0) }
             ForEach(options.blocks, id: \.hour) { b in
                 Button("\(b.glyph) " + String(format: "%02d:00", b.hour)) { store.delayHour(t, hour: b.hour) }
             }
             ForEach(options.minutes, id: \.self) { m in
                 Button(m % 60 == 0 ? "+\(m / 60)h" : "+\(m)m") { store.delayMinutes(t, minutes: m) }
             }
-            // Day rows, same set as the CLI schedule screen (↻ 0 / 📅 1天 / 2天 / 7天 / typed N).
-            Button("↻ next occurrence / one day") { store.delayDays(t, days: 0) }
+            // Day rows, same set as the CLI schedule screen (📅 1天 / 2天 / 7天 / typed N).
             Button("📅 +1 day") { store.delayDays(t, days: 1) }
             Button("📅 +2 days") { store.delayDays(t, days: 2) }
             Button("📅 +7 days") { store.delayDays(t, days: 7) }

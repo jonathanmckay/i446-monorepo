@@ -32,13 +32,23 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
     public let groupSize: Int
     public let groupPts: Int?
     public let groupMin: Int?
+    // Inbox badge (2026-12-17): "✉3" on an inbox habit, "em:1 e个:0 sm:0 si:2"
+    // on the 😈 -1ibx ritual card, whose `link` opens the busiest inbox
+    // (`linkName` = that inbox's badge label). "" when there is none.
+    public let badge: String
+    public let link: String
+    public let linkName: String
+    /// Started today or claimed by an agent: terminal dtd lifts the row to a
+    /// top tier, where it shows even under a collapsed 📦.
+    public let lifted: Bool
 
     public init(id: String, raw: String, title: String, est: Int?, points: Int?, color: String,
                 domain: String, recurring: Bool, variablePrompt: Bool, scheduledTime: Date? = nil,
                 agent: Bool = false, running: Bool = false, form: String = "", agentDone: Bool = false,
                 variableLabel: String = "", runningSince: Double = 0, prefillBaseSecs: Int = 0,
                 groupParent: Bool = false, groupChild: Bool = false, parentId: String = "", owner: String = "", ctx: String = "",
-                groupSize: Int = 0, groupPts: Int? = nil, groupMin: Int? = nil) {
+                groupSize: Int = 0, groupPts: Int? = nil, groupMin: Int? = nil,
+                badge: String = "", link: String = "", linkName: String = "", lifted: Bool = false) {
         self.id = id; self.raw = raw; self.title = title; self.est = est; self.points = points
         self.color = color; self.domain = domain; self.recurring = recurring; self.variablePrompt = variablePrompt
         self.scheduledTime = scheduledTime; self.agent = agent; self.running = running; self.form = form
@@ -46,6 +56,7 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
         self.runningSince = runningSince; self.prefillBaseSecs = prefillBaseSecs
         self.groupParent = groupParent; self.groupChild = groupChild; self.parentId = parentId; self.owner = owner; self.ctx = ctx
         self.groupSize = groupSize; self.groupPts = groupPts; self.groupMin = groupMin
+        self.badge = badge; self.link = link; self.linkName = linkName; self.lifted = lifted
     }
 
     /// What the value prompt opens with: the running timer's minutes so far
@@ -78,7 +89,8 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
                 agentDone: agentDone, variableLabel: variableLabel, runningSince: runningSince,
                 prefillBaseSecs: prefillBaseSecs, groupParent: groupParent, groupChild: groupChild,
                 parentId: parentId, owner: owner, ctx: ctx,
-                groupSize: groupSize, groupPts: groupPts ?? self.groupPts, groupMin: groupMin)
+                groupSize: groupSize, groupPts: groupPts ?? self.groupPts, groupMin: groupMin,
+                badge: badge, link: link, linkName: linkName, lifted: lifted)
     }
 
     /// The rows that move with row `i`: an outcome (groupParent) takes the
@@ -96,15 +108,24 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
 
     /// Collapsed groups (JM 2026-12-08): an outcome's inputs stay out of the
     /// list until its 📦 row is tapped open. An input still shows when it is
-    /// running or an agent's, when a filter is typed (so it can be found), or
-    /// when its outcome is not in the list (nothing to tap).
+    /// running, an agent's or started today (`lifted`), when a filter is typed
+    /// (so it can be found), or when its outcome is not in the list (nothing
+    /// to tap).
     public static func collapsed(_ list: [DtdTask], expanded: Set<String>, filtering: Bool) -> [DtdTask] {
         if filtering { return list }
         let heads = Set(list.filter { $0.groupParent && $0.groupSize > 0 }.map(\.id))
         return list.filter { t in
             !(t.groupChild && heads.contains(t.parentId) && !expanded.contains(t.parentId)
-              && !t.running && !t.agent)
+              && !t.running && !t.agent && !t.lifted)
         }
+    }
+
+    /// The header's "N left": the rows on screen with no filter typed, which
+    /// is what terminal dtd's "N tasks" counts (fzf's total: a collapsed 📦
+    /// is one row, its hidden inputs none). JM 2026-12-17: "does 'number
+    /// left' line up with dtd cli?" It was every row the server sent.
+    public static func leftCount(_ list: [DtdTask], expanded: Set<String>) -> Int {
+        collapsed(list, expanded: expanded, filtering: false).count
     }
 
     /// The subtask count shown right after an outcome's name, "" for none.
@@ -227,11 +248,14 @@ extension DtdTask {
     /// Right-justified "(time) [value]" like the terminal and the web.
     /// A 📦 outcome shows its whole block's time and value (2026-12-08).
     public var meta: String {
+        // The inbox badge leads, as on the web ("em:1 e个:0 sm:0 si:2 ↗ (5) [10]");
+        // ↗ = tapping the row opens the busiest inbox.
+        let lead: String? = badge.isEmpty && link.isEmpty ? nil : (badge.isEmpty ? "↗" : badge + (link.isEmpty ? "" : " ↗"))
         if groupSize > 0 {
-            return [(groupMin ?? est).map { "(\($0))" }, (groupPts ?? points).map { "[\($0)]" }]
+            return [lead, (groupMin ?? est).map { "(\($0))" }, (groupPts ?? points).map { "[\($0)]" }]
                 .compactMap { $0 }.joined(separator: " ")
         }
-        return [est.map { "(\($0))" }, points.map { "[\($0)]" }].compactMap { $0 }.joined(separator: " ")
+        return [lead, est.map { "(\($0))" }, points.map { "[\($0)]" }].compactMap { $0 }.joined(separator: " ")
     }
 
     /// Fallback (N) minutes for domains whose tasks routinely ship without an

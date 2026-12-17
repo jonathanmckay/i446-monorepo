@@ -96,10 +96,14 @@ final class DtdStore: ObservableObject {
     }
 
     var title: String {
-        "\(summary.points)分 · dtd · \(summary.done) done · \(tasks.count) left" + (pending > 0 ? " · ⇡\(pending)" : "")
+        "\(summary.points)分 · dtd · \(summary.done) done · \(leftCount) left" + (pending > 0 ? " · ⇡\(pending)" : "")
             + (sort == .standard ? "" : " · \(sort.glyph) \(sort.label)")
             + (focus.on ? " · ◎ \(focus.domain) →\(PayloadCache.clock(focus.until)) · \(focus.hidden) hidden" : "")
     }
+
+    /// "N left" = terminal dtd's "N tasks": rows on screen with no filter, so
+    /// a collapsed 📦 is one row (2026-12-17; was tasks.count, every input).
+    var leftCount: Int { DtdTask.leftCount(tasks, expanded: expanded) }
 
     /// The list the view renders: `tasks` narrowed by the fuzzy filter box
     /// (wave 2 #1, 2026-10-22), the native mirror of the dtd web filter. Each

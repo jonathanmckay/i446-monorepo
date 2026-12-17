@@ -33,7 +33,11 @@ public enum Parsers {
                 ctx: t.string("ctx"),
                 groupSize: t.intOrNil("groupSize") ?? 0,
                 groupPts: t.intOrNil("groupPts"),
-                groupMin: t.intOrNil("groupMin"))
+                groupMin: t.intOrNil("groupMin"),
+                badge: t.string("badge"),
+                link: t.string("link"),
+                linkName: t.string("linkName"),
+                lifted: t.bool("lifted"))
         }
     }
 
