@@ -389,10 +389,12 @@ ONENEON_ALIASES: dict[str, str] = {
     # this the completion closed the card and silently skipped the column
     # write (found by neon-task-checksum's first run, 2026-07-26).
     "1 groceries": "groceries",
-    # Weekly card renamed "schedule 社+hcbp" (JM 2026-12-10); the 1n+ header
-    # and SOCIAL_HCBP_HABIT stay "s+hcbp".
-    "schedule 社+hcbp": "s+hcbp",
-    "社+hcbp": "s+hcbp",
+    # NOT here: "schedule 社+hcbp" / "社+hcbp". That weekly card is the
+    # SCHEDULING of social exercise; "s+hcbp" is the doing (minutes, 1/m).
+    # Aliased together 12-10 to 12-17, closing the scheduling card wrote the
+    # 1n+ s+hcbp week cell and dtd asked it for minutes. JM 2026-12-17:
+    # "decouple the 'sh' task from s+hcbp, since one is scheduling the other
+    # is doing"; its [N] goes to the hcb column as an ordinary task's does.
 }
 
 ANNOT_RE = re.compile(r"[\[\(\{][^\]\)\}]*[\]\)\}]")
