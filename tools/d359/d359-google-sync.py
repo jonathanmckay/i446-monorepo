@@ -10,6 +10,12 @@ share its decide() so the rules cannot drift:
   - a value removed on one side is restored from the other, never propagated;
   - nothing is ever deleted.
 
+One exception to the shared rules: an account in AUTHORITY is the source of
+truth (JM 2026-12-17: "jbm gmail should be the source of truth ... d359 and
+jbm google should be synced"). Where the shared rule would stop and ask (a
+first-link mismatch, or both sides changed), Google's value is written to
+d359 instead.
+
 Synced fields: phone, email, work_email. home_address is not (Google's
 address shape cannot round-trip the vault's).
 
@@ -44,13 +50,15 @@ cs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cs)
 
 SECRETS = Path.home() / "files/i447/secrets/google-contacts"
-# name -> file holding client_id, client_secret, refresh_token, token_uri.
-# gmail's is written by the one-time sign-in; m5c7's is workspace-mcp's own
-# credential file, read and never written back.
+# name -> file holding client_id, client_secret, refresh_token, token_uri,
+# written by the one-time sign-in (d359-google-login.py). Only the personal
+# Gmail is synced: the m5c7 Workspace account ran once on 2026-12-17 and JM
+# dropped it the same day ("I don't need m5x2 to be synced"). Another account
+# is one more entry here plus its own sign-in.
 ACCOUNTS = {
     "gmail": SECRETS / "token-gmail.json",
-    "m5c7": Path.home() / ".google_workspace_mcp/credentials/mckay@m5c7.com.json",
 }
+AUTHORITY = {"gmail"}       # accounts whose value wins a mismatch or a conflict
 STATE_ROOT = Path.home() / ".local/state/jm/d359-google-sync"
 API = "https://people.googleapis.com/v1/"
 FIELDS = ["phone", "email", "work_email"]
@@ -248,7 +256,7 @@ def match(profile, by_phone, by_email, by_name, claimed):
 
 
 def sync_account(account: str, api, profiles: list, apply_changes: bool, scoped: bool,
-                 create: bool = False) -> int:
+                 create: bool = False, authority: bool = False) -> int:
     """Sync every profile against one account. Returns d359 files changed."""
     people = api.connections()
     by_id = {p["resourceName"]: p for p in people}
@@ -269,7 +277,7 @@ def sync_account(account: str, api, profiles: list, apply_changes: bool, scoped:
 
     state = load_state(account)
     claimed: set[str] = set()
-    review, conflicts = [], []
+    review, conflicts, overruled = [], [], []
     to_d359: dict = {}              # slug -> (profile, {field: value})
     to_google: dict = {}            # resourceName -> (profile, {field: value})
     creates, create_keys = [], set()
@@ -316,6 +324,9 @@ def sync_account(account: str, api, profiles: list, apply_changes: bool, scoped:
             if d_val and has_value(person, field, d_val):
                 g_val = d_val
             op, val, baseline = cs.decide(field, g_val, d_val, snap)
+            if authority and op in ("review", "conflict") and g_val:
+                overruled.append(f"- **{p['title']}** (`{p['slug']}`): `{field}` d359=`{d_val}` replaced by Google=`{g_val}`")
+                op, val, baseline = "to_d359", g_val, g_val
             if op == "to_d359":
                 to_d359.setdefault(p["slug"], (p, {}))[1][field] = val
             elif op == "to_contact":
@@ -343,7 +354,8 @@ def sync_account(account: str, api, profiles: list, apply_changes: bool, scoped:
     print(f"conflicts (not auto-resolved): {len(conflicts)}")
     print(f"review items: {len(review)}")
     print(f"mode: {'APPLY' if apply_changes else 'DRY-RUN (nothing written)'}")
-    for title, rows in (("review items", review), ("conflicts", conflicts)):
+    for title, rows in (("review items", review), ("conflicts", conflicts),
+                        ("d359 values replaced by Google's (source of truth)", overruled)):
         if rows:
             print(f"\n--- {title} ---")
             for line in rows[:30]:
@@ -421,6 +433,9 @@ def sync_account(account: str, api, profiles: list, apply_changes: bool, scoped:
     d = STATE_ROOT / account
     d.mkdir(parents=True, exist_ok=True)
     (d / "needs-review.md").write_text(f"# d359 Google Contacts Sync ({account}) — Needs Review\n\n" + "\n".join(review) + "\n")
+    if overruled:               # a running record: what d359 held before Google's value replaced it
+        with (d / "overruled.md").open("a") as f:
+            f.write(f"\n## {time.strftime('%Y-%m-%d %H:%M')}\n\n" + "\n".join(overruled) + "\n")
     (d / "conflicts.md").write_text(f"# d359 Google Contacts Sync ({account}) — Conflicts\n\n" + "\n".join(conflicts) + "\n")
     save_state(account, state)
     print(f"\nstate saved to {d / 'state.json'}")
@@ -450,7 +465,8 @@ def main() -> int:
                 ap.error(f"Unknown profile(s): {', '.join(sorted(missing))}")
             profiles = [p for p in profiles if p["slug"] in set(args.person)]
         try:
-            sync_account(account, Api(cred), profiles, args.apply, bool(args.person), args.create)
+            sync_account(account, Api(cred), profiles, args.apply, bool(args.person), args.create,
+                         account in AUTHORITY)
         except Exception as e:  # noqa: BLE001  one account failing must not stop the next
             print(f"✗ Google ({account}) failed: {e}", file=sys.stderr)
             status = 1

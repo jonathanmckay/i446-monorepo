@@ -1,7 +1,8 @@
 #!/bin/bash
 # Daily d359 <-> Apple Contacts sync on Ix (launchd com.jm.d359-contacts-sync,
-# config/launchd/), then d359 <-> Google Contacts (d359-google-sync.py, one
-# leg per Google account, 2026-12-17). The Google leg runs whatever the Apple
+# config/launchd/), then d359 <-> Google Contacts (d359-google-sync.py, JM's
+# personal Gmail, which is the source of truth there; 2026-12-17). --create:
+# d359 people missing from Gmail are added under its "d359" label. The Google leg runs whatever the Apple
 # leg did: it needs no Contacts (TCC) grant, and a Mac without a tmux server
 # must not stop it. Apple goes first so Google sees what Apple filled.
 # Daily since 2026-12-10: the Apple leg creates iCloud contacts for d359
@@ -31,8 +32,8 @@ if [ -f "$LAST_SUCCESS" ]; then
 fi
 
 run_google() {
-    log "google: running --apply"
-    output=$(python3 "$TOOLDIR/d359-google-sync.py" --apply 2>&1)
+    log "google: running --apply --create"
+    output=$(python3 "$TOOLDIR/d359-google-sync.py" --apply --create 2>&1)
     status=$?
     echo "$output" >> "$LOG"
     if [ "$status" -eq 0 ]; then

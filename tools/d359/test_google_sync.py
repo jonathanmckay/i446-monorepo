@@ -49,8 +49,8 @@ def profile(gs, slug="test-person-d359", title="Test Person d359", **channels):
     (gs.cs.D359_DIR / f"{slug}.md").write_text("---\n" + "\n".join(fm) + "\n---\nBody\n")
 
 
-def run(gs, api, apply=True, create=True):
-    return gs.sync_account("t", api, gs.cs.load_d359_profiles(), apply, False, create)
+def run(gs, api, apply=True, create=True, authority=False):
+    return gs.sync_account("t", api, gs.cs.load_d359_profiles(), apply, False, create, authority)
 
 
 def channels(gs, slug="test-person-d359"):
@@ -207,3 +207,25 @@ def test_creates_are_off_unless_asked_for(gs):
     api = FakeApi()
     run(gs, api, create=False)
     assert api.calls == [] and "test-person-d359" not in state(gs)
+
+
+def test_source_of_truth_account_wins_a_mismatch_and_a_conflict(gs):
+    """JM 2026-12-17: "jbm gmail should be the source of truth"."""
+    profile(gs, email="mine@x.com", phone="+15095550100")
+    people = [person("people/c1", "Test Person", emails=[{"value": "theirs@x.com", "type": "home"}])]
+    api = FakeApi(people)
+    run(gs, api, authority=True)
+    assert channels(gs)["email"] == "theirs@x.com"                 # first-link mismatch: Google's value
+    assert api.calls[0][3]["phoneNumbers"][0]["value"] == "+15095550100"   # blanks still fill the other way
+    assert "mine@x.com" in (gs.STATE_ROOT / "t" / "overruled.md").read_text()
+    # both sides then change the same field: Google's again
+    profile(gs, email="mine2@x.com", phone="+15095550100")
+    people[0]["emailAddresses"][0]["value"] = "theirs2@x.com"
+    people[0]["phoneNumbers"] = [{"value": "+15095550100", "type": "mobile", "metadata": {"source": {"type": "CONTACT"}}}]
+    run(gs, FakeApi(people), authority=True)
+    assert channels(gs)["email"] == "theirs2@x.com"
+    # a value missing in Google never blanks d359, authority or not
+    people[0]["phoneNumbers"] = []
+    api = FakeApi(people)
+    run(gs, api, authority=True)
+    assert channels(gs)["phone"] == "+15095550100" and api.calls[0][3]["phoneNumbers"][0]["value"] == "+15095550100"
