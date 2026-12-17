@@ -131,3 +131,33 @@ def test_page_script_parses(tmp_path):
     f.write_text("\n;\n".join(scripts), encoding="utf-8")
     r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
+
+
+def test_feed_card_text_is_capped_at_about_100_words(tmp_path):
+    """JM 2026-12-17: "each card should be limited in length - i.e. 100 words
+    or so, and I'd have to click in for more". The full story card splits the
+    100 words across its (up to three) bullets; Read opens the rest."""
+    import re
+    import shutil
+    import subprocess
+    import pytest
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node not installed")
+    page = jmreads.page("")
+    fns = re.search(r"const CARD_WORDS = 100;.*?(?=\nfunction storyHtml)", page, re.S).group(0)
+    assert "capWords(x.text" in page and "CARD_WORDS / Math.min(3, lead.length)" in page
+    f = tmp_path / "cap.js"
+    f.write_text(fns + """
+const w = n => Array.from({length: n}, (_, i) => 'w' + (i + 1)).join(' ');
+console.log(JSON.stringify([
+  capWords(w(38), 33) === w(38),                       // within the slack: whole
+  capWords(w(300), 33) === w(33) + '…',
+  capWords('It raised $1.2 billion, ' + w(300), 5) === 'It raised $1.2 billion, w1…',
+  [...capWords('财新报道市场下跌'.repeat(40), 33)].length,   // 33 words = 55 characters, plus the …
+  capWords('', 33) === '',
+]));
+""", encoding="utf-8")
+    r = subprocess.run([node, str(f)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [True, True, True, 56, True]

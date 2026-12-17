@@ -915,6 +915,31 @@ function vote(btn) {
       : next > 0 ? 'Saved · more like this tomorrow' : 'Saved · less like this tomorrow', 'ok'); })
     .catch(() => { it.vote = prev; paint(prev); say('Not saved (offline?) · try again', 'err'); });
 }
+// A feed card is about 100 words; the rest is behind Read (2026-12-17, JM:
+// "each card should be limited in length - i.e. 100 words or so, and I'd
+// have to click in for more"). Same count as the phone's ReadsExcerpt: a CJK
+// character is 0.6 of a word, and text within 20% of the limit is left whole.
+const CARD_WORDS = 100;
+function cutWords(text, limit) {
+  const cjk = /([\\u3040-\\u30ff\\u3400-\\u4dbf\\u4e00-\\u9fff\\uf900-\\ufaff])/;
+  let n = 0, out = '';
+  for (const tok of String(text || '').split(/(\\s+)/)) {
+    if (!tok.trim()) { out += tok; continue; }
+    let counted = false;
+    for (const part of tok.split(cjk)) {
+      if (!part) continue;
+      const w = cjk.test(part) ? 0.6 : (!counted && /[\\p{L}\\p{N}]/u.test(part) ? 1 : 0);
+      if (n + w > limit + 1e-9) return out.replace(/[\\s,;:，、；：—(（“"-]+$/, '') + '…';
+      if (w === 1) counted = true;
+      n += w; out += part;
+    }
+  }
+  return out;
+}
+function capWords(text, limit) {
+  text = String(text || '');
+  return cutWords(text, limit * 1.2) === text ? text : cutWords(text, limit);
+}
 function storyHtml(s) {
   return s.sections.map(sec => `<div${sec.rtl ? ' dir="rtl"' : ''} class="story-sec">
     <h4>${esc(sec.name)} <span class="muted">${esc(sec.sub)}</span></h4>` +
@@ -994,7 +1019,7 @@ cachedJSON('/api/reads').then(d => {   // offline-capable, mount-prefix aware (d
           <div class="head"><div class="who"><b>${esc(s.source)}</b> · ${esc(s.kind)}</div>
             <div class="when">${esc(ago(e.date))}</div></div>
           <div class="hl">${esc(s.title)}</div>
-          <ul class="story-bullets">${lead.slice(0, 3).map(x => `<li><b>${esc(x.title)}</b>${leadSec.lead ? '' : ' — '}${esc(x.text.split(/\\n\\s*\\n/)[0])}${x.key ? thumbs(s.id, x) : ''}</li>`).join('')}</ul>
+          <ul class="story-bullets">${lead.slice(0, 3).map(x => `<li><b>${esc(x.title)}</b>${leadSec.lead ? '' : ' — '}${esc(capWords(x.text.split(/\\n\\s*\\n/)[0], Math.floor(CARD_WORDS / Math.min(3, lead.length))))}${x.key ? thumbs(s.id, x) : ''}</li>`).join('')}</ul>
           <div class="links">${read}<span class="muted">${lead.length > 3 ? `+${lead.length - 3} more` : ''}${others ? ' · ' + others : ''}</span></div>
         </div>
       </div>`;

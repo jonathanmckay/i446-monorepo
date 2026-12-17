@@ -278,7 +278,10 @@ struct ReadsView: View {
     }
 }
 
-/// One item: mono header, serif title, full text, thumbs, optional link.
+/// One item: mono header, serif title, the first ~100 words, thumbs, optional
+/// link. A longer item opens whole in a sheet (2026-12-17, JM: "each card
+/// should be limited in length - i.e. 100 words or so, and I'd have to click
+/// in for more").
 private struct CardView: View {
     let card: ReadsCard
     /// nil when the item has no key (cannot be voted on).
@@ -288,7 +291,8 @@ private struct CardView: View {
     /// The feed's visible height. No card is taller (2026-12-11, JM: "No
     /// card in the feed should be longer than the iphone screen - If that's
     /// the case I would need to click in to get the full content"): longer
-    /// content is clipped with a fade and opens whole in a sheet.
+    /// content is clipped with a fade and opens whole in a sheet. Since the
+    /// 100-word cut (12-17) this only catches a card of many short lines.
     var maxHeight: CGFloat = .infinity
     let onVote: (String, Int) -> Void
     @State private var contentHeight: CGFloat = 0
@@ -304,10 +308,11 @@ private struct CardView: View {
 
     /// A vocab card shows its answer once revealed or once marked got-it.
     private var showText: Bool { !card.vocab || revealed || vote == 1 }
+    private var excerpt: (text: String, cut: Bool) { ReadsExcerpt.cut(card.item.text) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            content
+            content(full: false)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(GeometryReader { g in
                     Color.clear.preference(key: CardHeightKey.self, value: g.size.height)
@@ -330,6 +335,15 @@ private struct CardView: View {
                         .environment(\.layoutDirection, .leftToRight)
                     }
                 }
+            // Cut by words but not by height: the overlay's "more" is absent.
+            if showText && excerpt.cut && !overflows {
+                Button { showFull = true } label: {
+                    Text("more ↓").font(Theme.monoSmall).foregroundStyle(Theme.accent)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
+                }
+                .buttonStyle(.plain)
+                .environment(\.layoutDirection, .leftToRight)
+            }
             buttonRow
         }
         .multilineTextAlignment(.leading)
@@ -339,12 +353,13 @@ private struct CardView: View {
         .padding(16)
         .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .sheet(isPresented: $showFull) {
-            FullCardView(card: card) { content }
+            FullCardView(card: card) { content(full: true) }
         }
     }
 
-    /// Header, title and (unless a hidden vocab answer) the text.
-    @ViewBuilder private var content: some View {
+    /// Header, title and (unless a hidden vocab answer) the text: the excerpt
+    /// in the feed, all of it in the sheet.
+    @ViewBuilder private func content(full: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(card.header).font(Theme.monoSmall).foregroundStyle(Theme.dim).lineLimit(1)
                 .environment(\.layoutDirection, .leftToRight)
@@ -355,7 +370,7 @@ private struct CardView: View {
                     .foregroundStyle(Theme.fg)
             }
             if showText {
-                ForEach(Array(paragraphs(card.item.text).enumerated()), id: \.offset) { _, p in
+                ForEach(Array(paragraphs(full ? card.item.text : excerpt.text).enumerated()), id: \.offset) { _, p in
                     Text(p).font(bodyFont).lineSpacing(4).foregroundStyle(Theme.fg.opacity(0.92))
                 }
             }

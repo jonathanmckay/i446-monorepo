@@ -126,6 +126,14 @@ python3 ~/i446-monorepo/tools/did/agent_claims.py done            # every task t
 python3 ~/i446-monorepo/tools/did/agent_claims.py done <task id>  # just one
 ```
 
+Before running `done`, put the proof at the top of the task's description
+(JM 2026-12-17: "when a task is marked as done, when possible there is a link
+to the proof so that I can verify it"): one dated line,
+`**12-17 done:** [proof](<link>)`, above what is already there. Link the
+result (sent email thread, `obsidian://` note, commit or PR, live page); where
+nothing can be linked, name the one command or place to look. Description,
+never only a comment. Rules: `~/vault/g245/task-style-guide.md`, Agents.
+
 Never complete the Todoist task yourself; ✅ means "agent thinks it's done",
 JM's ⌥↵ is the real close. Fanning work out to subagents? Claim each task they
 own with `agent_claims.py claim --also "<task>"` (keeps this session's other

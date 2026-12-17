@@ -751,4 +751,32 @@ do {
     check(!rows[1].logged && rows[3].running && rows.count == 4, "apply never mutates its input")
 }
 
+// jm reads: a feed card is about 100 words; the rest opens on a tap (2026-12-17).
+do {
+    let word = { (n: Int) in (1...n).map { "w\($0)" }.joined(separator: " ") }
+    eq(ReadsExcerpt.count("It raised $1.2 billion, don't ask — why."), 7, "words: $1.2 and don't are one each, a dash none")
+    eq(ReadsExcerpt.count("股价下跌。"), 2.4, "CJK: 0.6 a character, punctuation free")
+    // Within the slack: whole, no tap.
+    let near = ReadsExcerpt.cut(word(115))
+    check(!near.cut && near.text == word(115), "115 words are shown whole")
+    // No sentence end: cut at the word, with an ellipsis.
+    let long = ReadsExcerpt.cut(word(300))
+    check(long.cut && long.text == word(100) + "…", "300 words cut to 100 + …")
+    // A sentence closing in the last quarter ends the card, with no ellipsis.
+    let s = ReadsExcerpt.cut(word(90) + ". " + word(200))
+    check(s.cut && s.text == word(90) + ".", "ends at the sentence at word 90")
+    // "$1.2 billion" is not a sentence end; an early full stop is too far back.
+    let money = ReadsExcerpt.cut(word(20) + ". " + word(70) + " $1.2 billion " + word(200))
+    check(money.cut && money.text.hasSuffix("…") && money.text.contains("$1.2 billion"), "no cut inside $1.2")
+    // Chinese: about 165 characters, ending on 。 when one is near.
+    let zh = String(repeating: "财新报道市场下跌。", count: 40)
+    let z = ReadsExcerpt.cut(zh)
+    // 20 sentences of 8 characters = 96 words; the 。 are free, so 180 in all.
+    check(z.cut && z.text.hasSuffix("。") && z.text.count == 180, "CJK cut at 20 sentences: \(z.text.count)")
+    // Line breaks before the cut survive; trailing ones do not.
+    let para = ReadsExcerpt.cut(word(50) + "\n" + word(49) + "\n" + word(100))
+    check(para.cut && para.text.contains("\n") && !para.text.hasSuffix("\n…"), "paragraph break kept")
+    eq(ReadsExcerpt.cut("").text, "", "empty")
+}
+
 if failures == 0 { print("CoreCheck: all checks passed") } else { print("CoreCheck: \(failures) failure(s)"); exit(1) }
