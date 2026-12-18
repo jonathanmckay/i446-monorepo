@@ -27,6 +27,11 @@ Endpoints (all but /healthz require `Authorization: Bearer <device token>`):
   POST /brief/feedback     {story, key, vote: 1|-1|0}: thumbs on one brief
                            item, appended to the jmreads feedback ledger
                            (last entry per story+key wins)
+  POST /brief/anki/session ten due Anki cards as plain text (front, back, the
+                           interval each grade gives), after an AnkiWeb sync
+  POST /brief/anki/answer  {id, grade: 1-4, ms}: grade one handed-out card;
+                           200 {"ok": false, "why"} when Anki skips it
+  POST /brief/anki/finish  sync the grades up to AnkiWeb
 
 Tokens: ~/.config/vault-mobile/tokens.json  {"<device>": "<hex>"}; mint with
 `python3 server.py token <device>`; revoke by deleting the entry. Compare is
@@ -61,6 +66,7 @@ from merge3 import drop_delivered, merge3  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jmreads-brief"))
 import feed_policy  # noqa: E402  (jm reads: hidden sources + per-source daily card cap, 2026-12-17)
+import anki_link  # noqa: E402  (jm reads: Anki cards in the phone feed, 2026-12-18; stdlib-only at import)
 
 VAULT = Path(os.environ.get("VAULT_MOBILE_VAULT", Path.home() / "vault"))
 TOKENS_FILE = Path(os.environ.get("VAULT_MOBILE_TOKENS", Path.home() / ".config" / "vault-mobile" / "tokens.json"))
@@ -819,6 +825,39 @@ def brief_feedback():
         with f.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     return jsonify({"ok": True})
+
+
+ANKI_RATE_PER_MIN = 60
+
+
+@app.route("/brief/anki/<cmd>", methods=["POST"])
+def brief_anki(cmd):
+    """Anki review in the phone feed (2026-12-18, JM: "I still don't see anki
+    cards in my jm-reads feed"; 12-17 put them on the web page only). The same
+    three anki_link commands as the dashboard's /jmreads/anki. The phone draws
+    native text, so the cards go out as plain text, not their HTML. POST only:
+    all three write. A skipped card is a 200 with ok false; 502 means
+    anki_link itself failed."""
+    if not _rate_ok(f"anki:{g.device}", ANKI_RATE_PER_MIN):
+        abort(429)
+    j = request.get_json(silent=True) or {}
+    if cmd == "session":
+        ok, out = anki_link.call("session", "10")
+        if ok:
+            out = {"sync": out.get("sync"), "due": out.get("due"),
+                   "cards": [{"id": str(c["id"]), "front": c.get("front_text") or "", "back": c.get("back_text") or "",
+                              "next": [str(x) for x in c.get("next") or []]} for c in out.get("cards") or []]}
+    elif cmd == "answer":
+        cid, grade, ms = str(j.get("id") or ""), j.get("grade"), j.get("ms")
+        if not cid.isdigit() or isinstance(grade, bool) or grade not in (1, 2, 3, 4):
+            return jsonify({"ok": False, "why": "need id and grade 1-4"}), 400
+        ms = int(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0 else 0
+        ok, out = anki_link.call("answer", cid, str(grade), str(ms))
+    elif cmd == "finish":
+        ok, out = anki_link.call("finish")
+    else:
+        return jsonify({"error": "unknown command"}), 404
+    return jsonify(out), (200 if ok else 502)
 
 
 @app.errorhandler(401)

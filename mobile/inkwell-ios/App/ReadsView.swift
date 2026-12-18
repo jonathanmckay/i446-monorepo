@@ -12,6 +12,7 @@ import InkwellCore
 /// (JM: "I want just a newsfeed with cards"), no tabs. Links only where an
 /// item carries a `url` (the poem's licensed page). The last good payload is
 /// kept on disk, so the reader opens offline too.
+/// Since 2026-12-18 an Anki card leads the feed (AnkiStore, AnkiCardView).
 
 struct BriefStory: Decodable, Identifiable, Hashable {
     /// `key` is made by the server (a hash of title + text); the app only
@@ -171,6 +172,120 @@ final class ReadsStore: ObservableObject {
     }
 }
 
+/// One due Anki card as plain text: vault-mobile `POST /brief/anki/session`
+/// strips the card's HTML on Ix. `next` is the interval each of the four
+/// grades would give ("<10m", "4d", ...).
+struct AnkiCard: Decodable, Identifiable, Hashable {
+    let id: String
+    let front: String
+    let back: String
+    let next: [String]
+}
+
+/// Anki in the feed (2026-12-18, JM: "I still don't see anki cards in my
+/// jm-reads feed"; the 12-17 work reached the web page only). Ten due cards
+/// from the headless AnkiWeb-synced collection on Ix, graded through Anki's
+/// own scheduler (tools/jmreads-brief/anki_link.py), so a grade here is the
+/// same as one in AnkiMobile.
+///
+/// A session is fetched when the feed first shows and at most every ten
+/// minutes after, and never while cards are still held: a reload of the brief
+/// must not swap the card under JM's thumb. Each grade is sent as it is made;
+/// `finish` syncs them up after the tenth card or when the app is left.
+@MainActor
+final class AnkiStore: ObservableObject {
+    @Published var cards: [AnkiCard] = []
+    @Published var index = 0
+    @Published var revealed = false
+    @Published var loading = false
+    @Published var busy = false
+    @Published var due = 0
+    /// One line under the card: a skipped card, the session's tally, an error.
+    @Published var note = ""
+    private var done = 0
+    private var unsynced = 0
+    private var shownAt = Date()
+    private var lastStart: Date?
+
+    var current: AnkiCard? { index < cards.count ? cards[index] : nil }
+
+    private struct Session: Decodable { let cards: [AnkiCard]?; let due: Int?; let error: String? }
+    private struct Reply: Decodable { let ok: Bool?; let why: String?; let error: String? }
+
+    /// The sync behind `session` and `finish` takes seconds and queues behind
+    /// the web page's calls, so those wait far longer than the brief's 15 s.
+    private func post(_ cmd: String, _ body: [String: Any] = [:], timeout: TimeInterval) async -> Data? {
+        let url = URL(string: "https://\(InkwellConfig.funnelHost):\(InkwellConfig.funnelPort)/vault/brief/anki/" + cmd)!
+        var req = URLRequest(url: url, timeoutInterval: timeout)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let tok = InkwellConfig.bearer(for: url) { req.setValue("Bearer " + tok, forHTTPHeaderField: "Authorization") }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        return try? await URLSession.shared.data(for: req).0
+    }
+
+    /// `auto` is the feed asking on its own (first show, back to foreground);
+    /// a tap on "review 10" always fetches.
+    func start(auto: Bool = false) async {
+        guard !loading, current == nil else { return }
+        if auto, let t = lastStart, Date().timeIntervalSince(t) < 600 { return }
+        lastStart = Date()
+        loading = true
+        defer { loading = false }
+        guard let data = await post("session", timeout: 90),
+              let s = try? JSONDecoder().decode(Session.self, from: data) else {
+            if !auto || note.isEmpty { note = "could not reach Anki on Ix" }
+            return
+        }
+        if let e = s.error { note = e; return }
+        due = s.due ?? 0
+        cards = s.cards ?? []
+        index = 0; revealed = false; done = 0
+        note = cards.isEmpty ? "nothing due" : ""
+        shownAt = Date()
+    }
+
+    func reveal() {
+        guard current != nil, !revealed else { return }
+        revealed = true
+    }
+
+    /// 1 again, 2 hard, 3 good, 4 easy. A card Anki will not take (graded
+    /// elsewhere meanwhile, or the reply was lost) is skipped, never retried:
+    /// `answer` is one grade per hand-out.
+    func grade(_ g: Int) async {
+        guard let c = current, revealed, !busy else { return }
+        busy = true
+        let ms = Int(Date().timeIntervalSince(shownAt) * 1000)
+        let reply = await post("answer", ["id": c.id, "grade": g, "ms": ms], timeout: 30)
+            .flatMap { try? JSONDecoder().decode(Reply.self, from: $0) }
+        if reply?.ok == true {
+            done += 1; unsynced += 1; due = max(0, due - 1); note = ""
+            Platform.haptic(.key)
+        } else {
+            note = "last card skipped: " + (reply?.why ?? reply?.error ?? "not saved")
+        }
+        busy = false
+        index += 1; revealed = false; shownAt = Date()
+        if current == nil { await finish(sessionOver: true) }
+    }
+
+    /// Sync the grades up. Also called when the app is left mid-session, so
+    /// they do not sit on Ix while AnkiMobile reviews the same cards.
+    func finish(sessionOver: Bool = false) async {
+        let skipped = note
+        var tail = ""
+        if unsynced > 0 {
+            let sent = unsynced
+            let ok = await post("finish", timeout: 90)
+                .flatMap { try? JSONDecoder().decode(Reply.self, from: $0) }.map { $0.error == nil } ?? false
+            if ok { unsynced = max(0, unsynced - sent) }
+            tail = ok ? " · synced to AnkiWeb" : " · sync failed; the grades go up with the next session"
+        }
+        if sessionOver { note = "\(done) reviewed" + tail + (skipped.isEmpty ? "" : " · " + skipped) }
+    }
+}
+
 /// One item of one story, flattened for the feed. `voteKey` is the item key
 /// the server made; votes stay keyed story.id + "|" + key.
 struct ReadsCard: Identifiable {
@@ -232,6 +347,8 @@ struct ReadsView: View {
     @ObservedObject var store: ReadsStore
     var onSettings: () -> Void
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var anki = AnkiStore()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -260,6 +377,7 @@ struct ReadsView: View {
                 GeometryReader { geo in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
+                        AnkiCardView(store: anki)   // leads the feed, as on the web page
                         ForEach(ReadsDay.feed(store.stories)) { day in
                             dayDivider(day.label)
                             ForEach(day.cards) { card in
@@ -280,6 +398,10 @@ struct ReadsView: View {
             }
         }
         .background(Theme.bg)
+        .task { await anki.start(auto: true) }
+        .onChange(of: phase) { _, p in
+            Task { if p == .active { await anki.start(auto: true) } else { await anki.finish() } }
+        }
     }
 
     private func dayDivider(_ label: String) -> some View {
@@ -445,6 +567,87 @@ private struct CardView: View {
 
     private func paragraphs(_ s: String) -> [String] {
         s.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}
+
+/// The Anki card: the front, a tap (or "reveal") for the back, then the four
+/// grades with the interval each gives. It advances in place through the
+/// session's ten cards and ends on a tally with "review 10" for the next ten.
+private struct AnkiCardView: View {
+    @ObservedObject var store: AnkiStore
+    private static let grades = ["again", "hard", "good", "easy"]
+
+    private var header: String {
+        guard store.current != nil else { return "Anki" }
+        return "Anki · \(store.index + 1)/\(store.cards.count) · \(store.due) due"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(header).font(Theme.monoSmall).foregroundStyle(Theme.dim).lineLimit(1)
+            if let card = store.current {
+                face(store.revealed ? card.back : card.front)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { store.reveal() } }
+                if store.revealed {
+                    gradeRow(card)
+                } else {
+                    Button("reveal") { withAnimation(.easeOut(duration: 0.15)) { store.reveal() } }
+                        .buttonStyle(.plain).font(Theme.monoSmall).foregroundStyle(Theme.accent)
+                        .padding(.top, 2)
+                }
+            } else if store.loading {
+                Text("syncing with AnkiWeb…").font(Theme.monoSmall).foregroundStyle(Theme.dim)
+            } else {
+                Button("review 10") { Task { await store.start() } }
+                    .buttonStyle(.plain).font(Theme.monoSmall).foregroundStyle(Theme.accent)
+            }
+            if !store.note.isEmpty {
+                Text(store.note).font(Theme.monoSmall).foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    /// The first line is the word (alone on the front, with its gloss on the
+    /// back); the rest is the sentence and the note's fields.
+    @ViewBuilder private func face(_ text: String) -> some View {
+        let lines = text.components(separatedBy: "\n")
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                Text(line)
+                    .font(.system(size: i == 0 ? (store.revealed ? 22 : 30) : 17,
+                                  weight: i == 0 ? .semibold : .regular, design: .serif))
+                    .lineSpacing(4)
+                    .foregroundStyle(i == 0 ? Theme.fg : Theme.fg.opacity(0.92))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func gradeRow(_ card: AnkiCard) -> some View {
+        HStack(spacing: 8) {
+            ForEach(0..<4, id: \.self) { n in
+                Button { Task { await store.grade(n + 1) } } label: {
+                    VStack(spacing: 2) {
+                        Text(Self.grades[n]).font(Theme.monoSmall).foregroundStyle(Theme.accent)
+                        Text(n < card.next.count ? card.next[n] : " ").font(Theme.monoSmall).foregroundStyle(Theme.dim)
+                    }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .disabled(store.busy)
+        .opacity(store.busy ? 0.5 : 1)
+        .padding(.top, 2)
     }
 }
 

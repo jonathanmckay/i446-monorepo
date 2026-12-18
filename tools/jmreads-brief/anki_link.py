@@ -29,8 +29,10 @@ Usage: anki_link.py login | sync | status | session [N] | answer ID GRADE [MS] |
 """
 from __future__ import annotations
 
+import html
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -160,6 +162,18 @@ def _plain(label: str) -> str:
     return "".join(ch for ch in label if ch not in "\u2068\u2069")   # bidi isolates
 
 
+def plain(card_html: str) -> str:
+    """A rendered card as plain text, one line per <br>/block/<hr>, for the
+    phone feed, which draws native text and no web view (2026-12-18). Styles,
+    scripts and [sound:] tags go; so would an image, but no due card has one."""
+    s = re.sub(r"(?is)<(style|script)\b.*?</\1\s*>", "", card_html)
+    s = re.sub(r"\[sound:[^\]]*\]", "", s)
+    s = re.sub(r"\s+", " ", s)                       # source newlines are not breaks
+    s = re.sub(r"(?i)<br\s*/?>|</(?:div|p|li|tr|h[1-6])\s*>|<hr\b[^>]*>", "\n", s)
+    s = html.unescape(re.sub(r"<[^>]+>", "", s))
+    return "\n".join(ln.strip() for ln in s.split("\n") if ln.strip())
+
+
 def session(n: int = SESSION_SIZE) -> dict:
     col = _open()
     try:
@@ -168,7 +182,9 @@ def session(n: int = SESSION_SIZE) -> dict:
         cards, issued = [], {}
         for qc in q.cards:
             c = col.get_card(qc.card.id)
-            cards.append({"id": str(c.id), "front": c.question(), "back": c.answer(),
+            front, back = c.question(), c.answer()
+            cards.append({"id": str(c.id), "front": front, "back": back,
+                          "front_text": plain(front), "back_text": plain(back),
                           "next": [_plain(x) for x in col.sched.describe_next_states(qc.states)]})
             issued[str(c.id)] = c.mod
         SESSION_FILE.write_text(json.dumps(issued))
@@ -206,6 +222,24 @@ def answer(card_id: str, grade: int, ms: int = 0) -> dict:
         return {"ok": True, "left": len(issued)}
     finally:
         col.close()
+
+
+def call(*args: str, timeout: float = 120):
+    """Run one command of this file as a subprocess (it re-execs into the venv
+    whatever python the caller is) and return (ok, its JSON or {"error": ...}).
+    For servers on the system python: vault-mobile's /brief/anki."""
+    try:
+        r = subprocess.run([sys.executable, str(Path(__file__).resolve()), *args], capture_output=True,
+                           text=True, encoding="utf-8", timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return False, {"error": f"anki_link did not finish ({type(e).__name__})"}
+    if r.returncode != 0:
+        tail = (r.stderr or r.stdout).strip().splitlines()
+        return False, {"error": tail[-1] if tail else "anki_link failed"}
+    try:
+        return True, json.loads(r.stdout)
+    except ValueError:
+        return False, {"error": "anki_link returned no JSON"}
 
 
 if __name__ == "__main__":

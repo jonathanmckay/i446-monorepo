@@ -616,3 +616,55 @@ def test_brief_feedback_rejects_bad_input(vault, tmp_path):
     assert c.post("/brief/feedback", json={"story": "techmeme-1999-01-01", "key": key, "vote": 1}).status_code == 404
     assert c.post("/brief/feedback", json={"story": sid, "key": "0" * 12, "vote": 1}).status_code == 404
     assert not server.feedback_file().exists()
+
+
+# --- /brief/anki (2026-12-18): Anki cards in the phone feed; anki_link stubbed
+
+
+@pytest.fixture
+def anki(vault, client, monkeypatch):
+    _, server = vault
+    calls = []
+    replies = {"session": (True, {"sync": "in sync", "due": 3, "cards": [
+                   {"id": "7", "front": "<b>f</b>", "back": "<b>b</b>", "front_text": "f", "back_text": "b\nmore",
+                    "next": ["1m", "6m", "10m", "3d"]}]}),
+               "answer": (True, {"ok": True, "left": 0}), "finish": (True, {"sync": "merged"})}
+    monkeypatch.setattr(server.anki_link, "call", lambda *a, **k: (calls.append(a), replies[a[0]])[1])
+    return client, calls, replies, server
+
+
+def test_anki_session_goes_out_as_plain_text_then_answer_and_finish(anki):
+    c, calls, _, _ = anki
+    got = c.post("/brief/anki/session").get_json()
+    assert got == {"sync": "in sync", "due": 3,
+                   "cards": [{"id": "7", "front": "f", "back": "b\nmore", "next": ["1m", "6m", "10m", "3d"]}]}
+    assert c.post("/brief/anki/answer", json={"id": "7", "grade": 3, "ms": 4200.0}).get_json() == {"ok": True, "left": 0}
+    assert c.post("/brief/anki/finish").get_json() == {"sync": "merged"}
+    assert calls == [("session", "10"), ("answer", "7", "3", "4200"), ("finish",)]
+
+
+def test_anki_needs_a_token_and_post(anki):
+    c, calls, _, server = anki
+    for cmd in ("session", "answer", "finish"):
+        assert c.get(f"/brief/anki/{cmd}").status_code == 405
+        assert server.app.test_client().post(f"/brief/anki/{cmd}").status_code == 401
+    assert c.post("/brief/anki/upload").status_code == 404
+    assert calls == []
+
+
+@pytest.mark.parametrize("body", [{}, {"id": "7"}, {"id": "7", "grade": 5}, {"id": "7", "grade": True},
+                                  {"id": "7; rm", "grade": 3}, {"id": "7", "grade": "3"}])
+def test_anki_malformed_answer_never_reaches_anki(anki, body):
+    c, calls, _, _ = anki
+    assert c.post("/brief/anki/answer", json=body).status_code == 400
+    assert calls == []
+
+
+def test_anki_skip_is_200_and_a_failed_anki_link_is_502(anki):
+    c, _, replies, _ = anki
+    replies["answer"] = (True, {"ok": False, "why": "card changed since it was handed out"})
+    r = c.post("/brief/anki/answer", json={"id": "7", "grade": 1})
+    assert r.status_code == 200 and r.get_json()["ok"] is False
+    replies["session"] = (False, {"error": "anki_link: not logged in; run `anki_link.py login`"})
+    r = c.post("/brief/anki/session")
+    assert r.status_code == 502 and "not logged in" in r.get_json()["error"]
