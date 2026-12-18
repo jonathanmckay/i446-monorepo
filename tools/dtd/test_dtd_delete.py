@@ -65,6 +65,24 @@ def test_delete_failure_keeps_cache_row(tmp_path, monkeypatch):
     assert [t["id"] for t in json.loads(cache.read_text())["tasks"]] == ["6a", "6b"]
 
 
+def test_failing_delete_never_writes_the_real_new_notes(tmp_path, monkeypatch):
+    """6jCMHJhFcx7CPf46: the test above, run 2026-12-17 10:20, wrote "dtd error
+    ...: web POST /api/delete -> 502  (Todoist HTTP 500)" into the real
+    new-notes through dtd's after_request hook, and it was filed as a bug.
+    conftest.py now points error_notes at a temp dir for every dtd test."""
+    import error_notes
+    home = Path.home()
+    assert home / "vault" not in error_notes.NEW_NOTES.parents
+    assert home / ".local" not in error_notes.STATE.parents
+
+    def boom(req):
+        raise urllib.error.HTTPError(req.full_url, 500, "err", {}, None)
+    _setup(tmp_path, monkeypatch, boom)
+    assert dtd.app.test_client().post("/api/delete", json={"id": "6b"}).status_code == 502
+    # the hook did fire; its line went to the temp file
+    assert "web POST /api/delete -> 502  (Todoist HTTP 500)" in error_notes.NEW_NOTES.read_text()
+
+
 def test_delete_needs_id(tmp_path, monkeypatch):
     _, calls = _setup(tmp_path, monkeypatch, lambda req: _Resp(b""))
     r = dtd.app.test_client().post("/api/delete", json={})
