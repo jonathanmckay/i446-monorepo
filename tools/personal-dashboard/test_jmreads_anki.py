@@ -65,3 +65,11 @@ def test_page_carries_the_review_block_with_a_script_less_iframe():
     assert 'id="ankiStart"' in html and "/jmreads/anki/" in html
     assert 'sandbox="allow-same-origin"' in html and "allow-scripts" not in html
     assert "ev.repeat" in html and "INPUT|TEXTAREA" in html      # typing in the draft box never grades a card
+
+
+def test_the_first_card_loads_itself_but_keys_wait_for_a_click():
+    """2026-12-18: the session starts on page load, so space (page scroll)
+    must not reveal and grade a card until JM has clicked on it."""
+    html = jmreads.page("")
+    assert "\nankiStart();\n" in html
+    assert "!ANKI.active || !ANKI.keys" in html and "ANKI.keys = true" in html

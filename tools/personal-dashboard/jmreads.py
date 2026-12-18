@@ -1161,7 +1161,7 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeView(
 // Anki (2026-12-17): ten due cards, graded through Anki's own scheduler on Ix
 // and synced to AnkiWeb. The card renders in a script-less iframe under a
 // click cover, so all input stays with this page.
-const ANKI = {cards: [], i: 0, shown: false, busy: false, t0: 0, done: 0, active: false, note: ''};
+const ANKI = {cards: [], i: 0, shown: false, busy: false, t0: 0, done: 0, active: false, note: '', keys: false};
 const ANKI_GRADES = ['Again', 'Hard', 'Good', 'Easy'];
 function ankiPost(path, body) {
   return fetch(PREFIX + '/jmreads/anki/' + path, {method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -1215,13 +1215,14 @@ function ankiGrade(g) {
   });
 }
 document.getElementById('anki').addEventListener('click', ev => {
+  ANKI.keys = true;   // a click on the card is what arms space / 1-4
   if (ev.target.closest('#ankiStart')) return ankiStart();
   if (ev.target.closest('#ankiShow, #ankiCover')) return ankiShow();
   const g = ev.target.closest('.anki-grades button');
   if (g) ankiGrade(Number(g.dataset.g));
 });
 document.addEventListener('keydown', ev => {
-  if (!ANKI.active || ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (!ANKI.active || !ANKI.keys || ev.repeat || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   if (/^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName) || document.querySelector('.show#draftDlg, .show#viewDlg')) return;
   if (ev.key === ' ' || ev.key === 'Enter') {
     ev.preventDefault();
@@ -1229,6 +1230,10 @@ document.addEventListener('keydown', ev => {
   }
   if (ANKI.shown && '1234'.includes(ev.key)) { ev.preventDefault(); ankiGrade(Number(ev.key)); }
 });
+// The first due card shows on load (2026-12-18, JM: "I didn't see it on web
+// either": a row with a button did not read as a card). Keys stay unarmed
+// until a click on it, so space still scrolls the page and grades nothing.
+ankiStart();
 
 cachedJSON('/api/reads').then(d => {   // offline-capable, mount-prefix aware (dashboard.py shared head, 2026-11-12)
   // Currently reading
