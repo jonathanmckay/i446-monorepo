@@ -232,6 +232,10 @@ class Tabs:
         # that sheet; (None, None) falls back to them.
         self.row_source = None
         self.book_through: dict = {}
+        # {sheet name: (snapshot mtime, book "through")} when the rows around
+        # today were last repainted from row_source: once per snapshot and per
+        # book write, not on every tick
+        self._others_at: dict = {}
         # callable(habit name) -> bool: the habit is delayed (its card pushed
         # past today, or snoozed in dtd to later today), so 0n's today row
         # does not list it as missing, the same as janus's habit strip (JM
@@ -372,6 +376,12 @@ class Tabs:
                  if c in sh["cols"] and not (v == "" and row[sh["cols"].index(c)][0] == "")}
         changed = bool(paint and neon_grid.overlay(sh, paint, zeros=True))
         through = through or ""
+        at = (self.snap_mtime, through)
+        if self._others_at.get(sh["name"]) != at:
+            # a write to another day (or one that moves another day's cells)
+            self._others_at[sh["name"]] = at
+            if neon_grid.repaint_others(sh, self.row_source):
+                changed = True
         if self.book_through.get(sh["name"]) != through:
             self.book_through[sh["name"]] = through
             changed = True

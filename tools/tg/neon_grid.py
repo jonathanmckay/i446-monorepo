@@ -47,6 +47,7 @@ from pathlib import Path
 SRC = Path.home() / "Library" / "CloudStorage" / "OneDrive-Personal" / "vault-excel" / "Neon分v12.2.xlsx"
 OUT = Path.home() / ".cache" / "janus" / "neon-grid.json"
 VERSION = 18
+OTHERS_BEFORE, OTHERS_AFTER = 35, 7    # rows around today that keep a repaint recipe (live["others"])
 
 # Per-sheet view settings. Neon has no usable freeze panes (only 0s897 has
 # one, and openpyxl reports its scroll position, not the split), so the pinned
@@ -763,8 +764,8 @@ def build_sheet(ws, wsv, theme: list, today: dt.date, week_label: str = "") -> d
     # saved workbook (see overlay()): per column, the number format, the
     # static style and the conditional rules of that one cell.
     live = None
-    if today_row is not None:
-        rr = rows[today_row]
+
+    def row_recipe(rr):
         recipe = {}
         for c in cols:
             if (rr, c) in anchor or c in col_style:
@@ -777,7 +778,35 @@ def build_sheet(ws, wsv, theme: list, today: dt.date, week_label: str = "") -> d
             recipe[get_column_letter(c)] = {
                 "fmt": numfmt, "base": [bg, fg, bold, halign],
                 "rules": [list(x) for x in sorted(cell_rules, key=lambda x: x[0])]}
-        live = {"row": today_row, "excel_row": rr, "cells": recipe, "recolor": recolor}
+        return recipe
+
+    if today_row is not None:
+        rr = rows[today_row]
+        recipe = row_recipe(rr)
+        # The rows around today repaint the same way (a backdated /ate or
+        # "+10 hcbp yesterday" used to wait for Excel's next save, 2026-12-18).
+        # Each keeps only the columns whose recipe is not today's: a number
+        # format can carry the weekday, so today's recipe alone paints wrong.
+        # A differing recipe is an index into live["recipes"] (a few dozen
+        # distinct ones cover every row), None where the row has none (a merge).
+        others, recipes, recipe_ix = {}, [], {}
+        for i in range(max(0, today_row - OTHERS_BEFORE), min(len(rows), today_row + OTHERS_AFTER + 1)):
+            r = rows[i]
+            if i == today_row or r <= header_n:
+                continue
+            rec = row_recipe(r)
+            delta = {k: None for k in recipe if k not in rec}
+            for k, v in rec.items():
+                if recipe.get(k) == v:
+                    continue
+                key = json.dumps(v, sort_keys=True)
+                if key not in recipe_ix:
+                    recipe_ix[key] = len(recipes)
+                    recipes.append(v)
+                delta[k] = recipe_ix[key]
+            others[str(r)] = {"row": i, "cells": delta}
+        live = {"row": today_row, "excel_row": rr, "cells": recipe, "recolor": recolor,
+                "others": others, "recipes": recipes}
     tab = None
     try:
         tab = resolve_color(ws.sheet_properties.tabColor, theme)
@@ -827,7 +856,12 @@ def split_sheet(full: dict, parts: list) -> list:
         today = ridx.index(full["today_row"]) if full["today_row"] in ridx else None
         live = None
         if today is not None and full.get("live") and full["live"]["row"] == full["today_row"]:
-            live = dict(full["live"], row=today)
+            hdr = min(len(rows), p.get("header_rows", full["header_rows"]))
+            pos = {i: k for k, i in enumerate(ridx)}
+            # a new dict per part: the parts must not share (and remap) one
+            others = {er: dict(o, row=pos[o["row"]]) for er, o in (full["live"].get("others") or {}).items()
+                      if pos.get(o["row"], -1) >= hdr}
+            live = dict(full["live"], row=today, others=others)
         out.append({"name": p["name"], "source": full["name"], "tab": full["tab"],
                     "header_rows": min(len(rows), p.get("header_rows", full["header_rows"])),
                     "frozen_cols": frozen, "today_row": today, "cols": cols,
@@ -863,21 +897,31 @@ def paint(value, fmt: str, base: list, rules: list, width: int, recolor: dict | 
     return ("" if st[4] else format_value(value, fmt, width)), list(st[:4])
 
 
-def overlay(sheet: dict, values: dict, zeros: bool = False) -> int:
+def overlay(sheet: dict, values: dict, zeros: bool = False, excel_row: int | None = None) -> int:
     """Repaint today's row of `sheet` in place with fresher `values`
     ({column letter: number or text}), re-running each cell's format and
     colour rules. Columns the sheet has no recipe for are ignored. Returns
     cells changed. `zeros`: the values are actual writes, so a 0 (or a
     cleared "") is painted even where the workbook shows a blank; without it
-    a 0 is a derived total and a blank cell stays blank."""
+    a 0 is a derived total and a blank cell stays blank. `excel_row`: repaint
+    that row instead, one of live["others"]; a row with no recipe changes
+    nothing."""
     live = sheet.get("live")
     if not live or not values:
         return 0
-    row = sheet["rows"][live["row"]]
+    at, cells = live["row"], live["cells"]
+    if excel_row is not None and excel_row != live.get("excel_row"):
+        other = (live.get("others") or {}).get(str(excel_row))
+        if other is None:
+            return 0
+        table = live.get("recipes") or []
+        at, cells = other["row"], dict(cells, **{c: table[v] if isinstance(v, int) else v
+                                                 for c, v in other["cells"].items()})
+    row = sheet["rows"][at]
     index = {tuple(s): i for i, s in enumerate(sheet["styles"])}
     changed = 0
     for col, value in values.items():
-        recipe = live["cells"].get(col)
+        recipe = cells.get(col)
         if recipe is None or col not in sheet["cols"] or value is None:
             continue
         ci = sheet["cols"].index(col)
@@ -897,13 +941,37 @@ def overlay(sheet: dict, values: dict, zeros: bool = False) -> int:
             changed += 1
         if col in sheet.get("exact_cols", ()):
             # the value behind the text: 2 -> 2.4 reads "2" both times and is still a change
-            kept, key = sheet.setdefault("exact", {}).setdefault(col, {}), str(live["row"])
+            kept, key = sheet.setdefault("exact", {}).setdefault(col, {}), str(at)
             ex = exact_value(value, text)
             if ex is None:
                 changed += kept.pop(key, None) is not None
             elif kept.get(key) != ex:
                 kept[key] = ex
                 changed += 1
+    return changed
+
+
+def repaint_others(sheet: dict, row_fn) -> int:
+    """Repaint the rows around today (live["others"]) from `row_fn(source
+    sheet, excel row, [column letters]) -> ({col: value}, through)`, the Neon
+    book's whole-row read. Every row in the window, not only the ones a write
+    named: a backdated write also moves cells in rows the ledger never saw.
+    A blank stays out unless the grid shows something there. Returns cells
+    changed; a row the book cannot answer for keeps the workbook's values."""
+    live = sheet.get("live") or {}
+    changed = 0
+    for er, other in (live.get("others") or {}).items():
+        try:
+            values, _through = row_fn(sheet.get("source") or sheet["name"], int(er), list(sheet["cols"]))
+        except Exception:
+            values = None
+        if values is None:
+            continue
+        row = sheet["rows"][other["row"]]
+        paint_ = {c: v for c, v in values.items()
+                  if c in sheet["cols"] and not (v == "" and row[sheet["cols"].index(c)][0] == "")}
+        if paint_:
+            changed += overlay(sheet, paint_, zeros=True, excel_row=int(er))
     return changed
 
 
@@ -1019,6 +1087,7 @@ def emit(src: Path = SRC, out: Path = OUT) -> dict:
                       if c in sh["cols"] and not (v == "" and row[sh["cols"].index(c)][0] == "")}
             if paint_:
                 overlay(sh, paint_, zeros=True)
+            repaint_others(sh, neon_book_reads.row)
             book[sh["name"]] = through or ""
     except Exception:                                # the saved grid alone is still worth sending
         pass

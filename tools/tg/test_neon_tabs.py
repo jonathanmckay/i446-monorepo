@@ -1351,3 +1351,28 @@ def test_hcbi_delta_of_zero_is_never_lit_as_a_miss():
     assert lines[5].split()[1] == "9" and lines[6].split()[1] == "0"
     delta_line = next(ln for ln in nt.hcbi_panel(sh, 80) if ln[0][1].startswith("Δ"))
     assert delta_line[1] == ("bold", "   0")
+
+
+def test_row_source_repaints_the_days_around_today_once_per_snapshot_and_write(tmp_path):
+    """2026-12-18: "/ate yesterday …" landed on yesterday's hcbi row and did
+    not show until Excel's next save."""
+    import neon_tabs
+    t = neon_tabs.Tabs(state_file=tmp_path / "tab.json", grid_file=tmp_path / "grid.json")
+    recipe = {"fmt": "General", "base": [None, None, 0, "r"], "rules": []}
+    t.snap = {"day": None, "src_mtime": 0, "sheets": [{
+        "name": "hcbi", "cols": ["B", "U"], "widths": [5, 5], "styles": [[None, None, 0, "r"]],
+        "header_rows": 0, "frozen_cols": 1, "today_row": 1,
+        "rows": [[["12.17", 0], ["1440", 0]], [["12.18", 0], ["", 0]]],
+        "live": {"row": 1, "excel_row": 354, "recolor": None, "cells": {"U": recipe},
+                 "others": {"353": {"row": 0, "cells": {}}}}}]}
+    book = {353: 2340.0, 354: ""}
+    asked = []
+    through = ["06:30:00"]
+    t.row_source = lambda sheet, row, cols: asked.append(row) or ({"U": book[row]}, through[0])
+    assert t.refresh_live() is True
+    rows = t.snap["sheets"][0]["rows"]
+    assert rows[0][1][0] == "2340" and rows[1][1][0] == ""
+    assert asked == [354, 353]
+    assert t.refresh_live() is False and asked == [354, 353, 354]       # nothing new: yesterday is not asked again
+    book[353], through[0] = 2370.0, "06:41:00"
+    assert t.refresh_live() is True and rows[0][1][0] == "2370"          # the next write repaints it

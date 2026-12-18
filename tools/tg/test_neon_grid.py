@@ -373,3 +373,81 @@ def test_overlay_tracks_the_exact_value_of_todays_row():
     ng.overlay(sh, {"E": 2.5}, zeros=True)
     assert sh["rows"][0][0][0] == "3" and sh["exact"]["E"] == {"0": 2.5}
     assert ng.overlay(sh, {"E": ""}, zeros=True) and sh["exact"]["E"] == {}     # cleared
+
+
+# ── the rows around today repaint too (2026-12-18: a backdated /ate waited for Excel's save) ──
+
+def test_rows_around_today_keep_a_recipe_and_repaint(snap):
+    s = snap["sheets"][0]
+    live = s["live"]
+    others = live["others"]
+    assert str(live["excel_row"]) not in others and "1" not in others     # not today, not the header
+    assert "10" not in others                                            # a hidden row is not on the grid
+    er = max(int(k) for k in others if int(k) < live["excel_row"])        # the day before today
+    at = others[str(er)]["row"]
+    assert s["row_nums"][at] == er
+    today_before = list(s["rows"][live["row"]])
+    assert ng.overlay(s, {"D": 900.4}, zeros=True, excel_row=er) == 1
+    assert _cell(s, at, "D") == ("900", ["#aaaaaa", "#000000", 0, "r"])    # formatted and re-ruled like today's
+    assert s["rows"][live["row"]] == today_before                         # today's row is not the one painted
+    assert ng.overlay(s, {"D": 900.4}, zeros=True, excel_row=er) == 0      # idempotent
+    assert ng.overlay(s, {"D": 1}, zeros=True, excel_row=4000) == 0        # outside the window: nothing
+    assert ng.overlay(s, {"D": 7}, excel_row=live["excel_row"]) == 1 and _cell(s, live["row"], "D")[0] == "7"
+    json.dumps(s)
+
+
+def test_another_rows_recipe_is_its_own_where_it_differs_from_todays(tmp_path, monkeypatch):
+    """hcbi's Σ column carries the weekday in its number format: today's
+    recipe on yesterday's row read "-38 F" for a Saturday."""
+    import openpyxl
+    monkeypatch.setitem(ng.SHEETS, "0分", {"header_rows": 1, "date_col": "B", "frozen_cols": 2})
+    path = _workbook(tmp_path / "neon.xlsx")
+    wb = openpyxl.load_workbook(path)
+    ws = wb["0分"]
+    s0 = ng.build(path, today=TODAY)["sheets"][0]
+    er = max(int(k) for k in s0["live"]["others"] if int(k) < s0["live"]["excel_row"])
+    ws.cell(row=er, column=4).number_format = "0.0"
+    wb.save(path)
+    s = ng.build(path, today=TODAY)["sheets"][0]
+    other = s["live"]["others"][str(er)]
+    assert s["live"]["recipes"][other["cells"]["D"]]["fmt"] == "0.0" and s["live"]["cells"]["D"]["fmt"] == "#,##0"
+    assert "B" not in other["cells"] and "C" not in other["cells"]       # only what differs is stored
+    ng.overlay(s, {"D": 12.34}, zeros=True, excel_row=er)
+    assert s["rows"][other["row"]][s["cols"].index("D")][0] == "12.3"
+    merged = [k for k, o in s["live"]["others"].items() if o["cells"].get("A", 0) is None]
+    assert merged                                                         # under the A2:A8 merge: no recipe for A
+
+
+def test_repaint_others_asks_the_book_for_every_row_in_the_window(snap):
+    s = snap["sheets"][0]
+    others = s["live"]["others"]
+    asked = []
+
+    def book(sheet, row, cols):
+        asked.append((sheet, row))
+        if row == min(int(k) for k in others):
+            raise RuntimeError("book fell over")                          # that row keeps the workbook's values
+        return {"D": 5.0, "F": ""}, "09:00:00"
+
+    n = ng.repaint_others(s, book)
+    assert sorted(asked) == sorted(("0分", int(k)) for k in others)
+    assert n >= len(others) - 1                                           # D on every row the book answered for
+    d = s["cols"].index("D")
+    assert all(s["rows"][o["row"]][d][0] == "5" for k, o in others.items() if int(k) != min(map(int, others)))
+    assert _cell(s, s["live"]["row"], "D")[0] == "2,800"                  # today's row is somebody else's job
+    assert ng.repaint_others(s, lambda *a: (None, None)) == 0
+    assert ng.repaint_others({"name": "x", "live": None}, book) == 0
+
+
+def test_split_parts_get_their_own_others_inside_their_rows():
+    cols = ["A", "B"]
+    rows = [[["h", 0], ["h", 0]]] + [[["r%d" % r, 0], [str(r), 0]] for r in range(2, 8)]
+    full = {"name": "1n+", "tab": None, "header_rows": 1, "frozen_cols": 1, "today_row": 4,
+            "cols": cols, "row_nums": list(range(1, 8)), "widths": [4, 4], "styles": [[None, None, 0, "l"]],
+            "rows": rows, "skipped_rules": 0,
+            "live": {"row": 4, "excel_row": 5, "cells": {"B": {}},
+                     "others": {str(n): {"row": n - 1, "cells": {}} for n in (2, 3, 4, 6, 7)}}}
+    a, b = ng.split_sheet(full, [{"name": "1n", "rows": [3, 6], "header_rows": 1}, {"name": "2n", "rows": [7, 7]}])
+    assert a["live"]["row"] == 2 and a["live"]["others"] == {"4": {"row": 1, "cells": {}}, "6": {"row": 3, "cells": {}}}
+    assert b["live"] is None
+    assert full["live"]["others"]["4"]["row"] == 3                         # the full sheet's own table is untouched
