@@ -13,7 +13,7 @@ cat > "$PL" <<PLIST
 <plist version="1.0"><dict>
   <key>Label</key><string>com.jm.ix-clip</string>
   <key>ProgramArguments</key>
-  <array><string>/bin/sh</string><string>-c</string><string>/usr/bin/pbcopy &lt; "$CLIP"</string></array>
+  <array><string>/bin/sh</string><string>-c</string><string>LANG=en_US.UTF-8 /usr/bin/pbcopy &lt; "$CLIP"</string></array>
   <key>WatchPaths</key><array><string>$CLIP</string></array>
   <key>ThrottleInterval</key><integer>1</integer>
 </dict></plist>
