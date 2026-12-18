@@ -1106,6 +1106,30 @@ def test_hcbi_panel_points_column_has_sum_delta_and_year():
     assert line("12/10")[1] == ("bold", "   -20")                    # the days pad to the same width
 
 
+def test_hcbi_top_line_wraps_whole_items_in_a_narrow_pane():
+    """JM 2026-12-18, a 35-column janus pane: "why don't I see the health for
+    this week". The top line (39 wide) was clipped at the pane edge, so it
+    ended "· week" with the figure gone. Too narrow, it wraps by whole items;
+    wide enough, it is the one line it was."""
+    sh = _hcbi_kw()
+    sh["cols"].append("X")
+    for row in sh["rows"]:
+        row.append(["", 0])
+    b, y, x = sh["cols"].index("B"), sh["cols"].index("Y"), sh["cols"].index("X")
+    blank = lambda: [["", 0] for _ in sh["cols"]]
+    q, total = blank(), blank()
+    q[b], q[y], total[x] = ["Q4", 0], ["791", 0], ["-1,853", 0]
+    sh["rows"] += [q, total]
+    sh["row_nums"] = sh["row_nums"] + [380, 388]
+    text = lambda cols: "".join(f[1] for ln in nt.hcbi_panel(sh, cols) for f in ln).split("\n")
+    assert text(80)[0] == " hcb:io -1853 · hcbp Q4 +791 · week 69"
+    assert text(38)[0] == " hcb:io -1853 · hcbp Q4 +791 · week 69"          # exactly fits: one line
+    assert text(35)[:2] == [" hcb:io -1853 · hcbp Q4 +791", " week 69"]
+    assert text(20)[:3] == [" hcb:io -1853", " hcbp Q4 +791", " week 69"]
+    assert len(nt.hcbi_panel(sh, 35)) == len(nt.hcbi_panel(sh, 80)) + 1    # one line more, nothing else moves
+    assert (nt.HCBI_NET_FILL, "69") in nt.hcbi_panel(sh, 35)[1]             # the figure keeps its fill
+
+
 def _hcbi_caf():
     """_hcbi_kw with caffeine (W), food (X) and ∑c (AA): 12/3..12/9 holds -30 a
     day bar a clean 240, the week in progress 120 and -30; a year block under

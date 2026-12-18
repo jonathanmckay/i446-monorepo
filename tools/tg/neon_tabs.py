@@ -1174,12 +1174,32 @@ def hcbi_panel(sh: dict, cols: int, wrap: bool = True) -> list:
     if wk is not None:
         line += [("bold", (MEAL_SEP if bits else "") + "week "),
                  (HCBI_NET_FILL if round(wk) > 0 else "bold", "%d" % round(wk))]
+    out = []
+    if sum(neon_grid.cwidth(t) for _, t in line) > cols:
+        # A pane too narrow for the line wraps it by whole items, so no figure
+        # is cut off its label (JM 2026-12-18, a 35-column pane: "why don't I
+        # see the health for this week": the line ended "· week", the -32
+        # clipped away). Only an item wider than the pane itself still clips.
+        items = [[("bold", t)] for t in bits]
+        if wk is not None:
+            items.append([("bold", "week "), line[-1]])
+        line, used = [("bold", " ")], 1
+        for it in items:
+            need = sum(neon_grid.cwidth(t) for _, t in it)
+            sep = neon_grid.cwidth(MEAL_SEP) if len(line) > 1 else 0
+            if sep and used + sep + need > cols:
+                out.append(line + [("", "\n")])
+                line, used, sep = [("bold", " ")], 1, 0
+            if sep:
+                line.append(("bold", MEAL_SEP))
+            line += it
+            used += sep + need
     room, clipped = cols, []
     for st, t in line:
         t = _clip(t, max(0, room))
         room -= neon_grid.cwidth(t)
         clipped.append((st, t))
-    out = [clipped + [("", "\n")]]
+    out.append(clipped + [("", "\n")])
 
     # 2. the dozen, then protein / kcal / caf / hcbp as the sheet fills them, every
     # column as wide as its total; 3. the hcb week's sums, coloured (like the
