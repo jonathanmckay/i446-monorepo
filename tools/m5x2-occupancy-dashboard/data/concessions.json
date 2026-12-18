@@ -190,15 +190,15 @@
     "units": 265
   },
   "2026-11": {
-    "concessions": 44169.43,
+    "concessions": 47010.92,
     "gpr": 1515885.0,
-    "lines": 290,
-    "units": 252
+    "lines": 294,
+    "units": 253
   },
   "2026-12": {
-    "concessions": 47305.54,
+    "concessions": 48870.99,
     "gpr": 0.0,
-    "lines": 277,
-    "units": 253
+    "lines": 279,
+    "units": 256
   }
 }

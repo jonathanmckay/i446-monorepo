@@ -10558,5 +10558,75 @@
     "unit": "31",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-18",
+    "effective": "2026-12-18",
+    "kind": "movein",
+    "unit_id": "794",
+    "prop": "v202",
+    "unit": "8",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-18",
+    "effective": "2026-12-20",
+    "kind": "leased",
+    "unit_id": "599",
+    "prop": "rl16",
+    "unit": "D14",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-18",
+    "effective": "2026-12-18",
+    "kind": "movein",
+    "unit_id": "1164",
+    "prop": "tc68",
+    "unit": "A15",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-18",
+    "effective": "2026-12-18",
+    "kind": "movein",
+    "unit_id": "1315",
+    "prop": "c702",
+    "unit": "C205",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-18",
+    "effective": "2027-01-09",
+    "kind": "ntv",
+    "unit_id": "658",
+    "prop": "s129",
+    "unit": "7",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-18",
+    "effective": "2026-12-18",
+    "kind": "movein",
+    "unit_id": "417",
+    "prop": "ps17",
+    "unit": "B3",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-18",
+    "effective": "2026-12-18",
+    "kind": "movein",
+    "unit_id": "1430",
+    "prop": "c702",
+    "unit": "J303",
+    "tenant": null,
+    "baseline": false
   }
 ]
