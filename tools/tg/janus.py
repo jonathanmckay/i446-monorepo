@@ -3642,9 +3642,9 @@ def render_habits_today(bo_emojis: dict[str, str] | None = None) -> list[tuple[s
       ("still open").
       2026-12-12: the year's "hcb:io ±N" standing (hcbi!X388) sits between
       the YTD standings and the pending names.
-    - line 2: this week's Daily Dozen (hcbi sheet) — a bare colour block,
-      no number, for each category still owed (delta under 1 and the week's
-      quota not yet met; 2026-12-16), followed by the labeled
+    - line 2: this week's Daily Dozen (hcbi sheet) — the weekly delta on
+      the category's fill, for each category still owed (delta under 1 and
+      the week's quota not yet met; 2026-12-16), followed by the labeled
       overall "hcb" standing (always, signed — HCBI_ALWAYS_SHOWN) and a
       "behind" chip for any other HCBI_BEHIND_DOMAINS total that's negative.
     - line 3 (2026-09-17): today's 分 by domain, one padded cell per 0分
@@ -3697,15 +3697,16 @@ def render_habits_today(bo_emojis: dict[str, str] | None = None) -> list[tuple[s
     prayer_chip = None
     if STATE.prayer_count is not None:
         prayer_chip = (_habit_chip_style("ص"), f"ص {STATE.prayer_count:g} ")
-    # One bare colour block per category still owed, no number (JM
-    # 2026-12-16: "show the color if the delta is <1 That way I focus on the
-    # colors"); a category a serving or more ahead is dropped. A blank cell
-    # follows each block, since two of the fills are near-identical reds and
-    # would read as one block back to back.
+    # One chip per category still owed: the week's delta on the category's
+    # fill (JM 2026-12-16: "show the color if the delta is <1"; the bare
+    # blocks that followed were a misreading, numbers back 2026-12-19). A
+    # category a serving or more ahead is dropped. A blank cell follows each
+    # chip, since two of the fills are near-identical reds and "-3-6" back to
+    # back would read as one number.
     dozen_chips = []
     for key, v in STATE.daily_dozen:
         if v < 1:
-            dozen_chips += [(f"bold bg:{DAILY_DOZEN_COLORS.get(key, '#444444')} #ffffff", "  "), ("", " ")]
+            dozen_chips += [(f"bold bg:{DAILY_DOZEN_COLORS.get(key, '#444444')} #ffffff", _hs.dozen_text(v)), ("", " ")]
     # "hcb" is the overall standing and stays up whatever its sign
     # (HCBI_ALWAYS_SHOWN); "hcbp" is a behind chip, negative only.
     dozen_chips += [(f"bold bg:{color} #ffffff", f"{HCBI_CHIP_LABEL.get(name, name)} {int(round(STATE.hcbi_behind[name])):+d} ")

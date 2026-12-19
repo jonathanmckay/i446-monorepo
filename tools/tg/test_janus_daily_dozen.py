@@ -81,27 +81,36 @@ def test_dozen_line_is_the_second_row():
     assert any(mod.DAILY_DOZEN_COLORS["bn"] in s for s in fills)
     assert any(mod.DAILY_DOZEN_COLORS["fr"] in s for s in fills)
     assert not any(mod.DAILY_DOZEN_COLORS["bn"] in s for s, _ in lines[0])
-    assert "32" not in "".join(t for _, t in frags)          # colour only, no number (2026-12-16)
+    # the delta rides on the fill (JM 2026-12-19: "chips with colors but no numbers populated")
+    assert [t for _, t in lines[1] if t.strip()] == ["-32", "-64"]
 
 
-def test_dozen_shows_a_colour_block_while_the_delta_is_under_one():
-    """JM 2026-12-16: "show the color if the delta is <1 That way I focus on
-    the colors": behind and exactly-on-pace categories are a bare colour
-    block; a category a serving or more ahead is dropped. No numbers."""
+def test_dozen_shows_a_numbered_chip_while_the_delta_is_under_one():
+    """JM 2026-12-16: "show the color if the delta is <1": behind and
+    exactly-on-pace categories are a chip, a category a serving or more ahead
+    is dropped. The chip carries its delta (bug 2026-12-19: three days of
+    bare colour blocks, "no numbers populated")."""
     mod = _load_tui()
     mod.STATE.daily_dozen = [("bn", -32.0), ("cr", 0.0), ("g", 36.0), ("nt", 1.0)]
     frags = mod.render_habits_today()
     fills = [s for s, t in frags if "bg:" in s]
     assert fills == [f"bold bg:{mod.DAILY_DOZEN_COLORS[k]} #ffffff" for k in ("bn", "cr")]
-    assert "".join(t for _, t in frags).strip() == ""
+    assert [t for s, t in frags if "bg:" in s] == ["-32", "0"]
 
 
-def test_adjacent_colour_blocks_are_separated():
-    """br and fr are near-identical reds: a blank cell keeps them two blocks."""
+def test_dozen_number_is_short_and_never_minus_zero():
+    import habit_strip as hs
+    assert [hs.dozen_text(v) for v in (-3.0, -3.2000000000000006, 0.0, -0.0, -0.04, 0.4)] == \
+        ["-3", "-3.2", "0", "0", "0", "0.4"]
+
+
+def test_adjacent_dozen_chips_are_separated():
+    """br and fr are near-identical reds: a blank cell keeps "-1" and "-2"
+    from reading as one number."""
     mod = _load_tui()
     mod.STATE.daily_dozen = [("br", -1.0), ("fr", -2.0)]
     frags = [f for f in mod.render_habits_today() if f[1] != "\n"]
-    assert [t for _, t in frags] == ["  ", " ", "  ", " "]
+    assert [t for _, t in frags] == ["-1", " ", "-2", " "]
     assert frags[1][0] == "" and frags[3][0] == ""
 
 
@@ -109,7 +118,7 @@ def test_dozen_chip_uses_its_configured_color():
     mod = _load_tui()
     mod.STATE.daily_dozen = [("bn", -32.0)]
     style, text = mod.render_habits_today()[0]
-    assert text == "  "
+    assert text == "-32"
     assert f"bg:{mod.DAILY_DOZEN_COLORS['bn']}" in style
     assert "#ffffff" in style
 

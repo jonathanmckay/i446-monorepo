@@ -1141,7 +1141,7 @@ def _habit_strip(today: _dt.date) -> dict | None:
                 days = hs.week_days_from_e_aa(r.get("rows") or [], today)
                 wk, hcb_total, _ = hs.week_standing(days, _dt.datetime.now(_tz()).date())
                 caf = hs.week_caf(days)                 # its own chip, out of hcb:io (JM 2026-12-14)
-                dozen = hs.dozen_owed(wk, len(days))      # colour blocks, gone once the week is met (JM 2026-12-16)
+                dozen = hs.dozen_owed(wk, len(days))      # numbered chips, gone once the week is met (JM 2026-12-16)
                 # The year's hcb:io standing for line 1 (JM 2026-12-12), only
                 # beside a week figure, as in the terminal.
                 r = excel.read_range("hcbi", "X388:X388")

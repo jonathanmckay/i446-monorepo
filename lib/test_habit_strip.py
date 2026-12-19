@@ -154,7 +154,7 @@ def test_strip_chips_order_and_fills():
                          dozen=[("bn", -288.0)], hcb_total=-1183.2, kcal=650)
     assert [c["text"] for c in out["line1"]] == ["o314 -107", "hiit", "2nd hci", "ص 3"]
     assert out["line1"][1]["bg"] == "#f81d78" and out["line1"][2]["bg"] == "#63ede0"
-    assert [c["text"] for c in out["line2"]] == [hs.DOZEN_BLOCK, "hcb -1183", "kcal 650"]
+    assert [c["text"] for c in out["line2"]] == ["-288", "hcb -1183", "kcal 650"]   # the number rides on the fill (JM 2026-12-19)
     assert out["line2"][0]["bg"] == hs.DAILY_DOZEN_COLORS["bn"]
 
 

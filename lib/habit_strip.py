@@ -133,10 +133,16 @@ def week_standing(days: list, today) -> tuple[list[tuple[str, float]], float | N
     return dozen, food + hcbp, hcbp
 
 
-# A Daily Dozen chip is a bare colour block, no number (JM 2026-12-16: "show
-# the color if the delta is <1 That way I focus on the colors"). No-break
-# spaces, so an HTML span and a SwiftUI Text keep their width.
-DOZEN_BLOCK = "\u00a0\u00a0"
+# A Daily Dozen chip is the week's delta on the category's fill. It was a
+# bare colour block for three days (2026-12-16, a misreading of "show the
+# color if the delta is <1"); JM 2026-12-19: "chips with colors but no
+# numbers populated". The <1 rule picks which chips show (dozen_owed), it
+# never meant an empty chip.
+def dozen_text(v: float) -> str:
+    """A chip's number: "-3", "-3.2", "0" (never "-0")."""
+    return f"{round(v, 1) + 0.0:g}"
+
+
 WEEK_DAYS = 7
 
 
@@ -214,8 +220,8 @@ def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,
     """The two lines as [{"text", "bg"}] chips, the terminal's order:
     line 1 = YTD standings at or below zero, the year's "hcb:io ±N"
     (`hcb_year`, hcbi!X388; JM 2026-12-12), pending names (domain fill),
-    "ص N"; line 2 = one bare colour block per Daily Dozen category in `dozen` (the
-    caller's dozen_owed pick; no number, JM 2026-12-16), "hcb ±N" (always, signed),
+    "ص N"; line 2 = one chip per Daily Dozen category in `dozen` (the
+    caller's dozen_owed pick), its weekly delta on the category's fill, "hcb ±N" (always, signed),
     the week's "caf ±N" (`caf`, week_caf; JM 2026-12-14), "kcal N". `colors`
     is the client's PROJECT_COLORS."""
     def dom(name):
@@ -228,7 +234,7 @@ def strip_chips(parsed: dict, *, colors: dict, ytd: dict | None = None,
     line1 += [{"text": n, "bg": dom(n)} for n in parsed.get("pending", [])]
     if parsed.get("prayer") is not None:
         line1.append({"text": f"{PRAYER} {parsed['prayer']:g}", "bg": dom(PRAYER)})
-    line2 = [{"text": DOZEN_BLOCK, "bg": DAILY_DOZEN_COLORS.get(k, "#444444")} for k, v in (dozen or [])]
+    line2 = [{"text": dozen_text(v), "bg": DAILY_DOZEN_COLORS.get(k, "#444444")} for k, v in (dozen or [])]
     if hcb_total is not None:
         line2.append({"text": f"hcb {int(round(hcb_total)):+d}", "bg": colors.get("hcb", "#f81d78")})
     if caf is not None:
