@@ -10628,5 +10628,15 @@
     "unit": "J303",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-19",
+    "effective": "2027-01-21",
+    "kind": "leased",
+    "unit_id": "787",
+    "prop": "v202",
+    "unit": "1",
+    "tenant": null,
+    "baseline": false
   }
 ]
