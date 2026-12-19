@@ -88,7 +88,7 @@ Total: {sum_minutes}m ({hours}h {mins}m)
 
 ### Step 4: Write raw data to Neon 0s897 sheet
 
-The week's row in the `0s897` sheet of `Neon分v12.2.xlsx` is the one whose
+The week's row in the `0s897` sheet of the Neon book is the one whose
 column B date is `week_start` (the Wednesday, top of the week's merged block).
 
 Write the formatted activity list + total to **column AA** ("Event Review") of that row.
@@ -236,6 +236,6 @@ After his answer: `Notes written to col AB. ✓ 1 s897 closed`
 ## Dependencies
 
 - Toggl MCP server (toggl_date or toggl_today tools)
-- Microsoft Excel with Neon分v12.2.xlsx open
+- excel-http daemon up on Ix (Neon book; no Excel since 2026-12-19)
 - `ab_notes.py` (AB merge, tests in `test_ab_notes.py`), `scripts/neon-review-write.py`
 - Files: ~/vault/s897/weekly-social-system.md, ~/vault/s897/s897.md

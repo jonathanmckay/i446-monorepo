@@ -69,8 +69,8 @@ Then confirm: fill the form, ^S to save to 0s897.
 
 ## Notes
 
-- The writer routes through `~/.claude/skills/_lib/ix-osa.sh` (Excel is open on
-  Ix), matching every other Neon write. Never writes a local copy.
+- The writer goes through the excel-http daemon on Ix (the Neon book; no Excel
+  since 2026-12-19), matching every other Neon write. Never writes a local copy.
 - The reviewed-day row is found by matching its date (`M/D/YY`) in `0s897` col B.
   With no arg the reviewed day is **yesterday**; motivation goes to the following
   day's row (today). Pass `[YYYY-MM-DD]` to review a specific day.

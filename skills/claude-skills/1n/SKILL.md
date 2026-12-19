@@ -70,7 +70,7 @@ Generate two donut chart visualizations of the most recent week's Toggl time tra
 3. **Generate charts**: Create two color-coded donut charts:
    - **Chart 1**: All projects except 睡觉
    - **Chart 2**: Excludes 睡觉, i9, xk87, xk88
-4. **Insert into Excel**: Add both charts to the Neon分v12.2.xlsx spreadsheet (1分+1s sheet)
+4. **Insert into Excel**: RETIRED 2026-12-19. v12.2 is retired, Excel on Ix is closed and the Neon book holds no pictures. Stop after generating the two PNGs: save them to `~/vault/z_asts/` (`g245--1n--YYYY-MM-DD-all.png`, `…-focus.png`) and link them from the week's note. Do not run `ix-chart-insert.py`; skip every insert step below.
 
 ## Usage
 

@@ -26,7 +26,7 @@ Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write 
 - `YYYY-MM-DD` — treat that date as "today" for backfilling an older week
   (passed straight through to `week_calc.py`).
 
-## The `i9+m5x2` sheet (`Neon分v12.2.xlsx`)
+## The `i9+m5x2` sheet (Neon book)
 
 Pre-populated for the whole year, one row per fiscal week, **never
 appended to** — row 3 = fiscal week 1 (`1.1`), incrementing one row per

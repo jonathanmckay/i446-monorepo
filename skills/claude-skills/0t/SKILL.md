@@ -224,4 +224,4 @@ Sleep logged: N min → 0₦ D (睡觉), today's row
 
 - Python 3
 - Toggl MCP server configured
-- Neon分v12.2.xlsx open in Excel on Ix
+- excel-http daemon up on Ix (it writes the Neon book; no Excel since 2026-12-19)

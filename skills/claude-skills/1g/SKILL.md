@@ -64,7 +64,7 @@ summary per goal.
 
 # Set Weekly Goals (/1g)
 
-Set weekly goals for a domain in the `1g` tab of `Neon分v12.2.xlsx`. Estimates 分 (points) and focus bonus for each goal, then writes them to the correct section.
+Set weekly goals for a domain in the `1g` tab of the Neon book (excel-http daemon on Ix; v12.2 retired 2026-12-19). Estimates 分 (points) and focus bonus for each goal, then writes them to the correct section.
 
 ## Usage
 
@@ -87,7 +87,7 @@ When called with just a domain and no explicit goals, read goals from the domain
 
 | Domain | Source |
 |--------|--------|
-| m5x2 | `Neon分v12.2.xlsx` → sheet `m5x2` → col D, last non-empty row (one goal per numbered line) |
+| m5x2 | Neon book → sheet `m5x2` → col D, last non-empty row (one goal per numbered line) |
 
 Read the source, parse the goals, estimate 分 and focus bonus, then **show a draft table in the terminal and wait for user corrections** before writing to the 1g tab. The user may:
 - Adjust 分 values (e.g. `1 - 100分`)
@@ -96,7 +96,7 @@ Read the source, parse the goals, estimate 分 and focus bonus, then **show a dr
 
 ## 1g Tab Structure
 
-- Sheet name: `1g` in workbook `Neon分v12.2.xlsx`
+- Sheet name: `1g` in the Neon book
 - Col A: section headers (domain codes)
 - Col D: Goal text
 - Col E: 分 (task completion value)

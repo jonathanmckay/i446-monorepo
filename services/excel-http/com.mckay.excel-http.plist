@@ -27,6 +27,14 @@
     <dict>
         <key>PATH</key>
         <string>/usr/local/bin:/usr/bin:/bin:/opt/homebrew/bin</string>
+        <!-- 2026-12-19: the book is the only store. Without these three the
+             daemon starts Excel-primary against a retired workbook. -->
+        <key>NEON_WRITE_BACKEND</key>
+        <string>book</string>
+        <key>NEON_READ_BACKEND</key>
+        <string>book</string>
+        <key>NEON_WRITE_QUEUE</key>
+        <string>1</string>
     </dict>
 </dict>
 </plist>

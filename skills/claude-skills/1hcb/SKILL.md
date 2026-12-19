@@ -87,7 +87,7 @@ Ask in chat, one message:
 ### Step 3: Read the food log data
 
 Read the hcbi sheet (reads only: excel-mcp on
-`~/OneDrive/vault-excel/Neon分v12.2.xlsx`, or `lib/neon/excel.py`) for the
+`~/OneDrive/vault-excel/Neon分v14-export.xlsx` (read-only view; v12.2 retired 2026-12-19), or `lib/neon/excel.py`) for the
 hcb week's 7 day rows (Thu-Wed). Column map (row 1 headers, verified
 2026-10-22):
 

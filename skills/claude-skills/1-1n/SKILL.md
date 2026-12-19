@@ -112,6 +112,6 @@ and LAN, and daemon vias live in `config/devices.json`.
 ## Notes
 
 - Times are bucketed in America/Los_Angeles (DST-aware). Toggl is queried with bare dates; an explicit UTC offset shifts the window a day whenever it disagrees with local time.
-- Toggl key loads via `~/i446-monorepo/mcp/toggl_server/toggl_cli.py`; Neon path is `~/OneDrive/vault-excel/Neon分v12.2.xlsx` (read-only open is safe even while Excel has it open); Todoist token is embedded.
+- Toggl key loads via `~/i446-monorepo/mcp/toggl_server/toggl_cli.py`; Neon path is `~/OneDrive/vault-excel/Neon分v14-export.xlsx` (the values-only view the book publishes every block; v12.2 retired 2026-12-19); Todoist token is embedded.
 - If a source fails, the script still renders and appends an HTML comment with the warning.
 - All reports live in `vault/g245/5e-1/1e-1n/YYYY.MM.DD-block-ritual-heatmap.md`. Each run writes a new dated file.

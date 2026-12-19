@@ -230,7 +230,7 @@ values without writing.
 
 ### What the paste does
 
-- **Source:** `Neon分v12.2.xlsx` (open in Excel on **Ix**), sheet `1分+1s`.
+- **Source:** the Neon book on **Ix** (excel-http daemon; no Excel since 2026-12-19), sheet `1分+1s`.
   The month's aggregates live on its **first-week row** (col A == `M.1`, e.g.
   April = 4.1 = row 15). Read live via ix-osa so formula values are current,
   not save-cache stale.

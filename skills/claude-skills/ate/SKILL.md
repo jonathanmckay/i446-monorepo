@@ -6,14 +6,14 @@ user-invocable: true
 
 # Log Food Eaten (/ate)
 
-Append a food entry to today's row in the `hcbi` sheet of `Neon分v12.2.xlsx`,
+Append a food entry to today's row in the `hcbi` sheet of the Neon book (excel-http daemon on Ix; no Excel since 2026-12-19),
 into the cell triad whose Earthly Branch covers the current hour.
 
 Neon writes go through the excel-http daemon (`lib/neon/excel.py`); never write a cell with raw AppleScript.
 
 ## Excel host
 
-Neon is open on **Ix** (Mac Mini, Tailscale), not on Straylight. Every write in
+The Neon book lives on **Ix** (Mac Mini, Tailscale), not on Straylight. Every write in
 this skill is made by `tools/ate/ate.py` (Step 2), which sends it through the
 daemon client (`excel.batch_append` for the entry, `excel.write` for the
 tracking tier), each with a `src` (`ate <name>`, `ate-tier`) so it is journaled

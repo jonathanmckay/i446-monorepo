@@ -63,8 +63,8 @@
 # 10 min before each lock-and-mark fire (clear of its Excel health probe). No writes. Log + shadow-summary.json in ~/.cache/neon-rules/shadow-apply/
 # The first run is at 03:54, not 03:50: the 03:50 neon-reconcile writes the day's baseline at about 03:50:15-26,
 # and a shadow run before it has no opening state to judge (2026-11-19; it also records no_baseline if the reconcile failed).
-54 3 * * * /usr/bin/python3 $HOME/i446-monorepo/tools/neon-ledger/shadow_apply.py >> $HOME/.cache/neon-rules/shadow-apply.log 2>&1
-50 5,7,9,11,13,15,17,19,21 * * * /usr/bin/python3 $HOME/i446-monorepo/tools/neon-ledger/shadow_apply.py >> $HOME/.cache/neon-rules/shadow-apply.log 2>&1
+# retired 2026-12-19 (v12.2 gone, nothing to compare): 54 3 * * * /usr/bin/python3 $HOME/i446-monorepo/tools/neon-ledger/shadow_apply.py >> $HOME/.cache/neon-rules/shadow-apply.log 2>&1
+# retired 2026-12-19 (v12.2 gone, nothing to compare): 50 5,7,9,11,13,15,17,19,21 * * * /usr/bin/python3 $HOME/i446-monorepo/tools/neon-ledger/shadow_apply.py >> $HOME/.cache/neon-rules/shadow-apply.log 2>&1
 # 2neon sync: credit the 1n+ monthly block (rows 62-87) from Todoist completions of 5^2₦ cards
 40 3 * * * python3 $HOME/i446-monorepo/tools/2neon/2neon.py sync >> $HOME/i446-monorepo/tools/2neon/.sync.log 2>&1 || $HOME/bin/cron-alert.sh 2neon sync_failed "2neon sync exited non-zero (see tools/2neon/.sync.log)"
 # neon ledger DB nightly copy (Durability): VACUUM INTO ~/.local/share/neon/backups, keep 14 (cron is the only scheduler; no launchd twin)

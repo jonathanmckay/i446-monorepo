@@ -27,7 +27,7 @@ last month's). `[month]` is the month the window ENDS in: `10`, `oct`,
   `小洗`; L/K as of 2026-12). 0分's BF formula credits the row-2 weight
   (26 / 7) for any non-blank cell, so **full = non-blank**. Explicit `0` is
   shown as n/a; values > 1 are session minutes and are summed as "timed".
-  Read live from Excel on Ix via `ix-osa.sh`.
+  Read from the Neon book through the excel-http daemon on Ix (`tools/2hci/2hci.py`; no Excel since 2026-12-19).
 - **other hci:** Todoist completions in the window labelled `hci`
   (`/api/v1/tasks/completed/by_completion_date`, which keeps labels), minus
   the habit cards (`大洗`, `小洗`, old `1st hci`/`2nd hci`, incl. dated copies, `2 hci`) and

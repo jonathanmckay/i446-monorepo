@@ -10,7 +10,7 @@ Write to Neon spreadsheet + close Todoist task. Daemon write recipes (`lib/neon/
 
 ## Excel host
 
-All Excel writes go through **Ix** (Mac Mini, Tailscale) — Neon is open there, not on Straylight.
+All Neon writes go through the excel-http daemon on **Ix** (Mac Mini, Tailscale). Since 2026-12-19 it writes the Neon book on Ix (`lib/neon/book`: seed + ledger; v12.2 was retired 2026-12-19 and Excel is closed); nothing needs Excel open.
 
 **Preferred path:** the `neon.excel` Python client at `~/i446-monorepo/lib/neon/excel.py`, which talks to the `excel-http` daemon on ix (`localhost:9876`). Cuts per-lookup latency from ~2s to ~30ms. When the daemon cannot be reached the write fails (`daemon_unreachable`) and nothing is written: there is no ssh+osascript fallback since 2026-11-29. When Excel is not answering the reply is `queued` (`excel.is_queued(resp)`), which counts as saved. On any other failure, stop and report.
 
@@ -258,7 +258,7 @@ Matches 1n+ sheet header. Do NOT write to 0₦.
 
 ## Notes
 
-- Excel must be open with `Neon分v12.2.xlsx`.
+- No Excel: the daemon on Ix writes the Neon book. `Neon分v14-export.xlsx` is a read-only view for JM, never a write target.
 - AppleScript calls must be **sequential** (race condition on concurrent writes).
 - Column headers in row 1, exact match. Date in col C, M/D format.
 
