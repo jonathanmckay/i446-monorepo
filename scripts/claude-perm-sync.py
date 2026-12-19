@@ -60,7 +60,7 @@ def default_host():
     raise SystemExit(f"unknown host {h!r}: pass --host explicitly")
 
 
-NEON_COPY = Path.home() / "Library/CloudStorage/OneDrive-Personal/vault-excel/Neon分v12.2.xlsx"
+NEON_COPY = Path.home() / "Library/CloudStorage/OneDrive-Personal/vault-excel/Neon分v14-export.xlsx"
 
 
 def neon_copy(path=None):

@@ -95,8 +95,8 @@ ALERTS = VAULT / "z_ibx/alerts.jsonl"
 # every block (tools/neon-ledger/export_reader.py); v12.2 is retired.
 # ~/OneDrive is a link on Ix only; Straylight keeps the same folder under
 # CloudStorage (2026-12-05: a by-hand run there reported the workbook missing).
-NEON_PATHS = [Path.home() / "OneDrive/vault-excel/Neon分v12.2.xlsx",
-              Path.home() / "Library/CloudStorage/OneDrive-Personal/vault-excel/Neon分v12.2.xlsx"]
+NEON_PATHS = [Path.home() / "OneDrive/vault-excel/Neon分v14-export.xlsx",
+              Path.home() / "Library/CloudStorage/OneDrive-Personal/vault-excel/Neon分v14-export.xlsx"]
 NEON = next((p for p in NEON_PATHS if p.exists()), NEON_PATHS[0])
 SKILLS = Path.home() / ".claude/skills"
 PERM_SYNC_DIR = MONO / "scripts/.perm-sync"
@@ -1030,7 +1030,7 @@ def check_onedrive_neon(now: dt.datetime) -> Finding:
                    else "see detail" if status != "ok"
                    else "fresh on ix; other Macs in step or hold no copy")
         return Finding("onedrive-neon", status, summary, detail, review=review)
-    out = ix("stat -f %m ~/OneDrive/vault-excel/Neon分v12.2.xlsx").strip().splitlines()[-1]
+    out = ix("stat -f %m ~/OneDrive/vault-excel/Neon分v14-export.xlsx").strip().splitlines()[-1]
     try:
         m_ix = int(out)
     except ValueError:

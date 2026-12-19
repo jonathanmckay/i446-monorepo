@@ -14,7 +14,7 @@ import sys, os, re, subprocess, datetime as dt, statistics as st
 import openpyxl
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-NEON = os.path.expanduser('~/OneDrive/vault-excel/Neon分v12.2.xlsx')
+NEON = os.path.expanduser('~/OneDrive/vault-excel/Neon分v14-export.xlsx')
 RITUALS = [('☀️', 'prayer'), ('📧', 'inbox'), ('🎯', 'goal'), ('⏱️', 'time logged')]
 
 

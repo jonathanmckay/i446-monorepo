@@ -47,7 +47,7 @@ from pathlib import Path
 # 2026-12-19: the values-only reader the book publishes every block (v12.2 is
 # retired). Layout, formats and conditional colours come from it; today and the
 # rows around it are repainted from the book as before.
-SRC = Path.home() / "Library" / "CloudStorage" / "OneDrive-Personal" / "vault-excel" / "Neon分v12.2.xlsx"
+SRC = Path.home() / "Library" / "CloudStorage" / "OneDrive-Personal" / "vault-excel" / "Neon分v14-export.xlsx"
 OUT = Path.home() / ".cache" / "janus" / "neon-grid.json"
 VERSION = 18
 OTHERS_BEFORE, OTHERS_AFTER = 35, 7    # rows around today that keep a repaint recipe (live["others"])

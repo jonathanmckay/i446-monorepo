@@ -31,14 +31,14 @@ from pathlib import Path
 import openpyxl
 from openpyxl.utils import column_index_from_string
 
-REMOTE_XLSX = "~/OneDrive/vault-excel/Neon分v12.2.xlsx"
+REMOTE_XLSX = "~/OneDrive/vault-excel/Neon分v14-export.xlsx"
 IX_HOST = "ix"
 
 
 def fetch_live_workbook() -> Path:
     """scp the live file from ix — the Straylight OneDrive mirror can be
     days stale (known desync issue), so never read it directly."""
-    tmp = Path(tempfile.mkdtemp()) / "Neon分v12.2.xlsx"
+    tmp = Path(tempfile.mkdtemp()) / "Neon分v14-export.xlsx"
     subprocess.run(
         ["scp", f"{IX_HOST}:{REMOTE_XLSX}", str(tmp)],
         check=True, capture_output=True, text=True,

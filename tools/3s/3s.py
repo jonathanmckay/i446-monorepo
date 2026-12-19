@@ -51,7 +51,7 @@ from openpyxl.utils import column_index_from_string as ci
 sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib"))
 from neon import weeks  # noqa: E402
 
-REMOTE_NEON = "~/OneDrive/vault-excel/Neon分v12.2.xlsx"
+REMOTE_NEON = "~/OneDrive/vault-excel/Neon分v14-export.xlsx"
 SCORECARD = "scorecard.xlsx"
 SCORECARD_PATH = Path.home() / "OneDrive/vault-excel/scorecard.xlsx"
 SHEET = "16-26 3s"
