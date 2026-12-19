@@ -484,7 +484,10 @@ def test_create_block_rituals_skips_annotated_duplicate(monkeypatch):
     created = []
     monkeypatch.setattr(mod, "_todoist_write", _fake_todoist_write(created))
     mod.create_block_rituals()
-    created_tags = [p["content"].replace("😈", "").strip() for p in created]
+    # A card's content is its display name (config `card`, e.g. "s سمش"), not
+    # the bare tag; map it back the way the daemon itself does.
+    _tags = ["سمش", "-1g", "-1ibx", "-1t", "-1l"]
+    created_tags = [mod._ritual_bare_tag(p["content"], "😈", _tags) for p in created]
     assert "-1g" not in created_tags, "annotated '-1g' must be recognized as already open"
     # The other 4 rituals (not open at all) still get created.
     assert {"سمش", "-1ibx", "-1t", "-1l"} <= set(created_tags)
@@ -660,7 +663,10 @@ def test_create_block_rituals_recovers_missing_card_from_transient_502(monkeypat
 
     monkeypatch.setattr(mod, "_todoist_write", flaky_write)
     mod.create_block_rituals()
-    created_tags = [p["content"].replace("😈", "").strip() for p in created]
+    # A card's content is its display name (config `card`, e.g. "s سمش"), not
+    # the bare tag; map it back the way the daemon itself does.
+    _tags = ["سمش", "-1g", "-1ibx", "-1t", "-1l"]
+    created_tags = [mod._ritual_bare_tag(p["content"], "😈", _tags) for p in created]
     assert "سمش" in created_tags, "the card must still get created after the transient failure retries"
     assert len(created_tags) == 5, "all 5 rituals must end up created, none silently dropped"
 

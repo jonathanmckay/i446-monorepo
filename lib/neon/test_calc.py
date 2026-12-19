@@ -109,7 +109,7 @@ def test_unsupported_function_raises_calc_error():
 def test_n_mod_weekday_sumifs_2026_12_12():
     """hcbi!C (N) and hcbi!C2 (SUMIFS/MOD/WEEKDAY) were the only formulas the
     book could not evaluate; with the book primary nothing else fills them."""
-    import calc as _c
+    _c = calc
     b = _c.Book()
     b.set("s", 1, 1, 5.0)
     b.set("s", 1, 2, "x")

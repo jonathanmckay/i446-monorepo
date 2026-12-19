@@ -8,13 +8,23 @@ import sys
 from pathlib import Path
 
 
+def _straylight_crontab() -> str:
+    """The crontab these two jobs live in. Both run on Straylight (Microsoft
+    auth, the local iMessage DB; docs/cron-and-daemons.md), so on any other
+    host the check has nothing to look at: it failed on Ix for months."""
+    import socket
+    import pytest
+    if "straylight" not in socket.gethostname().lower():
+        pytest.skip("gen_email_stats / imsg_response_db are Straylight cron jobs")
+    return subprocess.run(["crontab", "-l"], capture_output=True, text=True, timeout=20).stdout
+
+
 def test_gen_email_stats_in_cron():
     """Bug: gen_email_stats.py was not in cron, so the email response time
     gist went stale and the Project Bocking chart showed no data for recent days.
     Fix: added gen_email_stats.py to cron (every 6 hours).
     """
-    result = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
-    cron = result.stdout
+    cron = _straylight_crontab()
     assert "gen_email_stats" in cron, (
         "gen_email_stats.py must be in crontab to keep the email stats gist fresh"
     )
@@ -95,8 +105,7 @@ def test_missing_gh_token_still_runs_all_fetchers(monkeypatch):
 
 def test_imsg_response_db_in_cron():
     """The iMessage response DB scanner must run on cron to provide live data."""
-    result = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
-    cron = result.stdout
+    cron = _straylight_crontab()
     assert "imsg_response_db" in cron, (
         "imsg_response_db.py must be in crontab"
     )
@@ -166,11 +175,14 @@ def test_compute_teams_response_times_counts_only_replies_in_local_day(tmp_path,
     gen_email_stats = _load_gen_email_stats()
     monkeypatch.setattr(gen_email_stats.Path, "home", lambda: tmp_path)
 
-    rows = gen_email_stats.compute_teams_response_times(days=30)
+    # days: the fixture is dated 2026-04; a 30-day window expired the test in
+    # May. recv_hour (when the message arrived, local) replaced sent_hour.
+    monkeypatch.setattr(gen_email_stats, "_tz", lambda: __import__("zoneinfo").ZoneInfo("America/Los_Angeles"))
+    rows = gen_email_stats.compute_teams_response_times(days=36500)
 
     assert rows == [
-        {"date": "2026-04-11", "hours": 0.6, "sent_hour": 21},
-        {"date": "2026-04-12", "hours": 1.0, "sent_hour": 8},
+        {"date": "2026-04-11", "hours": 0.6, "recv_hour": 20},
+        {"date": "2026-04-12", "hours": 1.0, "recv_hour": 7},
     ]
 
 
@@ -274,7 +286,7 @@ def test_imessage_blended_avg_uses_response_count_not_sent_count():
     # The count field must use response_count, not sent_count
     import re
     # Find the iMessage block and verify count uses resp_count
-    imsg_block = source[source.index("# Add iMessage"):source.index("# Two blended")]
+    imsg_block = source[source.index("# Add iMessage"):source.index("# Overlay archive_log.db")]
     assert '"count": resp_count' in imsg_block or "'count': resp_count" in imsg_block, (
         "iMessage 'count' must be set to resp_count (response_count), not sent"
     )
