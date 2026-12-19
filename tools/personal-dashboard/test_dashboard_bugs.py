@@ -743,20 +743,8 @@ def test_cache_card_reads_the_neon_book_before_excel(monkeypatch):
     assert ("hcbi", 388, ("X",)) in asked, "the same cell janus reads (HCBI_HCB_TOTAL_CELL)"
     assert out["xk88"] is None, "a blank cell is a blank card, not a zero"
 
-    # the book cannot answer -> Excel, asking for the LEDGER's workbook by name
+    # the book cannot answer -> blank cards. 2026-12-19: no Excel fallback;
+    # v12.2 is retired and xlwings would open a stale workbook.
     monkeypatch.setitem(sys.modules, "neon_book_reads",
                         types.SimpleNamespace(row=lambda *a: (None, None)))
-
-    class _Rng:
-        def __init__(self, v): self.value = v
-
-    class _Sheet:
-        def __init__(self, v): self.v = v
-        def range(self, _a): return _Rng(self.v)
-
-    class _Book:
-        def __init__(self, name, v): self.name, self.sheets = name, {"0n": _Sheet(v), "hcbi": _Sheet(v)}
-    monkeypatch.setitem(sys.modules, "xlwings", types.SimpleNamespace(
-        books=[_Book("Neon分v13.xlsx", 13.0), _Book("Neon分v12.2.xlsx", 12.0)]))
-    monkeypatch.setattr(dashboard, "_ledger_workbook_name", lambda: "Neon分v12.2.xlsx")
-    assert set(dashboard.load_cache_data().values()) == {12.0}
+    assert set(dashboard.load_cache_data().values()) == {None}

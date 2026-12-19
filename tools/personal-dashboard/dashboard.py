@@ -144,6 +144,15 @@ def _resolve_neon_path():
 
 
 NEON_PATH = _resolve_neon_path()
+
+
+def _no_excel():
+    """2026-12-19: v12.2 is retired and Excel on Ix is closed. The xlwings
+    fallbacks below ran when a book read failed; today they would launch
+    Excel on a stale workbook (v13, once v12.2 is archived) and show old
+    numbers as live. A failed book read now shows a blank and a log line."""
+    raise RuntimeError("Excel fallback retired (the book is the only store)")
+
 EMAIL_GIST_ID = "7c08fd1a83c8f3bbab3917bdb3d33df1"
 
 # ── Column mappings ────────────────────────────────────────────────────────────
@@ -311,6 +320,7 @@ def _xlwings_block_window(window_days=_BLOCK_REFRESH_WINDOW_DAYS):
     """
     for attempt in range(_XLWINGS_BLOCK_RETRIES):
         try:
+            _no_excel()
             import xlwings as xw
             wb = xw.Book(str(NEON_PATH))
             ws = wb.sheets["0分"]
@@ -601,6 +611,7 @@ def load_cache_data():
         return from_book
     result = {card["label"]: None for card in CACHE_CARDS}
     try:
+        _no_excel()
         import xlwings as xw
         # Prefer matching an already-open workbook by name: this asks Excel
         # (which has file access) rather than the filesystem (which this
@@ -2366,6 +2377,7 @@ def _build_points_today() -> dict:
     except Exception as e:
         print(f"points-today book read failed: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
     try:
+        _no_excel()
         import xlwings as xw
         wb = xw.Book(str(NEON_PATH))
         ws = wb.sheets["0分"]
