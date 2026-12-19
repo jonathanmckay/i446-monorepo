@@ -91,6 +91,8 @@ VAULT = Path.home() / "vault"
 MONO = Path.home() / "i446-monorepo"
 REPORT_DIR = VAULT / "z_meta"
 ALERTS = VAULT / "z_ibx/alerts.jsonl"
+# 2026-12-19: the workbook watched is the values-only reader the book publishes
+# every block (tools/neon-ledger/export_reader.py); v12.2 is retired.
 # ~/OneDrive is a link on Ix only; Straylight keeps the same folder under
 # CloudStorage (2026-12-05: a by-hand run there reported the workbook missing).
 NEON_PATHS = [Path.home() / "OneDrive/vault-excel/Neon分v12.2.xlsx",
@@ -1010,7 +1012,7 @@ def check_onedrive_neon(now: dt.datetime) -> Finding:
     status, review = "ok", False
     if on_ix():
         if age_h > 72:
-            status, review = "warn", True; detail.append("no writes in 3 days — is the daemon / Excel up?")
+            status, review = "warn", True; detail.append("the reader export has not been rebuilt in 3 days: is com.jm.neon-v14-export running? (~/.cache/neon-rules/export-v14.jsonl)")
         # Ix cannot ssh to the other Macs, so their copies are compared through
         # the stamp each one publishes hourly (scripts/claude-perm-sync.py's
         # "neon" field). Until 2026-11-22 this branch returned "fresh" without

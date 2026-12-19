@@ -7,24 +7,12 @@ inside a Python comment silently truncated the whole script wherever bash's
 outer double-quoting parsed it — no error, no output, no file write, no
 alerting (found and fixed same day).
 
-Reads via **xlwings** (live Excel automation), not openpyxl directly against
-the file — a same-day follow-up fix. openpyxl's raw file open hit a
-confirmed (via Ix's own TCC log: `authValue=0`, service
-kTCCServiceSystemPolicyAllFiles) Full Disk Access denial for the specific
-`com.apple.python3` bundle at
-`/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app`
-— reproducible under both cron and launchd, i.e. any non-interactively-spawned
-process using that binary, regardless of scheduler. Granting FDA is a GUI-only,
-per-machine step this script shouldn't depend on. `tools/personal-dashboard/
-dashboard.py`'s `load_cache_data()` hit the identical wall earlier and solved
-it the same way: xlwings talks to the already-running Excel.app over
-AppleScript, which already has its own access to the file (it has it open) —
-no separate Full Disk Access grant needed at all, for anything.
-
-The one real cost: xlwings/AppleScript per-cell access is slow, so this
-reads each sheet's needed range in ONE bulk `.range(...).value` call
-(returns a full 2D array) rather than iterating cells, keeping this to 3
-AppleScript round trips total regardless of history depth.
+Reads the Neon **book** (lib/neon/book: the seed plus every journaled
+write, formulas evaluated by neon.calc) since 2026-12-19. It read the open
+Neon分v12.2.xlsx through xlwings before that (openpyxl on the file had hit a
+Full Disk Access denial for the launchd/cron python on Ix); the book needs
+neither Excel nor OneDrive. The adapter below hands the build_* functions
+the same row arrays xlwings did, dates as datetimes.
 """
 from __future__ import annotations
 
@@ -45,8 +33,6 @@ CACHE = Path(__file__).parent / ".points-cache.json"
 # truncated everything older). --since overrides; --days N gives a
 # trailing window instead.
 CUTOFF_DAYS = None
-NEON_NAME_RE = r"Neon分v[\d.]+\.xlsx$"
-LIVE_NAME = "Neon分v12.2.xlsx"
 
 # 0分: per-domain points + block breakdown + day grand total (col D).
 # __total__ is read by neg1n's /api/day-points (quarter-circle arc complication).
@@ -102,21 +88,63 @@ class SheetView:
         return iter(self._rows[min_row - 1:])
 
 
-def _connect_workbook():
-    """The live Neon workbook via xlwings — prefer an already-open instance
-    (asking Excel, which has file access, rather than the filesystem, which
-    this process may not) over opening a fresh one."""
-    import xlwings as xw
+_EPOCH = datetime(1899, 12, 30)
 
-    # With several versions open, the live workbook (the one the daemon
-    # writes and the ledger is seeded from) wins: "first match" read a stale
-    # Neon分v13.xlsx open beside it (found 2026-11-24).
-    books = [b for b in xw.books if re.match(NEON_NAME_RE, b.name)]
-    wb = next((b for b in books if b.name == LIVE_NAME), books[0] if books else None)
-    if wb is not None:
-        return wb
-    neon_path = Path.home() / "OneDrive/vault-excel/Neon分v12.2.xlsx"
-    return xw.Book(str(neon_path))
+
+class _BookRange:
+    def __init__(self, live, sheet: str, last_col: int, last_row: int):
+        self._a = (live, sheet, last_col, last_row)
+
+    @property
+    def value(self) -> list:
+        live, sheet, last_col, last_row = self._a
+        dates = live.dates or set()
+        rows = []
+        for r in range(1, last_row + 1):
+            row = []
+            for c in range(1, last_col + 1):
+                v = live.value(sheet, c, r) if (sheet, c, r) in live.cells or (sheet, c, r) in live.arrays else None
+                if isinstance(v, float) and (sheet, c, r) in dates and 0 < v < 2958466:
+                    v = _EPOCH + timedelta(days=v)      # what xlwings handed back for a date cell
+                elif not isinstance(v, (int, float, str, type(None))) or isinstance(v, bool):
+                    v = None                            # an error value (#REF!) is not a number
+                row.append(v)
+            rows.append(row)
+        return rows
+
+
+class _BookSheet:
+    def __init__(self, live, sheet: str):
+        self._live, self._sheet = live, sheet
+
+    def range(self, addr: str) -> _BookRange:
+        m = re.match(r"^A1:([A-Z]+)(\d+)$", addr)
+        if not m:
+            raise ValueError("only A1:<col><row> ranges are read here, got %r" % addr)
+        extent = self._live._extent.get(self._sheet, [0, 0])[1]
+        return _BookRange(self._live, self._sheet, ci(m.group(1)), min(int(m.group(2)), extent))
+
+
+class BookWorkbook:
+    """The live Neon book (lib/neon/book: seed + ledger, formulas evaluated by
+    neon.calc) behind the two calls _sheet_view makes on an xlwings Book."""
+
+    def __init__(self, live):
+        self._live = live
+        self.sheets = {name: _BookSheet(live, name) for name in live.sheets()}
+
+
+def _connect_workbook():
+    """The live Neon book. 2026-12-19: was xlwings on the open
+    Neon分v12.2.xlsx; the book has been the store since 12-12 and v12.2 went
+    stale the day its mirror was switched off, so every run was overwriting
+    the cache with frozen values. No Excel, no OneDrive, no Full Disk Access."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+    from neon import book
+    live = book.load()
+    if live is None:
+        raise RuntimeError("no book seed on this host (the book lives on Ix: %s)" % book.SEED)
+    return BookWorkbook(live)
 
 
 def load_workbook_or_die():
@@ -124,9 +152,8 @@ def load_workbook_or_die():
         return _connect_workbook()
     except Exception as e:
         sys.exit(
-            f"ERROR: can't connect to the live Neon workbook via xlwings: "
-            f"{type(e).__name__}: {e}. Excel must be open on this Mac — "
-            "this reads through the running app, not the file directly."
+            f"ERROR: can't load the Neon book: {type(e).__name__}: {e}. "
+            "It is read from the seed + ledger on Ix, not from Excel."
         )
 
 

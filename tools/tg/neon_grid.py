@@ -44,6 +44,9 @@ import time
 import unicodedata
 from pathlib import Path
 
+# 2026-12-19: the values-only reader the book publishes every block (v12.2 is
+# retired). Layout, formats and conditional colours come from it; today and the
+# rows around it are repainted from the book as before.
 SRC = Path.home() / "Library" / "CloudStorage" / "OneDrive-Personal" / "vault-excel" / "Neon分v12.2.xlsx"
 OUT = Path.home() / ".cache" / "janus" / "neon-grid.json"
 VERSION = 18

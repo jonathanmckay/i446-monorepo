@@ -84,6 +84,7 @@ def plan(entries: list[dict], logged: set, current: dict, code_of, kid_alias,
     totals = {c: 0.0 for c in KIDS + (SPOUSE,)}
     fresh = dict(totals)
     counted: dict = {}
+    by_col: dict = {c: [] for c in totals}      # fresh minutes per entry, for the block credit
     untagged: list = []
     for e in entries:
         eid = str(e.get("id"))
@@ -96,6 +97,7 @@ def plan(entries: list[dict], logged: set, current: dict, code_of, kid_alias,
             if eid not in logged:
                 fresh[col] += m
                 counted[eid] = round(counted.get(eid, 0) + m)
+                by_col[col].append((eid, m))
     credits = {}
     for col in totals:
         room = round(totals[col]) - round(float(current.get(col) or 0))
@@ -103,7 +105,75 @@ def plan(entries: list[dict], logged: set, current: dict, code_of, kid_alias,
         if add > 0:
             credits[col] = add
     return {"credits": credits, "totals": {c: round(v) for c, v in totals.items() if v},
-            "counted": counted, "untagged": untagged}
+            "counted": counted, "untagged": untagged,
+            "fresh": {c: v for c, v in by_col.items() if v}}
+
+
+def _local_start(e: dict):
+    try:
+        t = dt.datetime.fromisoformat(str(e.get("start") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (t.replace(tzinfo=dt.timezone.utc) if t.tzinfo is None else t).astimezone()
+
+
+def block_credits(entries: list[dict], fresh: dict, credits: dict, local_start=_local_start) -> dict:
+    """{地支 block: 分} for the minutes a run adds (bug 2026-12-19: the sweep
+    wrote 0n only, so a closed day's locked block cells never got them and
+    janus showed 戌 and 亥 at 0). did-fast's rule: the block the entry ended
+    in, or its minutes per block once it is worth more than SPLIT_MIN_POINTS.
+    Per column, never more than the cell took (`credits`), earliest first."""
+    import neon_blocks as nb
+    by_id = {str(e.get("id")): e for e in entries}
+    out: dict = {}
+    for col, rows in fresh.items():
+        left = int(credits.get(col) or 0)
+        timed = [(local_start(by_id[i]), i, m) for i, m in rows if i in by_id]
+        for start, eid, m in sorted((t for t in timed if t[0] is not None), key=lambda t: t[0]):
+            take = min(left, round(m))
+            if take <= 0:
+                break
+            left -= take
+            mins = max(1, round(_minutes(by_id[eid])))
+            per: dict = {}
+            for k in range(mins):
+                b = nb.current_block((start + dt.timedelta(minutes=k)).hour)
+                per[b] = per.get(b, 0) + 1
+            last = nb.current_block((start + dt.timedelta(minutes=mins - 1)).hour)
+            if take <= janus_done.SPLIT_MIN_POINTS or len(per) < 2:
+                out[last] = out.get(last, 0) + take
+                continue
+            given = 0
+            for b, n in per.items():
+                share = take - given if b == last else round(take * n / mins)
+                given += share if b != last else 0
+                out[b] = out.get(b, 0) + share
+    return {b: v for b, v in out.items() if v > 0}
+
+
+_RESIDUAL = __import__("re").compile(r"\bD\$?\d+|SUM\(", __import__("re").IGNORECASE)
+
+
+def credit_blocks(day: dt.date, blocks: dict, neon_cols, neon_excel) -> dict:
+    """Append `blocks` to the day's 0分 block cells. A cell still holding the
+    live "=D-SUM(locked)" residual already counts the minutes (D rose with
+    0n), so it is left alone, as did-fast's resolve_past_block_credit does."""
+    md, items, skipped = f"{day.month}/{day.day}", [], []
+    for b, pts in blocks.items():
+        col = neon_cols.col("0分", b)
+        resp = neon_excel.read("0分", col, date=md) or {}
+        if not resp.get("ok") or _RESIDUAL.search(str(resp.get("formula") or "")):
+            skipped.append(b)
+            continue
+        items.append({"col": col, "value": f"+{pts}"})
+    out = {"blocks": {b: v for b, v in blocks.items() if b not in skipped}}
+    if skipped:
+        out["live_or_unread"] = skipped
+    if items:
+        res = neon_excel.batch_append("0分", items, date=md, src=SRC + " →" + "".join(out["blocks"]))
+        if not (res or {}).get("ok"):
+            out["error"] = f"block credit failed: {res}"
+    return out
 
 
 def _cell_number(resp) -> float:
@@ -143,6 +213,18 @@ def run(day: dt.date, entries: list[dict], dry: bool = False) -> dict:
             break
         written[col] = add
     out["written"] = written
+    # The same minutes into the blocks they were spent in, only for what the
+    # cells took, so a rerun (credits empty) adds nothing.
+    if written:
+        try:
+            blk = credit_blocks(day, block_credits(entries, p["fresh"], written), neon_cols, neon_excel)
+            out["blocks"] = blk["blocks"]
+            if blk.get("live_or_unread"):
+                out["blocks_live_or_unread"] = blk["live_or_unread"]
+            if blk.get("error"):
+                out["block_error"] = blk["error"]
+        except Exception as e:   # noqa: BLE001 -- the minutes landed; never fail the run on the block copy
+            out["block_error"] = str(e)
     # Mark what was counted even when the cell already covered it, so janus
     # refuses a second log of the same row. Not on a failed write: a rerun
     # must still see those entries as unlogged.

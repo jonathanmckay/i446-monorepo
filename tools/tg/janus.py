@@ -7981,7 +7981,8 @@ def _done_with_answer(app, dtgt: dict, text: str) -> None:
     flags = _did_flags() + (("--rate",) if janus_done.is_rate_answer(text) else ())
     if dtgt.get("row_key"):
         _run_row_did(app, cmd, dtgt["row_key"], flags,
-                     entry_ids=dtgt.get("entry_ids"), day=dtgt["start_dt"].date())
+                     entry_ids=dtgt.get("entry_ids"), day=dtgt["start_dt"].date(),
+                     paid_tags=dtgt.get("tags"))
     else:
         _run_done_command(app, cmd, flags)
 
@@ -8223,7 +8224,8 @@ def _on_enter(event):
             cmd = _kid_done_cmd(dtgt, kid, end)
             if dtgt.get("row_key"):
                 _run_row_did(event.app, cmd, dtgt["row_key"], _did_flags(),
-                             entry_ids=dtgt.get("entry_ids"), day=dtgt["start_dt"].date())
+                             entry_ids=dtgt.get("entry_ids"), day=dtgt["start_dt"].date(),
+                             paid_tags=dtgt.get("tags"))
             else:
                 _run_done_command(event.app, cmd)
             return
@@ -9185,7 +9187,8 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
         code = kid
     head = cmd  # the entry's own item, before the habit-tag items
     suffix = date_sfx
-    for _t in _habit_tags(sec_tags):
+    paid_tags = _habit_tags(sec_tags)   # the tags this log pays, recorded against the entry
+    for _t in paid_tags:
         suffix += f", {_t} {janus_done.secondary_minutes(_t, item['dur_min'], code)}{date_sfx}"
     cmd += suffix
     # Idempotency is keyed on the exact command (desc + time range), not the
@@ -9207,6 +9210,22 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
         entry_points.claim(item["entry_ids"][0], desc, start.date())
     if _entry_logged(start.date(), item.get("entry_ids") or []):
         rec = _recorded_entry_pts(start.date(), item.get("entry_ids") or [])
+        # Tags added since the log are still owed (bug 2026-12-19: Tennis,
+        # logged bare, then tagged #xk88 #其他人, was refused whole).
+        ids = item.get("entry_ids") or []
+        owed, known = _owed_tags(start.date(), ids, paid_tags)
+        arm = (tuple(str(i) for i in ids), tuple(owed))
+        if owed and (known or (_TAG_CATCHUP_ARMED.get("key") == arm
+                               and time.monotonic() - _TAG_CATCHUP_ARMED.get("at", 0) < 15)):
+            _TAG_CATCHUP_ARMED.clear()
+            _run_tag_catchup(app, owed, item["dur_min"], code, date_sfx, ids, start.date())
+            return
+        if owed:
+            # No record of what this row's log paid (logged before the record
+            # existed, or by another client): say so, pay on a second press.
+            _TAG_CATCHUP_ARMED.update(key=arm, at=time.monotonic())
+            flash(f"already logged [{rec}]; {', '.join(owed)} not on record: ⌥↵ again to credit", 8.0)
+            return
         flash(f"already logged [{rec}]: not re-running", 6.0)
         return
     # The cursor stays on the row (JM 2026-12-07) and follows it through
@@ -9223,7 +9242,8 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
     if janus_done.needs_kid(desc, code, entry_tags):
         STATE.done_target = {"desc": desc, "start_dt": start, "end_dt": end,
                              "code": code, "suffix": suffix, "row_key": cmd, "head": head,
-                             "entry_ids": item.get("entry_ids") or [], "kid_ask": True}
+                             "entry_ids": item.get("entry_ids") or [], "kid_ask": True,
+                             "tags": paid_tags}
         STATE.event_sel = None
         input_buffer.text = ""
         ask(f'"{desc}" ({item["dur_min"]}m): {janus_done.KID_PROMPT}')
@@ -9235,19 +9255,19 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
     if path == "ask" and _matches_calendar_event(desc, start, end):
         _done_with_answer(app, {"desc": desc, "start_dt": start, "end_dt": end,
                                       "code": code, "suffix": suffix, "row_key": cmd,
-                                      "entry_ids": item.get("entry_ids") or []},
+                                      "entry_ids": item.get("entry_ids") or [], "tags": paid_tags},
                           MEETING_RATE)
         return
     if path == "ask":
         STATE.done_target = {"desc": desc, "start_dt": start, "end_dt": end,
                              "code": code, "suffix": suffix, "row_key": cmd,
-                             "entry_ids": item.get("entry_ids") or []}
+                             "entry_ids": item.get("entry_ids") or [], "tags": paid_tags}
         STATE.event_sel = None
         input_buffer.text = ""
         ask(f'points for "{desc}" ({item["dur_min"]}m)? total (40) or rate (.5/m), ⏎ = 0')
         return
     _run_row_did(app, cmd, cmd, entry_ids=item.get("entry_ids") or [],
-                 day=start.date())
+                 day=start.date(), paid_tags=paid_tags)
 
 
 def _did_may_have_credited(res: str, data: dict | None) -> bool:
@@ -9266,8 +9286,60 @@ def _already_recorded_msg(cmd: str, desc: str, dur_min: int, entry_ids) -> str:
     return f"already ran, no 分 on record: {cmd}, not re-running"
 
 
+# Tags the day-close sweeps pay on their own (tools/0t/kid_time.py pays a kid
+# tag on any project, weekly_time.py these 1n+ tags) while marking the entry
+# logged: never offered on a row that has no tag record.
+_SWEPT_TAGS = {"xk20", "xk22", "xk26", "relax", "放松", "业写"}
+_TAG_CATCHUP_ARMED: dict = {}
+
+
+def _owed_tags(day: dt.date, entry_ids, tags: list) -> tuple[list, bool]:
+    """(habit tags on a logged row that were not paid with it, whether that
+    is on record). Without a record the swept tags are left out."""
+    recs = entry_points.tags_for_day(day)
+    held = [recs[str(i)] for i in (entry_ids or []) if str(i) in recs]
+    if held:
+        paid = set().union(*held)
+        return [t for t in tags if str(t) not in paid], True
+    return [t for t in tags if str(t).lower() not in _SWEPT_TAGS], False
+
+
+def _run_tag_catchup(app, tags: list, minutes: int, code: str | None, date_sfx: str,
+                     entry_ids, day: dt.date) -> None:
+    """did-fast only the habit-tag items a logged row still owes: no entry
+    item and no range, so the Toggl entry is left alone and its own 分 are
+    not paid again. --no-stop: a bare item must not stop a running timer of
+    the same name."""
+    cmd = ", ".join(f"{t} {janus_done.secondary_minutes(t, minutes, code)}{date_sfx}" for t in tags)
+    key = f"tags {'/'.join(str(i) for i in entry_ids or [])}: {cmd}"
+
+    async def _run():
+        flash(f"$ did {cmd}")
+        app.invalidate()
+        res, data = await asyncio.to_thread(run_did_fast_data, cmd, _did_flags() + ("--no-stop",),
+                                            janus_done.task_for_entries(entry_ids))
+        eid = (entry_ids or [None])[0]
+        if _did_may_have_credited(res, data) and eid is not None:
+            # Recorded on a timeout too: it may have landed, and a rerun would pay twice.
+            entry_points.record_tags(day, eid, tags, "janus")
+            _mark_cmd_done_today(key)
+        if data and eid is not None and not res.startswith("err") \
+                and not janus_done.refusal(data) and not janus_done.write_failures(data):
+            results = [r for r in data.get("results") or [] if r.get("step") not in ("refused", "skipped")]
+            for t, r in zip(tags, results):
+                pts = janus_done.did_points(r)
+                if pts:
+                    entry_points.record_part(day, eid, f"tag:{t}", pts, "janus")
+        flash(res, 8.0)
+        app.invalidate()
+        _request_refresh(app, "today", "points")
+
+    _enqueue_work(app, f"did {cmd}", _run, key=key)
+
+
 def _run_row_did(app, cmd: str, key: str, flags: tuple[str, ...] | None = None,
-                 entry_ids=None, day: dt.date | None = None) -> None:
+                 entry_ids=None, day: dt.date | None = None,
+                 paid_tags: list | None = None) -> None:
     """did-fast a FINISHED entry row (no timer to stop) and refresh. `key`
     is the row's idempotency command (its points-less form when the points
     were asked for), marked done once did-fast has run. `flags` replaces
@@ -9281,6 +9353,7 @@ def _run_row_did(app, cmd: str, key: str, flags: tuple[str, ...] | None = None,
                                             janus_done.task_for_entries(entry_ids))
         if _did_may_have_credited(res, data):
             _mark_cmd_done_today(key)
+        by_id: dict = {}
         # No local 分 record when a sheet write failed: did-fast itself skips
         # _record_entry_points then, and the row would otherwise show [100]
         # for points that never landed (2026-11-12).
@@ -9290,6 +9363,11 @@ def _run_row_did(app, cmd: str, key: str, flags: tuple[str, ...] | None = None,
             _entry_pts_add(day, by_id)
             # did-fast replaced the row's entry: its split parts follow.
             entry_points.move_parts(day, entry_ids or [], next(iter(by_id), None), "janus")
+        # The habit tags this log paid, under every id the row now has, so a
+        # tag added later can be paid once (None = this caller does not know).
+        if paid_tags is not None and day is not None and _did_may_have_credited(res, data):
+            for _i in (list(by_id) or [str(i) for i in entry_ids or []]):
+                entry_points.record_tags(day, _i, paid_tags, "janus")
         flash(res, 8.0)
         app.invalidate()
         _request_refresh(app, "today", "points")

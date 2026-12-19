@@ -268,3 +268,21 @@ def test_credit_part_never_raises(store):
     def boom():
         raise RuntimeError("toggl down")
     assert ep.credit_part(NAMES, 100, "PH1", toggl=boom) is None
+
+
+def test_tags_paid_are_a_union_per_entry_and_absent_means_unknown(tmp_path, monkeypatch):
+    """2026-12-19: what an entry's log paid in habit tags, so a tag added later
+    can be credited once. Kept out of entry-points.*.jsonl, where a line
+    without "part" reads as a base record."""
+    import datetime as dt
+    monkeypatch.setenv("ENTRY_POINTS_DIR", str(tmp_path))
+    import entry_points as ep
+    day = dt.date(2026, 12, 18)
+    assert ep.tags_for_day(day) == {}
+    ep.record_tags(day, 7, [], "janus")
+    assert ep.tags_for_day(day) == {"7": set()}
+    ep.record_tags(day, 7, ["xk88"], "janus")
+    ep.record_tags(day, 7, ["其他人"], "janus")
+    assert ep.tags_for_day(day) == {"7": {"xk88", "其他人"}}
+    assert ep.tags_for_day(dt.date(2026, 12, 19)) == {}
+    assert ep.for_day(day) == {} and not list(tmp_path.glob("entry-points.*"))

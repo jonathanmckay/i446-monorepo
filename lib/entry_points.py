@@ -181,6 +181,52 @@ def move_parts(day, from_ids, to_id, src: str = "") -> int:
     return moved
 
 
+# ── habit tags an entry has been paid for (2026-12-19) ──────────────────────
+# A file of its own: _load() reads any entry-points line without "part" as a
+# base record, so a tags line there would be a tombstone to a stale process.
+
+def record_tags(day, entry_id, tags, src: str = "") -> None:
+    """The habit tags credited with this entry's log (an empty list = logged,
+    none paid). Lets a client pay a tag added afterwards, once."""
+    d = _dir()
+    if d is None or not entry_id:
+        return
+    line = {"ts": dt.datetime.now().isoformat(timespec="seconds"), "day": _iso(day),
+            "id": str(entry_id), "tags": [str(t) for t in tags or []], "src": src}
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / f"entry-tags.{HOST}.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def tags_for_day(day) -> dict:
+    """{entry id: set of tags paid} over every host's file, a union per id.
+    An id that is absent was logged by something that kept no record."""
+    d = _dir()
+    out: dict = {}
+    if d is None:
+        return out
+    try:
+        files = sorted(d.glob("entry-tags.*.jsonl"))
+    except OSError:
+        return out
+    for f in files:
+        try:
+            lines = f.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for ln in lines:
+            try:
+                r = json.loads(ln)
+            except ValueError:
+                continue
+            if r.get("day") == _iso(day) and r.get("id"):
+                out.setdefault(str(r["id"]), set()).update(str(t) for t in r.get("tags") or [])
+    return out
+
+
 def overlay(local: dict, day) -> dict:
     """`local` {id: 分} with the shared records on top, tombstoned ids gone."""
     out = {str(k): v for k, v in (local or {}).items()}

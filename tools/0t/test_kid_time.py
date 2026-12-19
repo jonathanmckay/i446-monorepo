@@ -78,3 +78,40 @@ def test_secondary_kid_tag_rate_shared_with_the_live_clients():
     assert janus_done.secondary_minutes("xk26", 20, "hcbp") == 10
     assert janus_done.secondary_minutes("xk22", 30, "xk20") == 30   # second kid in a joint session
     assert janus_done.secondary_minutes("其他人", 61, "hcb") == 61
+
+
+# ── block credit (bug 2026-12-19) ───────────────────────────────────────────
+# The sweep wrote 0n minutes only. They reach the day's 0分 total by formula,
+# but a closed day's block cells (0分!G:O) are locked literals, so 12/18's 戌
+# and 亥 stayed at 0 in janus with 234 分 of kid time credited that morning.
+
+def at(i, hhmm, mins, **kw):
+    import datetime as dt
+    start = dt.datetime(2026, 12, 18, int(hhmm[:2]), int(hhmm[2:])).astimezone()
+    return dict(e(i, mins, **kw), start=start.isoformat())
+
+
+def test_block_credit_goes_to_the_block_each_entry_ended_in():
+    ents = [at(1, "1702", 58, pid=3, desc="bookstore"), at(2, "1800", 40, tags=["xk26"], desc="read")]
+    p = plan(ents)
+    assert kt.block_credits(ents, p["fresh"], p["credits"]) == {"酉": 58, "戌": 40}
+
+
+def test_block_credit_splits_a_long_entry_at_the_boundary():
+    ents = [at(1, "1840", 140, pid=3, desc="watch")]          # 80m in 戌, 60m in 亥
+    p = plan(ents)
+    assert kt.block_credits(ents, p["fresh"], p["credits"]) == {"戌": 80, "亥": 60}
+
+
+def test_block_credit_never_exceeds_what_the_cell_took():
+    # the cell already held 5 of the 40: only 35 were written, only 35 reach the block
+    ents = [at(1, "1800", 40, tags=["xk26"], desc="read")]
+    p = plan(ents, current={"xk26": 5})
+    assert p["credits"] == {"xk26": 35}
+    assert kt.block_credits(ents, p["fresh"], p["credits"]) == {"戌": 35}
+
+
+def test_block_credit_is_nothing_on_a_rerun():
+    ents = [at(1, "1800", 40, tags=["xk26"], desc="read")]
+    p = plan(ents, logged=[1], current={"xk26": 40})
+    assert kt.block_credits(ents, p["fresh"], p["credits"]) == {}

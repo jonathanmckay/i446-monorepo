@@ -136,15 +136,15 @@ def test_load_workbook_or_die_reports_connection_failure_actionably(rpc, monkeyp
     produce nothing — the same silent-failure shape as both real 2026-09-08
     bugs this module exists to prevent a repeat of."""
     def boom():
-        raise RuntimeError("no running Excel instance")
+        raise RuntimeError("no book seed on this host")
 
     monkeypatch.setattr(rpc, "_connect_workbook", boom)
     with pytest.raises(SystemExit) as exc_info:
         rpc.load_workbook_or_die()
     message = str(exc_info.value)
-    assert "xlwings" in message
-    assert "Excel must be open" in message
-    assert "no running Excel instance" in message
+    assert "Neon book" in message
+    assert "not from Excel" in message
+    assert "no book seed on this host" in message
 
 
 def test_sheet_view_min_row_matches_openpyxl_semantics(rpc):
