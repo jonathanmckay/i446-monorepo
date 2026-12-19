@@ -9304,6 +9304,19 @@ def _owed_tags(day: dt.date, entry_ids, tags: list) -> tuple[list, bool]:
     return [t for t in tags if str(t).lower() not in _SWEPT_TAGS], False
 
 
+def _tags_credited(tags: list, data: dict | None) -> list:
+    """The tags did-fast actually took. One it handed back as agent_needed
+    ("xk88 54": no route), refused or skipped stays owed (2026-12-19: a bare
+    xk88 item is not routed, and recording it as paid would hide that).
+    data None (a timeout) counts them all: it may have landed."""
+    if data is None:
+        return list(tags)
+    lost = [str(a.get("name") or "") for a in data.get("agent_needed") or []]
+    lost += [str(r.get("name") or "") for r in data.get("results") or []
+             if r.get("step") in ("refused", "skipped", "needs_agent")]
+    return [t for t in tags if not any(n == str(t) or n.startswith(f"{t} ") for n in lost)]
+
+
 def _run_tag_catchup(app, tags: list, minutes: int, code: str | None, date_sfx: str,
                      entry_ids, day: dt.date) -> None:
     """did-fast only the habit-tag items a logged row still owes: no entry
@@ -9319,18 +9332,19 @@ def _run_tag_catchup(app, tags: list, minutes: int, code: str | None, date_sfx: 
         res, data = await asyncio.to_thread(run_did_fast_data, cmd, _did_flags() + ("--no-stop",),
                                             janus_done.task_for_entries(entry_ids))
         eid = (entry_ids or [None])[0]
-        if _did_may_have_credited(res, data) and eid is not None:
+        took = _tags_credited(tags, data)
+        if _did_may_have_credited(res, data) and eid is not None and took:
             # Recorded on a timeout too: it may have landed, and a rerun would pay twice.
-            entry_points.record_tags(day, eid, tags, "janus")
-            _mark_cmd_done_today(key)
+            entry_points.record_tags(day, eid, took, "janus")
         if data and eid is not None and not res.startswith("err") \
                 and not janus_done.refusal(data) and not janus_done.write_failures(data):
-            results = [r for r in data.get("results") or [] if r.get("step") not in ("refused", "skipped")]
-            for t, r in zip(tags, results):
-                pts = janus_done.did_points(r)
+            by_name = {str(r.get("name") or "").lower(): r for r in data.get("results") or []}
+            for t in took:
+                pts = janus_done.did_points(by_name[str(t).lower()]) if str(t).lower() in by_name else 0
                 if pts:
                     entry_points.record_part(day, eid, f"tag:{t}", pts, "janus")
-        flash(res, 8.0)
+        left = [t for t in tags if t not in took]
+        flash(res + (f" · not credited: {', '.join(left)} (did-fast has no route for it)" if left else ""), 8.0)
         app.invalidate()
         _request_refresh(app, "today", "points")
 
@@ -9367,7 +9381,7 @@ def _run_row_did(app, cmd: str, key: str, flags: tuple[str, ...] | None = None,
         # tag added later can be paid once (None = this caller does not know).
         if paid_tags is not None and day is not None and _did_may_have_credited(res, data):
             for _i in (list(by_id) or [str(i) for i in entry_ids or []]):
-                entry_points.record_tags(day, _i, paid_tags, "janus")
+                entry_points.record_tags(day, _i, _tags_credited(paid_tags, data), "janus")
         flash(res, 8.0)
         app.invalidate()
         _request_refresh(app, "today", "points")

@@ -126,3 +126,17 @@ def test_first_log_with_no_tags_is_recorded_as_none_paid(tmp_path, monkeypatch):
     item, tags = _row([])
     mod._done_entry_row(_App(), item, tags=tags, day=DAY)
     assert mod.entry_points.tags_for_day(DAY)["7"] == set()
+
+
+def test_a_tag_did_fast_hands_back_stays_owed(tmp_path, monkeypatch):
+    """The real run, 2026-12-19: "xk88 54 12/18, 其他人 54 12/18" credited 其他人
+    and returned xk88 as agent_needed (no route for a bare xk88 item). Only
+    其他人 is recorded as paid; xk88 is named in the flash, not hidden."""
+    mod, sent, flashes = _load(tmp_path, monkeypatch, paid=[], result={
+        "results": [{"name": "其他人", "step": "0n", "value": 54}],
+        "agent_needed": [{"name": "xk88 54 12/18", "reason": "no match, needs domain disambiguation"}]})
+    item, tags = _row(["xk88", "其他人"])
+    mod._done_entry_row(_App(), item, tags=tags, day=DAY)
+    assert mod.entry_points.tags_for_day(DAY)["7"] == {"其他人"}
+    assert mod.entry_points.parts_for_day(DAY)["7"] == {"tag:其他人": 54}
+    assert "not credited: xk88" in flashes[-1]
