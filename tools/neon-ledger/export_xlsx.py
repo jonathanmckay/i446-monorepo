@@ -54,7 +54,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 from neon import book, calc, ledger  # noqa: E402
 
-OUT = book.SRC.with_name("Neon分v14-export.xlsx")
+# 2026-12-19: Neon分v14-export.xlsx is now the values-only reader
+# (export_reader.py), published on the schedule. This file's output is the
+# formula-carrying EDIT copy, made on demand for a structural change (a new
+# column, a sheet): run it, edit Neon分v14-edit.xlsx in Excel, then
+# backport.py diff / apply / reseed. Rows for a new year are appended in the
+# book, not here. The styles come from the frozen template, not from v12.2.
+VAULT_EXCEL = Path.home() / "Library" / "CloudStorage" / "OneDrive-Personal" / "vault-excel"
+OUT = VAULT_EXCEL / "Neon分v14-edit.xlsx"
+TEMPLATE = Path(os.environ.get("NEON_V14_TEMPLATE") or Path.home() / ".local/share/neon/v14-template.xlsx")
 # What the published export held (write backend 2026-12-12, for the v14
 # backport): every cell's content, the newest write folded in, the ledger's
 # max events.id read BEFORE the book was loaded (so "nothing journaled since"
@@ -215,7 +223,7 @@ def save_base(path: Path, live, out: Path, event_id: int, export_id: str = "") -
             old.unlink(missing_ok=True)
 
 
-def export(src: Path = book.SRC, out: Path = OUT, db_path=None, base_path: Path = None) -> dict:
+def export(src: Path = TEMPLATE, out: Path = OUT, db_path=None, base_path: Path = None) -> dict:
     """base_path: where to record what was published (default BASE, but only
     for the real OUT; a test or dry run to another path records nothing)."""
     t0 = time.time()
@@ -305,7 +313,7 @@ def _log(res: dict) -> None:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("cmd", nargs="?", default="export", choices=["export", "status"])
-    ap.add_argument("--src", type=Path, default=book.SRC)
+    ap.add_argument("--src", type=Path, default=TEMPLATE)
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
     if args.cmd == "status":

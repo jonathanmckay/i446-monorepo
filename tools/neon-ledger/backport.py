@@ -60,6 +60,7 @@ else:     # by path: this directory has its own neon.py, which must not shadow l
 DAEMON = os.environ.get("NEON_DAEMON_URL", "http://127.0.0.1:9876")
 LOG = Path(os.environ.get("NEON_BACKPORT_LOG") or Path.home() / ".cache/neon-rules/backport.jsonl")
 MAX_CELLS = 300
+MIN_FORMULA_SHARE = 0.8
 
 
 def _same(a, b) -> bool:
@@ -252,7 +253,8 @@ def last_ts_upto(event_id: int, db_path=None):
         conn.close()
 
 
-def cmd_reseed(xlsx: Path, base_path: Path, db_path=None, seed_path: Path = None) -> dict:
+def cmd_reseed(xlsx: Path, base_path: Path, db_path=None, seed_path: Path = None,
+               template: Path = None) -> dict:
     try:
         base = base_for(xlsx, base_path)
     except SystemExit as e:
@@ -261,6 +263,21 @@ def cmd_reseed(xlsx: Path, base_path: Path, db_path=None, seed_path: Path = None
     if n:
         return {"cmd": "reseed", "error": "%d write(s) journaled since the export; backport cell edits or redo the "
                                           "structure on a fresh export" % n}
+    # A values-only file (the reader, or an edit copy pasted as values) would
+    # seed every formula as a constant. The stamp check above already refuses
+    # the reader; this refuses anything that lost most of its formulas.
+    had = sum(1 for v in base["cells"].values() if isinstance(v, str) and v.startswith("=") and len(v) > 1)
+    tmpd = Path(tempfile.mkdtemp(prefix="neon-reseed-"))
+    try:
+        probe = tmpd / "probe.xlsx"
+        shutil.copy2(xlsx, probe)
+        got_book, _cached = calc.load_xlsx(probe)
+    finally:
+        shutil.rmtree(tmpd, ignore_errors=True)
+    has = sum(1 for v in got_book.cells.values() if isinstance(v, str) and v.startswith("=") and len(v) > 1)
+    if had and has < had * MIN_FORMULA_SHARE:
+        return {"cmd": "reseed", "error": "the file holds %d formulas, the export it came from held %d; "
+                                          "refusing to seed constants over formulas" % (has, had)}
     # Replay from just after the export's last write: earlier writes are in
     # the file already and, replayed by row, would land on moved rows.
     last = last_ts_upto(int(base.get("max_event_id") or 0), db_path)
@@ -270,6 +287,16 @@ def cmd_reseed(xlsx: Path, base_path: Path, db_path=None, seed_path: Path = None
     res = {"cmd": "reseed", "seeded": meta["saved"], "cells": meta["cells"]}
     if n2:
         res["warning"] = "%d write(s) arrived during the reseed; they replay on top (journaled after %s)" % (n2, meta["saved"])
+    # The reader draws its styles from a template with the old structure; a
+    # reseed changed the structure, so the edited file becomes the template.
+    if template is not None:
+        try:
+            part = Path(template).with_suffix(".part")
+            shutil.copyfile(xlsx, part)
+            os.replace(part, template)
+            res["template"] = str(template)
+        except OSError as e:
+            res["warning"] = (res.get("warning", "") + " template not refreshed: %s" % e).strip()
     release(base_path, xlsx)
     return res
 
@@ -375,7 +402,7 @@ def main(argv=None) -> int:
         release(base_path, xlsx)
         res = {"cmd": "release", "released": True}
     else:
-        res = cmd_reseed(xlsx, base_path)
+        res = cmd_reseed(xlsx, base_path, template=ex.TEMPLATE)
     if a.cmd != "diff":
         _log({k: v for k, v in res.items() if k != "edits"})
     print(json.dumps(res, ensure_ascii=False, indent=1, default=str))

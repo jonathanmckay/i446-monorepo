@@ -30,7 +30,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import export_xlsx  # noqa: E402
+import export_xlsx  # noqa: E402,F401  (kept importable: tests patch it)
+
+# 2026-12-19: the file rotated is the reader JM opens; export_xlsx.OUT is now
+# the on-demand edit copy.
+READER = export_xlsx.VAULT_EXCEL / "Neon分v14-export.xlsx"
 
 DIR_NAME = "v14-export-snapshots"
 NAME = re.compile(r"^Neon分v14-export-(\d{8})-(\d{4})\.xlsx$")
@@ -68,7 +72,7 @@ def keep(names, today: _dt.date) -> set:
     return out
 
 
-def rotate(export: Path = export_xlsx.OUT, now: _dt.datetime | None = None) -> dict:
+def rotate(export: Path = READER, now: _dt.datetime | None = None) -> dict:
     now = now or _dt.datetime.now()
     snapdir = export.parent / DIR_NAME
     snapdir.mkdir(exist_ok=True)
@@ -85,8 +89,8 @@ def rotate(export: Path = export_xlsx.OUT, now: _dt.datetime | None = None) -> d
 
 
 def main() -> int:
-    if not export_xlsx.OUT.exists():
-        print(f"no export at {export_xlsx.OUT}", file=sys.stderr)
+    if not READER.exists():
+        print(f"no export at {READER}", file=sys.stderr)
         return 1
     res = rotate()
     print(f"snapshot {res['snapshot']}: kept {res['kept']}, removed {len(res['removed'])}")

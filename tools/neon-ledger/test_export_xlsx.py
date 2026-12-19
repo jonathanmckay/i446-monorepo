@@ -23,6 +23,13 @@ _SPEC.loader.exec_module(ex)
 SAVED = dt.datetime(2026, 11, 22, 7, 50, 45)
 
 
+@pytest.fixture(autouse=True)
+def _not_primary(tmp_path, monkeypatch):
+    """These tests describe the pre-flip path (file + writes since). On Ix the
+    real marker exists and would load the live shared book instead."""
+    monkeypatch.setattr(book, "PRIMARY_MARKER", tmp_path / "no-book-primary")
+
+
 @pytest.fixture()
 def src(tmp_path):
     wb = openpyxl.Workbook()
@@ -88,6 +95,6 @@ def test_a_ledger_that_cannot_be_read_is_not_exported_as_zero_writes(src, tmp_pa
 def test_the_export_name_is_one_no_neon_picker_matches():
     """Excel's audit macro (IsNeon: no hyphen) and every Neon分v[\\d.]+\\.xlsx$
     regex take a bare Neon分v14.xlsx for the live workbook."""
-    assert "-" in ex.OUT.name and ex.OUT.parent == book.SRC.parent
+    assert "-" in ex.OUT.name and ex.OUT.parent == ex.VAULT_EXCEL
     assert not re.match(r"Neon分v[\d.]+\.xlsx$", ex.OUT.name)
     assert ex.main(["--src", str(book.SRC), "--out", str(book.SRC)]) == 1, "never over the source"
