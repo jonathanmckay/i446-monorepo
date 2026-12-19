@@ -1,5 +1,10 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-19T08:00:02.783734-08:00"
+  "tasks": {
+    "300分 hcbp": {
+      "todoist_id": "6jCfV3r2wVpx8XjP",
+      "minutes": 40
+    }
+  },
+  "last_sync": "2026-12-19T10:00:03.984875-08:00"
 }
