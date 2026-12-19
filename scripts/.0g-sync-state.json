@@ -1,18 +1,5 @@
 {
   "version": 1,
-  "tasks": {
-    "figure out how to ladder data squads into xtech roadmap": {
-      "todoist_id": "6jCQ8rpQ5wmM5Pm2",
-      "minutes": 30
-    },
-    "positive hcb points": {
-      "todoist_id": "6jCQ8rpH4g5J4Vjj",
-      "minutes": 30
-    },
-    "think about how to maximize points over the time without kids": {
-      "todoist_id": "6jCQ8rx8rpvWRg4P",
-      "minutes": 20
-    }
-  },
-  "last_sync": "2026-12-19T03:55:01.479961-08:00"
+  "tasks": {},
+  "last_sync": "2026-12-19T04:00:06.638110-08:00"
 }
