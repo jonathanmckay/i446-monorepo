@@ -99,7 +99,10 @@ POINT_0N = {"nvc", "ontime"}
 # resurrected 一起饭 at 04:15 the morning after every delete (2026-10-03
 # delete, 10-04 recreate; JM 2026-10-05: "delete 一起饭 since that happens
 # more on the calendar").
-NO_CARD = {"一起饭"}
+# s+hcbp (2026-12-19): the doing is credited from tagged @hcbp entries
+# (did-fast SOCIAL_HCBP_HABIT); the recurring card is the scheduling one,
+# "schedule 社+hcbp". Its card was deleted 12-17 and recreated here 12-18.
+NO_CARD = {"一起饭", "s+hcbp"}
 
 # 1=Sunday … 7=Saturday (1n+ row 3; verified against the live cards 2026-07-25)
 DAY_NAMES = ["sunday", "monday", "tuesday", "wednesday",

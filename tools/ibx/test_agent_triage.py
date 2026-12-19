@@ -260,3 +260,16 @@ def test_run_writes_one_cost_row_per_agent_call(tmp_path, monkeypatch):
     assert [(r["source"], r["emails"], r["cost_usd"]) for r in rows] == [("m5x2", 20, 0.05), ("m5x2", 5, 0.05)]
     at.run("m5x2")                               # all cached: no call, no row
     assert len(at.COST_FILE.read_text().splitlines()) == 2
+
+
+def test_notify_never_raises(monkeypatch):
+    """2026-12-14: a hung notification banner crashed runs whose mail was already filed."""
+    import subprocess
+    logged = []
+    monkeypatch.setattr(at, "log", logged.append)
+    for exc in (subprocess.TimeoutExpired(cmd="osascript", timeout=10), OSError("no osascript")):
+        def boom(*a, _e=exc, **k):
+            raise _e
+        monkeypatch.setattr(at.subprocess, "run", boom)
+        at.notify("ibx m5x2", "agent filtered 1 of 1; 0 need you")
+    assert len(logged) == 2 and all("notify skipped" in m for m in logged)

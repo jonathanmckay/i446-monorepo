@@ -320,8 +320,14 @@ SOURCES = {
 
 
 def notify(title, msg):
-    subprocess.run(["osascript", "-e", f'display notification "{msg}" with title "{title}"'],
-                   capture_output=True, timeout=10)
+    """Best-effort banner. 2026-12-14: osascript timed out three times after the
+    mail was already filed, and the uncaught TimeoutExpired failed the run and
+    raised a critical step_failed alert."""
+    try:
+        subprocess.run(["osascript", "-e", f'display notification "{msg}" with title "{title}"'],
+                       capture_output=True, timeout=10)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        log(f"notify skipped: {type(e).__name__}")
 
 
 def run(source, dry_run=False, recheck=False):

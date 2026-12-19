@@ -38,12 +38,15 @@ def week_sunday(d: date) -> date:
     return d - timedelta(days=(d.weekday() + 1) % 7)  # weekday(): Mon=0..Sun=6
 
 
-# Weekly cards that run on their own cycle, starting on their due weekday,
-# instead of the Sunday-Saturday sheet week (JM 2026-10-26: "for -1n habits I
+# Weekly cards that run on their own Monday-start cycle instead of the
+# Sunday-Saturday sheet week (JM 2026-10-26: "for -1n habits I
 # don't follow the overall week, I follow that cycle ... Monday - Monday").
 # A completion belongs to the cycle that started on the most recent start day,
 # so a Sunday run of a Monday card counts toward the cycle that is ending, not
 # the sheet week that Sunday opens. Python weekday: Monday=0 .. Sunday=6.
+# Since 2026-12-14 both cards are due Saturday (folded into /1-i446; 1n+ row 3
+# = 7) and the cycle still starts Monday: a Saturday close lands in the same
+# sheet week, a late Sunday close in the cycle that is ending.
 CYCLE_START_WEEKDAY = {"1 -2g": 0, "1 -1n": 0}
 
 

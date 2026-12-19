@@ -350,6 +350,9 @@ def test_no_card_habits_are_never_expected_or_recreated(cs):
     """一起饭 lives on the calendar; deleting its card must stick (2026-10-05)."""
     import ast
     assert "一起饭" in cs.NO_CARD
+    # the scheduling card "schedule 社+hcbp" is the recurring one (JM 2026-12-19)
+    assert "s+hcbp" in cs.NO_CARD
+    assert cs.norm_name("s+hcbp ") in {cs.norm_name(h) for h in cs.NO_CARD}  # sheet header has a trailing space
     src = (_HERE / "neon-task-checksum.py").read_text()
     main = next(n for n in ast.walk(ast.parse(src))
                 if isinstance(n, ast.FunctionDef) and n.name == "main")
