@@ -429,3 +429,12 @@ def test_already_applied_stub_without_a_better_answer_is_returned_as_is(monkeypa
     r = excel.batch_write("0n", [{"col": "AK", "value": 25, "mode": "add"}], date="12/14", fallback=False)
     assert r == stub
     assert [p for p, _ in calls].count("/batch_write") == 1          # never re-sent
+
+
+def test_read_does_not_fall_back_to_applescript_when_the_daemon_is_down(monkeypatch):
+    """2026-12-19: v12.2 is retired; a stale AppleScript read is worse than an error."""
+    monkeypatch.setattr(excel, "WRITE_FALLBACK", False)
+    monkeypatch.setattr(excel, "_curl", lambda *a, **k: None)
+    monkeypatch.setattr(excel, "_ssh_fallback", lambda *a, **k: (_ for _ in ()).throw(AssertionError("raw read")))
+    out = excel.read("0分", "R", date="12/19")
+    assert out["ok"] is False and out["error"] == "daemon_unreachable"

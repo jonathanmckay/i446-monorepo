@@ -140,6 +140,10 @@ def _update_summary(date_iso: str, boundary: dict) -> None:
     SUMMARY.write_text(json.dumps(s, ensure_ascii=False, indent=1) + "\n")
 
 
+def _retired() -> bool:
+    return (Path.home() / ".local/share/neon/book-primary").exists()
+
+
 def main() -> int:
     p = argparse.ArgumentParser(prog="shadow_apply")
     p.add_argument("--date")
@@ -149,6 +153,11 @@ def main() -> int:
     a = p.parse_args()
     if a.summary:
         print(SUMMARY.read_text() if SUMMARY.exists() else "{}")
+        return 0
+    if _retired():
+        # 2026-12-19: this compared the ledger-derived 0分 row with live Excel.
+        # The book is the store and Excel is closed; nothing to compare. The
+        # cron lines (03:54, HH:50) can go; until then this exits clean.
         return 0
     now = _dt.datetime.now()
     date_iso = a.date or now.date().isoformat()

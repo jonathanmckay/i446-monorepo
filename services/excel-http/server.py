@@ -49,7 +49,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = "1.18.2"
+VERSION = "1.19.0"
 ADDR = ("127.0.0.1", 9876)
 EXCEL_LOCK = threading.Lock()  # serialize actual Excel/osascript calls across threads
 # Book primary: a write never touches Excel, so it must not wait behind one
@@ -160,9 +160,18 @@ try:
 except Exception as _e:  # pragma: no cover - import environment
     neon_book = neon_bookops = None
     if BOOK_PRIMARY:
-        sys.stderr.write(f"book backend unavailable ({_e}); Excel stays primary\n")
-        BOOK_PRIMARY = False
+        # 1.19.0: fail closed. This used to fall back to Excel-primary with
+        # one stderr line; with v12.2 retired that would send every write to
+        # a dead workbook. launchd restarts the daemon; the log says why.
+        sys.stderr.write(f"book backend unavailable ({_e}); refusing to start as Excel-primary\n")
+        raise SystemExit(1)
 EXCEL_MIRROR = os.environ.get("NEON_EXCEL_MIRROR") == "1"
+# 1.19.0 (2026-12-19): v12.2 is retired. With the book primary for writes AND
+# reads and no mirror, nothing on this daemon may touch Excel: no save loop,
+# no Excel answer for a read the book declines, no {"source": "excel"} read.
+# NEON_EXCEL_FALLBACK=1 puts the old behaviour back (Excel must then be open).
+EXCEL_RETIRED = (BOOK_PRIMARY and READ_BACKEND == "book" and not EXCEL_MIRROR
+                 and os.environ.get("NEON_EXCEL_FALLBACK") != "1")
 OBSERVE_IGNORED = os.path.expanduser("~/.cache/neon-rules/observe-ignored.jsonl")
 MIRROR_POS = os.environ.get("NEON_EXCEL_MIRROR_POS",
                             os.path.expanduser("~/.local/share/neon/excel-mirror.json"))
@@ -2208,7 +2217,9 @@ class Handler(BaseHTTPRequestHandler):
                             READ_SERVED.forced()
                         else:
                             result = READ_SERVED.answer(self.path, body)
-                    if result is None and BOOK_PRIMARY and self.path in read_backend.PATHS:
+                    if result is None and EXCEL_RETIRED and self.path in read_backend.PATHS:
+                        result = _book_only_read(self.path, body)
+                    elif result is None and BOOK_PRIMARY and self.path in read_backend.PATHS:
                         # A read Excel must answer (source "excel", or one the
                         # book declined): not under the lock book writes need.
                         excel_read = True
@@ -2230,10 +2241,33 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200 if result.get("ok") else 400, result)
 
 
+def _book_only_read(path: str, body: dict) -> dict:
+    """EXCEL_RETIRED: the reply for a read the book did not answer. A caller
+    asking for Excel itself is told it is gone; otherwise the book's own
+    not-ok reply (date_not_found, unknown_sheet, ...) goes back as is."""
+    if body.get("source") == "excel":
+        return {"ok": False, "error": "excel_retired",
+                "detail": "Neon is the book; there is no Excel copy to read (v12.2 retired 2026-12-19)"}
+    try:
+        b = neon_book.load()
+        out = read_backend.answer(path, body, b) if b is not None else {"ok": False, "error": "no_book"}
+    except Exception as e:  # noqa: BLE001
+        out = {"ok": False, "error": "book_read_failed", "detail": f"{type(e).__name__}: {e}"}
+    if not isinstance(out, dict):
+        out = {"ok": False, "error": "book_declined"}
+    if out.get("ok"):
+        return out                                # raced a write in; the book has it now
+    out.setdefault("backend", "book")
+    return out
+
+
 def main():
     seed_chain_index()
     print(f"ledger chain index seeded: {len(CHAIN_INDEX)} cells", flush=True)
-    threading.Thread(target=save_loop, daemon=True).start()
+    if EXCEL_RETIRED:
+        print("Excel retired: no save loop, reads and writes from the book only", flush=True)
+    else:
+        threading.Thread(target=save_loop, daemon=True).start()
     if QUEUE_ENABLED:
         global INTENTS
         INTENTS = intents_store.Intents(INTENTS_PATH)

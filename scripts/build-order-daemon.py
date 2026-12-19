@@ -479,6 +479,13 @@ def _excel_probe(timeout: int = EXCEL_PROBE_TIMEOUT) -> tuple[str, list[str]]:
     return "ok", names
 
 
+# 2026-12-19: v12.2 is retired. The book (lib/neon/book) is the store and the
+# daemon answers from it, so there is no Excel to keep open, relaunch or kill,
+# and no cell to colour. This gate used to reopen Excel with v12.2 at every
+# block fire; left in place it would undo the retirement every two hours.
+EXCEL_RETIRED = True
+
+
 def ensure_excel_ready(kill_if_hung: bool = True, dry_run: bool = False) -> str:
     """Guarantee Excel is responsive with the Neon workbook open; recover if not.
 
@@ -500,6 +507,8 @@ def ensure_excel_ready(kill_if_hung: bool = True, dry_run: bool = False) -> str:
 
     Only ever acts on ix (the single Excel writer); on any other host it is
     a no-op so a stray Straylight run can't kill the user's own Excel."""
+    if EXCEL_RETIRED:
+        return "retired"
     if not neon_excel.IS_IX:
         log("ensure-excel: not on ix — skipped")
         return "not_ix"
@@ -733,6 +742,8 @@ def _fill_cell(row: int, col: str, rgb: tuple) -> None:
     cosmetic only — the excel-http daemon has no formatting endpoint, and a
     fill is not a value write, so the ledger/daemon-only rule doesn't apply.
     This script runs ON ix (launchd), so osascript is local."""
+    if EXCEL_RETIRED:
+        return                              # the grey lived in v12.2; the book holds no colours
     script = f'''
 tell application "Microsoft Excel"
     set theCell to cell ("{col}{row}") of sheet "{NEON_SHEET}" of workbook "Neon分v12.2.xlsx"

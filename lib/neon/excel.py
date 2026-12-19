@@ -79,7 +79,8 @@ TIMEOUT_ERROR = ("excel-http timed out; the write may have landed, so it was not
 # left is a dead daemon (launchd restarts it), and a raw write then lands
 # outside the queue's order and beside whatever the daemon replays. A write
 # that cannot reach the daemon fails; the caller reports it. NEON_WRITE_FALLBACK=1
-# turns the old behaviour back on for an emergency. Reads still fall back.
+# turns the old behaviour back on for an emergency. Reads no longer fall back
+# either (2026-12-19: v12.2 is retired).
 WRITE_FALLBACK = os.environ.get("NEON_WRITE_FALLBACK") == "1"
 
 
@@ -409,6 +410,12 @@ def read(sheet: str, col: str, *, date: str | None = None,
     out = _curl("/read", body)
     if out:
         return out
+    # 2026-12-19: no raw-AppleScript read of v12.2 when the daemon is down.
+    # The workbook is retired and stale; an old number is worse than an
+    # error the caller reports. NEON_WRITE_FALLBACK=1 (the emergency switch
+    # that also needs Excel open) brings it back with the write fallback.
+    if not WRITE_FALLBACK:
+        return _unreachable()
     return _ssh_fallback("read", sheet, col, date, row, None)
 
 

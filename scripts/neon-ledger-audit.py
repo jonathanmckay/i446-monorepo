@@ -253,7 +253,10 @@ def main():
     if not args.mirror_only:
         errors, warns, last = replay(entries)
         if book_primary():
-            warns += mirror_check(last)
+            # 2026-12-19: the mirror is off and v12.2 retired; there is no
+            # second copy to compare. (mirror_check read every recent write
+            # back from Excel: ~10,000 forced Excel reads a day.)
+            pass
         else:
             errors += live_check(last)
         write_report(errors, warns, len(entries))

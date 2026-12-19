@@ -331,3 +331,24 @@ def test_a_book_write_does_not_wait_behind_a_hung_excel_mirror(bk):
         t.join(5)
         assert not t.is_alive(), "the book write waited on the mirror's lock"
     assert out["r"][0] == 200 and out["r"][1]["ok"]
+
+
+# ── 1.19.0 (2026-12-19): v12.2 retired, the daemon never touches Excel ──────
+def test_retired_means_book_for_reads_and_writes_and_no_mirror(tmp_path, monkeypatch):
+    book_all = {"NEON_WRITE_BACKEND": "book", "NEON_READ_BACKEND": "book"}
+    assert _load_server(tmp_path, monkeypatch, book_all).EXCEL_RETIRED
+    assert not _load_server(tmp_path, monkeypatch, {**book_all, "NEON_EXCEL_MIRROR": "1"}).EXCEL_RETIRED
+    assert not _load_server(tmp_path, monkeypatch, {**book_all, "NEON_EXCEL_FALLBACK": "1"}).EXCEL_RETIRED
+    assert not _load_server(tmp_path, monkeypatch, {"NEON_WRITE_BACKEND": "book"}).EXCEL_RETIRED
+
+
+def test_a_read_that_asks_for_excel_is_told_it_is_gone(bk):
+    out = bk._book_only_read("/read", {"sheet": "0分", "col": "R", "date": bk.md, "source": "excel"})
+    assert out == {"ok": False, "error": "excel_retired", "detail": out["detail"]}
+
+
+def test_a_read_the_book_declines_gets_the_books_own_error_not_excel(bk):
+    out = bk._book_only_read("/read", {"sheet": "0分", "col": "R", "date": "1/1/1999"})
+    assert out["ok"] is False and out.get("backend") == "book" and out.get("error")
+    out = bk._book_only_read("/read", {"sheet": "nope", "col": "A", "row": 1})
+    assert out["ok"] is False and out.get("error")
