@@ -1,6 +1,8 @@
 {
   "_doc": "Staple foods for /ate (tools/ate/ate.py --resolve / --preset). Numbers are JM's own most-logged values from the Neon ledger (Oct-Dec 2026) unless a note says otherwise. One entry = one unit; a count multiplies it (2 apples, tea x 2). countable=false: a serving-size preset, so a bare count is refused (use cups where 'cup' gives the serving size, e.g. '1 cup beans'). groups use ate.py's group syntax.",
   "mocha": {"kcal": 390, "protein": 12, "groups": "water 1", "aliases": ["coffee"]},
+  "mocha16": {"kcal": 390, "protein": 12, "groups": "water 0.5", "aliases": ["mocha 16"], "note": "16 oz (2026-12-20)"},
+  "mocha12": {"kcal": 290, "protein": 9, "groups": "water 0.4", "aliases": ["mocha 12"], "note": "12 oz (2026-12-20)"},
   "tea": {"kcal": 150, "protein": 9, "groups": "water 1"},
   "water": {"kcal": 0, "protein": 0, "groups": "water 1"},
   "flax": {"kcal": 30, "protein": 2, "groups": "flax 1"},
