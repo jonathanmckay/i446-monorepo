@@ -128,34 +128,40 @@ def acquire(max_wait: float | None = None) -> float:
             fh = open(STATE, "a+")
         except OSError:
             return waited
+        # A state file that cannot be written (full disk, 2026-12-19: ENOSPC
+        # from _store, and again from close() flushing the same buffer) must
+        # not stop the request: go unpaced, as the docstring promises.
         try:
-            fcntl.flock(fh, fcntl.LOCK_EX)
-            d = _load(fh)
-            now = time.time()
-            tokens, cd = _refill(d, now)
-            need = max(0.0, cd - now)
-            if tokens < 1.0:
-                refill_wait = (1.0 - tokens) / RATE if RATE > 0 else float("inf")
-                need = max(need, refill_wait)
-            remaining = deadline - time.monotonic()
-            if need <= 0.0 or remaining <= 0.0:
-                # A token is ready (or we hit the wait cap): consume and go.
-                d["tokens"] = max(0.0, tokens) - 1.0
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX)
+                d = _load(fh)
+                now = time.time()
+                tokens, cd = _refill(d, now)
+                need = max(0.0, cd - now)
+                if tokens < 1.0:
+                    refill_wait = (1.0 - tokens) / RATE if RATE > 0 else float("inf")
+                    need = max(need, refill_wait)
+                remaining = deadline - time.monotonic()
+                if need <= 0.0 or remaining <= 0.0:
+                    # A token is ready (or we hit the wait cap): consume and go.
+                    d["tokens"] = max(0.0, tokens) - 1.0
+                    d["last"] = now
+                    d["cooldown_until"] = cd
+                    _store(fh, d)
+                    return waited
+                # Must wait: persist the refill, then drop the lock so peers proceed.
+                d["tokens"] = tokens
                 d["last"] = now
                 d["cooldown_until"] = cd
                 _store(fh, d)
-                return waited
-            # Must wait: persist the refill, then drop the lock so peers proceed.
-            d["tokens"] = tokens
-            d["last"] = now
-            d["cooldown_until"] = cd
-            _store(fh, d)
-        finally:
-            try:
-                fcntl.flock(fh, fcntl.LOCK_UN)
-            except OSError:
-                pass
-            fh.close()
+            finally:
+                try:
+                    fcntl.flock(fh, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+                fh.close()
+        except OSError:
+            return waited
         nap = min(need, deadline - time.monotonic(), 0.5)
         if nap <= 0:
             return waited
@@ -239,13 +245,16 @@ def note_rate_limit(seconds: float | None = None, bucket: str | None = None) -> 
     except OSError:
         return
     try:
-        fcntl.flock(fh, fcntl.LOCK_EX)
-        d = _load(fh)
-        d["cooldown_until" if bucket is None else _quota_key(bucket)] = time.time() + s
-        _store(fh, d)
-    finally:
         try:
-            fcntl.flock(fh, fcntl.LOCK_UN)
-        except OSError:
-            pass
-        fh.close()
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            d = _load(fh)
+            d["cooldown_until" if bucket is None else _quota_key(bucket)] = time.time() + s
+            _store(fh, d)
+        finally:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+            except OSError:
+                pass
+            fh.close()
+    except OSError:  # unwritable state (full disk): the caller's own 402 handling stands
+        return

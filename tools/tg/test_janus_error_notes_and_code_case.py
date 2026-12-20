@@ -67,6 +67,25 @@ def test_an_error_still_in_new_notes_is_not_written_again(tmp_path, monkeypatch)
     assert len(notes.read_text().splitlines()) == 2
 
 
+def test_one_full_disk_is_one_line_whatever_the_call_site(tmp_path, monkeypatch):
+    """12/19: Straylight's disk filled and each fetch that tripped on it
+    (toggl today, toggl current, gcal) wrote its own inbox line."""
+    notes = tmp_path / "new-notes.md"
+    notes.write_text("note: header\n")
+    monkeypatch.setattr(J, "ERROR_NOTES", notes)
+    monkeypatch.setattr(J, "ERROR_NOTES_FORCE", True)
+    monkeypatch.setattr(J, "_ERROR_NOTED", {})
+    monkeypatch.setattr(J.HIST, "added_at", float("-inf"))
+    J.flash("toggl today err: [Errno 28] No space left on device")
+    J.flash("toggl current err: [Errno 28] No space left on device")
+    J.flash("gcal err: [Errno 28] No space left on device: '/Users/mckay/.cache/janus/gcal-2026-12-19.json'")
+    J.flash("toggl today err: <urlopen error [Errno 53] Software caused connection abort>")
+    lines = notes.read_text().splitlines()
+    assert len(lines) == 3, lines
+    assert "toggl today err: [Errno 28]" in lines[1]
+    assert "Errno 53" in lines[2]            # a different failure is still its own line
+
+
 def test_nothing_is_written_outside_the_live_app(tmp_path, monkeypatch):
     notes = tmp_path / "new-notes.md"
     monkeypatch.setattr(J, "ERROR_NOTES", notes)

@@ -56,6 +56,37 @@ def test_expired_cooldown_does_not_block(tmp_path):
     assert m.acquire() == 0.0
 
 
+class _FullDiskFile:
+    """A real file whose buffered write cannot reach the disk: flush() fails
+    and so does close(), which flushes the same buffer again."""
+
+    def __init__(self, fh):
+        self._fh = fh
+
+    def __getattr__(self, name):
+        return getattr(self._fh, name)
+
+    def flush(self):
+        raise OSError(28, "No space left on device")
+
+    def close(self):
+        self._fh.close()
+        raise OSError(28, "No space left on device")
+
+
+def test_full_disk_does_not_stop_the_request(tmp_path, monkeypatch):
+    """2026-12-19, Straylight's disk full: acquire() raised ENOSPC from the
+    state-file write, so every Toggl call died before it was sent and janus
+    flashed "toggl today err: [Errno 28] No space left on device" for four
+    hours. An unwritable state file means unpaced, not failed."""
+    m = _load(tmp_path, RATE=100.0, BURST=5.0, MAX_WAIT=0.05)
+    real_open = open
+    monkeypatch.setattr(m, "open", lambda *a, **k: _FullDiskFile(real_open(*a, **k)), raising=False)
+    assert m.acquire() == 0.0
+    m.note_rate_limit(30.0)                  # a 402 on a full disk must not raise either
+    m.note_quota_reset(600.0, bucket="user")
+
+
 def test_no_fcntl_is_noop(tmp_path, monkeypatch):
     m = _load(tmp_path)
     monkeypatch.setattr(m, "fcntl", None)

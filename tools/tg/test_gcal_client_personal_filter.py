@@ -46,6 +46,46 @@ def test_other_calendars_are_never_filtered():
         "l20n3a79v2lq68fod4de3lvp1ba2iqft@import.calendar.google.com") is False
 
 
+class _Exec:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def execute(self):
+        return self._payload
+
+
+class _FakeService:
+    def calendarList(self):
+        return self
+
+    def events(self):
+        return self
+
+    def list(self, **kw):
+        if "calendarId" not in kw:
+            return _Exec({"items": [{"id": "mckay@m5c7.com", "summary": "primary"}]})
+        return _Exec({"items": [{"id": "ev1", "summary": "standup",
+                                 "start": {"dateTime": "2026-12-19T12:00:00-08:00"},
+                                 "end": {"dateTime": "2026-12-19T12:30:00-08:00"}}]})
+
+
+def test_events_survive_a_cache_that_cannot_be_written(tmp_path, monkeypatch):
+    """2026-12-19, Straylight's disk full: the fetch from Google succeeded,
+    the cache write raised ENOSPC, and janus showed "gcal err" in place of
+    the events it had just been given."""
+    import datetime as dt
+    mod = _load()
+    monkeypatch.setattr(mod, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(mod, "_service", lambda: (_FakeService(), None))
+
+    def full_disk(self, *a, **k):
+        raise OSError(28, "No space left on device", str(self))
+    monkeypatch.setattr(mod.Path, "write_text", full_disk)
+    start = dt.datetime(2026, 12, 19, tzinfo=mod._tz())
+    events = mod.list_events(start, start + dt.timedelta(days=1), force=True)
+    assert [e["title"] for e in events] == ["standup"]
+
+
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main([__file__, "-v"]))

@@ -155,7 +155,12 @@ def list_events(start: dt.datetime, end: dt.datetime, *, force: bool = False) ->
                                        for a in ev.get("attendees") or []
                                        if a.get("self")), None),
             })
-    cache.write_text(json.dumps(out))
+    try:
+        cache.write_text(json.dumps(out))
+    except OSError:
+        # The cache is a convenience: a full disk (2026-12-19, ENOSPC) must
+        # not discard events Google just returned.
+        pass
     return _hydrate(out, start, end)
 
 

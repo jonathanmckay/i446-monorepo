@@ -2473,6 +2473,8 @@ def _error_note_key(msg: str) -> str:
     sign-in is one key, so the old crash-style lines suppress the new one."""
     if _SIGNIN_WAITING in msg:
         return "outlook sign-in waiting"
+    if "[Errno 28]" in msg or "No space left on device" in msg:
+        return "disk full"  # one line per incident, not one per call site (2026-12-19)
     return re.sub(r"\d+", "#", re.sub(r"https?://\S+", "<url>", msg))[:160]
 _ERROR_NOTED: dict = {}
 
