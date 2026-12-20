@@ -558,6 +558,47 @@ def api_sleep():
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
+HEALTH_DB = None   # None = tools/health/store.py's ~/health/health.db; tests point it at a tmp file
+
+
+def _health_store():
+    """tools/health/store.py, loaded by path on first use: a broken health
+    module must not stop this service from starting (KeepAlive would loop it),
+    and its generic name must not land on sys.path here."""
+    import importlib.util
+    mod = sys.modules.get("health_store")
+    if mod is None:
+        spec = importlib.util.spec_from_file_location("health_store", REPO / "tools" / "health" / "store.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["health_store"] = mod
+    return mod
+
+
+@app.route("/api/health", methods=["POST"])
+def api_health():
+    """Per-day Apple Health totals from an iPhone Shortcut (2026-12-20):
+    {"date": "YYYY-MM-DD", "steps", "flights", "active_kcal", "exercise_min",
+    "distance_mi"|"distance_km"|"distance_m"}, or {"days": [that, ...]}.
+    Stored in ~/health/health.db (daily_push) for Claude sessions to query
+    with tools/health/q.py. No Neon, no vault, nothing shown in janus."""
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict):
+        return jsonify({"ok": False, "error": "json object required"}), 400
+    days = body.get("days") if "days" in body else [body]
+    if not isinstance(days, list) or len(days) > 60 or not all(isinstance(d, dict) for d in days):
+        return jsonify({"ok": False, "error": "days must be a list of at most 60 objects"}), 400
+    try:
+        hs = _health_store()
+        con = hs.connect(HEALTH_DB)
+        try:
+            return jsonify({"ok": True, **hs.apply_push(con, days)})
+        finally:
+            con.close()
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(e)}), 500
+
+
 # The watch's own route when no phone is connected (2026-11-30, wear
 # DirectApi.kt): Tailscale Funnel → this loopback listener behind a bearer
 # gate. The Funnel must never point at PORT, which is unauthenticated.
@@ -569,7 +610,20 @@ FUNNEL_TOKENS = Path.home() / ".config" / "neg1n" / "tokens.json"
 # neg1n-applewatch: the Apple Watch app (2026-12-07), its own token so either
 # watch can be revoked alone.
 # janus-ios: the iPhone janus app posting Apple Watch sleep (2026-12-09).
-FUNNEL_DEVICES = {"neg1n-watch", "neg1n-applewatch", "janus-ios"}
+# health-shortcut: the iPhone Shortcut posting daily Health totals (2026-12-20).
+FUNNEL_DEVICES = {"neg1n-watch", "neg1n-applewatch", "janus-ios", "health-shortcut"}
+# A token that lives in plain text inside a Shortcut is good for its one route
+# only. Without this the gate admits any allowed device to every /api/ route,
+# including /api/neg1n/complete, which completes tasks.
+DEVICE_ROUTES = {"health-shortcut": {"/api/health"}}
+
+
+@app.before_request
+def _scope_device():
+    allowed = DEVICE_ROUTES.get(request.environ.get("funnel.device"))
+    if allowed is not None and request.path not in allowed:
+        return jsonify({"ok": False, "error": "forbidden for this device"}), 403
+
 
 if __name__ == "__main__":
     import funnel_gate  # lib/, already on sys.path for neon
