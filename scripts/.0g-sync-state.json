@@ -1,5 +1,10 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-20T12:00:01.113653-08:00"
+  "tasks": {
+    "help plan more trips": {
+      "todoist_id": "6jCwc6Vv3mw7Xp36",
+      "minutes": 20
+    }
+  },
+  "last_sync": "2026-12-20T13:57:56.704576-08:00"
 }
