@@ -724,11 +724,11 @@
     "property_name": "v202",
     "unit": "8",
     "tenant_name": "Webb, Sidnee  W.",
-    "status": "Pending",
+    "status": "Eligible",
     "lease_sign_date": "2025-12-22",
     "move_in": "2026-01-20",
     "renewal_start_date": null,
-    "last_lease_renewal": null,
+    "last_lease_renewal": "2026-01-20",
     "rent": "1425.00"
   },
   {
@@ -1152,18 +1152,6 @@
     "rent": "1304.00"
   },
   {
-    "unit_id": 876,
-    "property_name": "kn47 K1",
-    "unit": "D206",
-    "tenant_name": "Houtrouw, Steven",
-    "status": "Pending",
-    "lease_sign_date": "2026-03-12",
-    "move_in": "2026-03-16",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "931.00"
-  },
-  {
     "unit_id": 1009,
     "property_name": "kn47 K2",
     "unit": "B102",
@@ -1438,18 +1426,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": "2026-04-01",
     "rent": "1590.00"
-  },
-  {
-    "unit_id": 1344,
-    "property_name": "c702",
-    "unit": "D305",
-    "tenant_name": "Granger, Tawna",
-    "status": "Pending",
-    "lease_sign_date": null,
-    "move_in": "2022-04-15",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1478.00"
   },
   {
     "unit_id": 1436,

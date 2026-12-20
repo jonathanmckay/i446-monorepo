@@ -10638,5 +10638,35 @@
     "unit": "1",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-20",
+    "effective": "2026-12-20",
+    "kind": "movein",
+    "unit_id": "399",
+    "prop": "ps25",
+    "unit": "F41",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-20",
+    "effective": "2026-12-20",
+    "kind": "movein",
+    "unit_id": "599",
+    "prop": "rl16",
+    "unit": "D14",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-20",
+    "effective": "2026-12-21",
+    "kind": "ntv",
+    "unit_id": "417",
+    "prop": "ps17",
+    "unit": "B3",
+    "tenant": null,
+    "baseline": false
   }
 ]
