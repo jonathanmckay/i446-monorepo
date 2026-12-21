@@ -723,7 +723,7 @@
     "unit_id": 794,
     "property_name": "v202",
     "unit": "8",
-    "tenant_name": "Webb, Sidnee  W.",
+    "tenant_name": "Maldonado, Mallorie J.",
     "status": "Eligible",
     "lease_sign_date": "2025-12-22",
     "move_in": "2026-01-20",
@@ -2397,18 +2397,6 @@
     "move_in": "2026-06-11",
     "renewal_start_date": null,
     "last_lease_renewal": null,
-    "rent": "1089.00"
-  },
-  {
-    "unit_id": 873,
-    "property_name": "kn47 K1",
-    "unit": "D203",
-    "tenant_name": "Gonzalez, Arlette S.",
-    "status": "Pending",
-    "lease_sign_date": "2025-04-17",
-    "move_in": "2025-04-17",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-05-01",
     "rent": "1089.00"
   },
   {
