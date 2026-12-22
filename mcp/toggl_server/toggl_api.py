@@ -1,9 +1,12 @@
 import base64
+import errno
+import http.client
 import json
 import sys
 import os
 import re
 import signal
+import ssl
 import time
 import urllib.request
 import urllib.error
@@ -190,6 +193,29 @@ def _transient_failure(code, error_body):
     return code == 400 and bool(_UPSTREAM_DOWN.search(error_body or ""))
 
 
+# A connection cut mid-flight (2026-12-19 `[Errno 53] Software caused
+# connection abort` just after a wake from sleep; 2026-12-21 `EOF occurred in
+# violation of protocol`): one dropped socket, gone on the next try. A GET is
+# resent once. Not a timeout (each costs _HTTP_TIMEOUT) and not DNS failure /
+# network unreachable / connection refused: that is a machine that is
+# offline, and a resend only delays the error.
+_DROPPED_ERRNOS = (errno.ECONNABORTED, errno.ECONNRESET, errno.EPIPE)
+
+
+def _dropped_connection(exc):
+    reason = getattr(exc, "reason", None)
+    for e in (exc, reason):
+        if isinstance(e, (TimeoutError, ssl.SSLCertVerificationError)):
+            return False
+        if isinstance(e, (ssl.SSLEOFError, http.client.RemoteDisconnected, http.client.IncompleteRead)):
+            return True
+        if isinstance(e, ssl.SSLError):
+            return "EOF occurred in violation of protocol" in str(e)
+        if isinstance(e, OSError) and e.errno in _DROPPED_ERRNOS:
+            return True
+    return False
+
+
 def _request(method, path, body=None, base=None, want_headers=False, already=None):
     """One Toggl HTTP call. `path` is relative to BASE_URL (v9) or `base`.
 
@@ -230,6 +256,7 @@ def _request(method, path, body=None, base=None, want_headers=False, already=Non
     # to the UI and the next poll re-trips it — the same pattern ibx/slack.py
     # and ibx/sync_external_replies.py already use for their APIs.
     attempt = transient = 0
+    dropped = False
     while attempt < _MAX_429_RETRIES:
         _guard_network()
         throttle.acquire()  # client-side pacing, shared across all processes
@@ -280,6 +307,13 @@ def _request(method, path, body=None, base=None, want_headers=False, already=Non
                         return (found, None) if want_headers else found
                 continue
             raise RuntimeError(f"Toggl API {method} {path} -> {e.code}: {error_body}")
+        except (OSError, http.client.IncompleteRead) as e:
+            if (method == "GET" and not dropped and _TRANSIENT_RETRIES > 0
+                    and _dropped_connection(e)):
+                dropped = True
+                time.sleep(_TRANSIENT_DELAY)
+                continue
+            raise
 
 
 def _log_request(method, path, status, headers):
