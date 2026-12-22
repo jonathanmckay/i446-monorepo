@@ -456,6 +456,18 @@
     "rent": "1627.00"
   },
   {
+    "unit_id": 599,
+    "property_name": "rl16",
+    "unit": "D14",
+    "tenant_name": "McKay, Jonathan",
+    "status": "Eligible",
+    "lease_sign_date": null,
+    "move_in": "2026-12-21",
+    "renewal_start_date": null,
+    "last_lease_renewal": null,
+    "rent": "1076.00"
+  },
+  {
     "unit_id": 755,
     "property_name": "rl21",
     "unit": "1",
@@ -2386,18 +2398,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "931.00"
-  },
-  {
-    "unit_id": 869,
-    "property_name": "kn47 K1",
-    "unit": "D107",
-    "tenant_name": "Gentry, Crystal  L.",
-    "status": "Pending",
-    "lease_sign_date": "2026-06-11",
-    "move_in": "2026-06-11",
-    "renewal_start_date": null,
-    "last_lease_renewal": null,
-    "rent": "1089.00"
   },
   {
     "unit_id": 898,
