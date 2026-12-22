@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!-- Watch buzz check (2026-12-22): every 20 min, tools/watch/buzz_check.py
+     judges each -1n nudge slot from the Apple Watch's own reports, logs it to
+     ~/Library/Logs/neonwatch-buzz.jsonl and files one Todoist task per failing
+     cause. Install: scripts/install-watch-buzz-check.sh -->
+<dict>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>/Users/mckay</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+		<key>LANG</key>
+		<string>en_US.UTF-8</string>
+	</dict>
+	<key>Label</key>
+	<string>com.jm.watch-buzz-check</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/python3</string>
+		<string>/Users/mckay/i446-monorepo/tools/watch/buzz_check.py</string>
+	</array>
+	<key>StartCalendarInterval</key>
+	<array>
+		<dict><key>Minute</key><integer>3</integer></dict>
+		<dict><key>Minute</key><integer>23</integer></dict>
+		<dict><key>Minute</key><integer>43</integer></dict>
+	</array>
+	<key>ProcessType</key>
+	<string>Background</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/mckay/Library/Logs/watch-buzz-check.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/mckay/Library/Logs/watch-buzz-check.log</string>
+</dict>
+</plist>
