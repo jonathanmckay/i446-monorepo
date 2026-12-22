@@ -15,7 +15,9 @@ def test_summary_counts_done_over_total_and_lists_pending_in_line1_order(jm, mon
     # ROW: 睡觉 449 + teams 1 done; hiit + xk26 blank -> pending; cpap explicit
     # 0 = N/A (neither); ص is a counter; 词汇 skip-listed; o314 YTD -> never counted.
     assert h["summary"] == "0₦ 2/4 · hiit xk26"
-    assert [c["text"] for c in h["line1"][:2]] == ["hiit", "xk26"]
+    # line1 now leads with the YTD standings (o314, 其他人); the pending names
+    # follow them in the same order as the summary.
+    assert [c["text"] for c in h["line1"] if c["text"] in ("hiit", "xk26")] == ["hiit", "xk26"]
     assert isinstance(h["summary"], str) and "\n" not in h["summary"]
 
 

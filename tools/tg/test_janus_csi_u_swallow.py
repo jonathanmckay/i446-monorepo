@@ -40,7 +40,13 @@ def _janus_table():
 
 
 def test_unpatched_prompt_toolkit_types_the_tail():
-    keys = _parse("\x1b[116;6u", dict(ANSI_SEQUENCES))
+    # ANSI_SEQUENCES is process-global: once another test has imported
+    # janus.py its swallow entry is already in there, so take it back out to
+    # get the stock table (this test passed alone and failed in the full run).
+    stock = dict(ANSI_SEQUENCES)
+    if stock.get("\x1b[116;6u") == Keys.Ignore:
+        del stock["\x1b[116;6u"]
+    keys = _parse("\x1b[116;6u", stock)
     assert "".join(k.data for k in keys if k.key != Keys.Escape) == "[116;6u"
 
 

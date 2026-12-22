@@ -1,9 +1,15 @@
 """2026-11-12: JM "swipe left should hide from janis only". The iOS swipe
 sends hide_only=true: the Google event survives, only the janus hide key is
 written. Default (terminal / web page) still deletes. gcal_client is faked."""
+import datetime as dt
+from zoneinfo import ZoneInfo
+
 from test_mobile import jm  # noqa: F401
 
-S, E = "2026-11-12T09:00:00-08:00", "2026-11-12T09:30:00-08:00"
+# Today, not a fixed date: _hide_event_key prunes keys older than
+# HIDDEN_EVENTS_KEEP_DAYS, so a hard-coded day stops being stored after 30 days.
+_S = dt.datetime.now(ZoneInfo("America/Los_Angeles")).replace(hour=9, minute=0, second=0, microsecond=0)
+S, E = _S.isoformat(), (_S + dt.timedelta(minutes=30)).isoformat()
 
 
 def _ev_setup(m, tmp_path, monkeypatch):

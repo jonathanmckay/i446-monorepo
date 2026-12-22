@@ -63,10 +63,12 @@ def _ev_setup(m, tmp_path, monkeypatch):
 
 def test_delete_google_event_calls_api_and_hides(jm, tmp_path, monkeypatch):
     m, calls = _ev_setup(jm, tmp_path, monkeypatch)
-    r = m.delete_calendar_event("Standup", "2026-10-25T09:00:00-07:00", "2026-10-25T09:30:00-07:00",
-                                "abc", "jm@m5c7.com")
+    # today, not a fixed date: hide keys older than HIDDEN_EVENTS_KEEP_DAYS are pruned on write
+    s = dt.datetime.now(m._tz()).replace(hour=9, minute=0, second=0, microsecond=0)
+    s_iso, e_iso = s.isoformat(), (s + dt.timedelta(minutes=30)).isoformat()
+    r = m.delete_calendar_event("Standup", s_iso, e_iso, "abc", "jm@m5c7.com")
     assert r == {"ok": True, "mode": "deleted"} and calls == [("jm@m5c7.com", "abc")]
-    assert ("standup", "2026-10-25T09:00:00-07:00", "2026-10-25T09:30:00-07:00") in m._hidden_event_keys()
+    assert ("standup", s_iso, e_iso) in m._hidden_event_keys()
 
 
 def test_delete_outlook_event_only_hides(jm, tmp_path, monkeypatch):
@@ -80,7 +82,8 @@ def test_hidden_events_are_filtered_from_the_timeline(jm, tmp_path, monkeypatch)
     import datetime as dt
     m, _ = _ev_setup(jm, tmp_path, monkeypatch)
     tz = m._tz()
-    s = dt.datetime(2026, 10, 25, 9, 0, tzinfo=tz); e = s + dt.timedelta(minutes=30)
+    s = dt.datetime.now(tz).replace(hour=9, minute=0, second=0, microsecond=0)   # within the keep window
+    e = s + dt.timedelta(minutes=30)
     raw = [{"title": "Standup", "start_dt": s, "end_dt": e}]
     assert len(m._filter_events(raw, [])) == 1
     m.delete_calendar_event("Standup", s.isoformat(), e.isoformat())
