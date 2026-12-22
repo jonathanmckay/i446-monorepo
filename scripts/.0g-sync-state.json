@@ -1,5 +1,10 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-22T12:00:03.475734-08:00"
+  "tasks": {
+    "enjoy dune": {
+      "todoist_id": "6jFM3c5Q27xV373R",
+      "minutes": 60
+    }
+  },
+  "last_sync": "2026-12-22T14:00:01.988009-08:00"
 }
