@@ -61,9 +61,11 @@ def test_dictated_entries_are_not_tagged(monkeypatch):
 
 def test_live_timer_is_not_tagged_and_source_log_names_the_server(monkeypatch):
     # server.py only setdefaults the label, and tools/janus/mobile.py sets its
-    # own on import: clear it so a combined pytest run tests the server's value.
+    # own on import: clear it and re-run the server's import so a combined
+    # pytest run (janus + toggl_server in one process) tests the server's value.
+    import importlib
     monkeypatch.delenv("JMSOURCE_VIA", raising=False)
-    server = _load_server_module()
+    server = importlib.reload(_load_server_module())
     started = {}
     monkeypatch.setattr(server.toggl_api, "start_timer",
                         lambda description, project_id=None, tags=None, start_time=None:
