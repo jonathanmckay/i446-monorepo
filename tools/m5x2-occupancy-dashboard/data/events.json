@@ -10738,5 +10738,15 @@
     "unit": "B3",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-23",
+    "effective": "2027-01-28",
+    "kind": "leased",
+    "unit_id": "36",
+    "prop": "s300",
+    "unit": "7",
+    "tenant": null,
+    "baseline": false
   }
 ]
