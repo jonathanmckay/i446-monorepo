@@ -10748,5 +10748,15 @@
     "unit": "7",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-24",
+    "effective": "2026-12-24",
+    "kind": "movein",
+    "unit_id": "426",
+    "prop": "m221",
+    "unit": "21",
+    "tenant": null,
+    "baseline": false
   }
 ]
