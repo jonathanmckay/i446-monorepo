@@ -180,6 +180,23 @@ struct PrayerView: View {
                 .tint(Color(rgb: 0xAA00FF))
                 .modifier(DoubleTapPrimary())
                 Divider()
+                // One tap sets the count (2026-12-25: "select a number with
+                // numpad" instead of dialling then pressing "set x"). 0-9
+                // covers a day; the stepper below still reaches setMax.
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 4) {
+                    ForEach(0..<10, id: \.self) { n in
+                        Button {
+                            setTo = Double(n)
+                            Task { await model.prayerSet(n) }
+                        } label: {
+                            Text("\(n)").font(.body.bold()).monospacedDigit().frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.roundedRectangle(radius: 8))
+                        .tint(model.view.prayers == n ? Color(rgb: 0xAA00FF) : nil)
+                    }
+                }
+                Divider()
                 HStack {
                     Button("−") { setTo = Double(PrayerCount.step(Int(setTo), -1)) }
                     Text("\(Int(setTo))").font(.title3).monospacedDigit().frame(minWidth: 36)
