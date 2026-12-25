@@ -2175,9 +2175,8 @@ PAGE = r"""<!doctype html>
   main { padding:2px 0 calc(env(safe-area-inset-bottom) + 60px); }
   .row { position:relative; overflow:hidden; }
   .row.agent .line { color:#6e6e6e !important; }
-  #agentSpin { color:var(--dim); display:none; }
-  #agentSpin.on { display:inline; }
-  #agentSpin i { display:inline-block; font-style:normal; animation:spin 1s linear infinite; }
+  /* the claim spinner sits on the claimed row itself, not the tally (2026-12-25) */
+  .ttl i.aspin { display:inline-block; font-style:normal; margin-right:.3em; animation:spin 1s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
   .row .track { position:absolute; inset:0; background:var(--go); color:#003; font-weight:800;
     display:flex; align-items:center; padding-left:16px; opacity:0; }
@@ -2243,7 +2242,7 @@ PAGE = r"""<!doctype html>
 <body>
 <header>
   <div class="brand">d<b>t</b>d</div>
-  <div class="tally"><b id="tot">0</b> 分 · <span id="cnt">0</span> done <span id="agentSpin"><i>◐</i> 😈<span id="agentN"></span></span></div>
+  <div class="tally"><b id="tot">0</b> 分 · <span id="cnt">0</span> done</div>
   <button id="reload">↻</button>
   <div id="filterWrap">
     <input id="filterInput" placeholder="filter: words or a domain (xk87)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -2396,10 +2395,6 @@ async function load(refresh){
 }
 
 function render(tasks){
-  const nAgent = tasks.filter(t=>t.agent).length;
-  const spin = document.getElementById('agentSpin');
-  if(spin){ spin.classList.toggle('on', nAgent>0);
-    document.getElementById('agentN').textContent = nAgent>1 ? ' ×'+nAgent : ''; }
   if(!tasks.length){
     list.innerHTML = '<div class="empty">' + (filterInput.value.trim() && allTasks.length
       ? 'nothing matches “' + filterInput.value.trim() + '”' : '🎉 nothing left for today') + '</div>';
@@ -2450,6 +2445,8 @@ function makeRow(t){
   if (t.groupParent && t.groupSize) ttl.onclick = e => { e.stopPropagation();
     const k = String(t.id); expandedGroups.has(k) ? expandedGroups.delete(k) : expandedGroups.add(k);
     render(filterTasks(allTasks, filterInput.value)); };
+  if (t.agent) { const sp = document.createElement('i'); sp.className = 'aspin';
+    sp.textContent = '◐'; ttl.prepend(sp); }
   if (t.owner==='agent') ttl.style.opacity = '0.5';
   if (t.groupChild) ttl.style.paddingLeft = '1.2em';
   const est = document.createElement('span');

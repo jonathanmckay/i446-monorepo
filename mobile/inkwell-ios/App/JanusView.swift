@@ -214,6 +214,12 @@ struct JanusView: View {
         } message: { r in
             Text(Self.deleteMessage(r))
         }
+        // Keep-top split: the new (later) piece's sheet opens after reload.
+        .onChange(of: store.openRow) { _, r in
+            guard let r else { return }
+            store.openRow = nil
+            editTarget = r
+        }
         .sheet(item: $editTarget) { r in
             EditSheet(row: r, loadCodes: { await store.projectCodes() },
                       onSave: { d, s, e, p in store.edit(r, desc: d, start: s, end: e, project: p) },

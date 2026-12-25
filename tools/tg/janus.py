@@ -1617,8 +1617,22 @@ def _tag_chips_width(tags: list[str]) -> int:
     return sum(dwidth(TAG_GLYPHS.get(t, t)) + 1 for t in tags)
 
 
-def _tag_chip_frags(tags: list[str], handler=None) -> list[tuple]:
-    return [_frag(_tag_chip_style(t), f" {TAG_GLYPHS.get(t, t)}", handler) for t in tags]
+def _ink_on(hexv: str) -> str:
+    """Black or white text, whichever reads on a `hexv` background."""
+    try:
+        r, g, b = (int(hexv[i:i + 2], 16) for i in (1, 3, 5))
+    except (ValueError, TypeError):
+        return "#ffffff"
+    return "#000000" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
+
+
+def _tag_chip_frags(tags: list[str], handler=None, row_style: str = "") -> list[tuple]:
+    """Tag chips. With the row's project style ("fg:#hex"), every chip takes
+    the project's colour (JM 2026-12-25: "the tag color should be the color
+    of the project"); a row with no project colour keeps the per-tag palette."""
+    m = re.search(r"fg:(#[0-9a-fA-F]{6})", row_style or "")
+    proj = f"bold bg:{m.group(1)} {_ink_on(m.group(1))}" if m else ""
+    return [_frag(proj or _tag_chip_style(t), f" {TAG_GLYPHS.get(t, t)}", handler) for t in tags]
 
 
 def _cursor_marker(is_sel: bool) -> list[tuple]:
@@ -4271,7 +4285,7 @@ def _compact_block_lines(blk_name, blk_sh, picks, pts, emojis, cont=None,
                 # Filler moves to AFTER the tags so duration/points still
                 # land in the same column as before.
                 out.append(_frag(sty, prefix + txt, head0_click))
-            out.extend(_tag_chip_frags(vtag_list, head0_click))
+            out.extend(_tag_chip_frags(vtag_list, head0_click, head0.get("style") or ""))
             if not head0.get("is_event"):
                 filler = max(0, space - dwidth(txt))
                 if filler:
@@ -4527,7 +4541,7 @@ def _compact_block_lines(blk_name, blk_sh, picks, pts, emojis, cont=None,
             # Tags left-justified against the label — see the head0 branch
             # above for the full rationale (user request 2026-09-11).
             out.append(_frag(sty, prefix + _txt, running_click))
-            out.extend(_tag_chip_frags(vtag_list, running_click))
+            out.extend(_tag_chip_frags(vtag_list, running_click, p["style"]))
             _filler = max(0, space - dwidth(_txt))
             if _filler:
                 out.append(_frag(sty, " " * _filler, running_click))
@@ -4608,7 +4622,7 @@ def _compact_block_lines(blk_name, blk_sh, picks, pts, emojis, cont=None,
             # Tags left-justified against the label — see the head0 branch
             # above for the full rationale (user request 2026-09-11).
             out.append(_frag(sty, body_txt, row_click))
-        out.extend(_tag_chip_frags(vtag_list, row_click))
+        out.extend(_tag_chip_frags(vtag_list, row_click, p["style"]))
         if not p.get("is_event"):
             filler = max(0, space - dwidth(body_txt))
             if filler:
@@ -6045,7 +6059,7 @@ def render_block_view() -> list[tuple[str, str]]:
         out.extend(marker)
         out.append(_frag("class:selected_accent" if is_sel else "class:time", tcol, click))
         out.append(_frag(sty or ("class:selected_bg" if is_sel else "class:past"), label, click))
-        out.extend(_tag_chip_frags(tags, click))
+        out.extend(_tag_chip_frags(tags, click, sty))
         out.append(_frag("class:selected_bg" if is_sel else "",
                          " " * (avail - dwidth(label) + 1), click))
         out.append(_frag("class:running" if running else "class:dim", tail + "\n", click))

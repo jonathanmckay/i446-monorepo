@@ -165,7 +165,6 @@ final class DtdStore: ObservableObject {
         }
         return true
     }
-    var agentCount: Int { tasks.filter { $0.agent }.count }
     var status: String {
         if let e = lastError { return "⚠ " + e }
         if !loadedOnce, let at = cachedAt { return "cached \(PayloadCache.clock(at)) · refreshing…" }

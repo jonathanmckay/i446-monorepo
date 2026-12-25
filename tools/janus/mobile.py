@@ -1814,13 +1814,16 @@ def split_entry(entry_id: str, mode: str, day: _dt.date | None = None) -> dict:
     tags = e.get("tags") or None
 
     try:
-        toggl_api.create_entry(desc, _toggl_iso(cut), _toggl_iso(end),
-                               int((end - cut).total_seconds()), proj_id, tags)
+        created = toggl_api.create_entry(desc, _toggl_iso(cut), _toggl_iso(end),
+                                         int((end - cut).total_seconds()), proj_id, tags)
         toggl_api.update_entry(e.get("id"), stop=_toggl_iso(cut),
                                duration=int((cut - start).total_seconds()))
     except Exception as ex:
         return {"ok": False, "error": str(ex)[:200]}
-    return {"ok": True, "chunk_minutes": chunk}
+    # new_id = the later piece (2026-12-25: iOS opens its edit sheet after a
+    # keep-top split, JM "split keep top doesn't show me the new time entry").
+    new_id = (created or {}).get("id") if isinstance(created, dict) else None
+    return {"ok": True, "chunk_minutes": chunk, "new_id": str(new_id) if new_id else ""}
 
 
 def delete_entry(entry_id: str, day: _dt.date | None = None) -> dict:
@@ -3315,6 +3318,7 @@ function makeRow(r){
     const tg = document.createElement('span');
     tg.className = 'tags';
     tg.textContent = r.tags.map(t=>'#'+t).join(' ');
+    if(r.color) tg.style.color = r.color;  // project colour, not dim (JM 2026-12-25)
     line.appendChild(tg);
   }
   line.appendChild(meta);

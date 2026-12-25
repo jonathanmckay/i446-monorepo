@@ -347,6 +347,16 @@ def test_split_top_shrinks_original_to_earlier_chunk(jm, monkeypatch):
     assert calls[1][1] == 1 and calls[1][2]["duration"] == 600  # original → 09:00-09:10
 
 
+def test_split_returns_new_entry_id(jm, monkeypatch):
+    """iOS opens the new (later) piece's edit sheet after a keep-top split
+    (2026-12-25), so the response carries its id."""
+    e = _raw_entry(jm, 9, 0, 9, 30, eid=1)
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])
+    monkeypatch.setattr(jm.toggl_api, "create_entry", lambda *a: {"id": 4242})
+    monkeypatch.setattr(jm.toggl_api, "update_entry", lambda eid, **f: None)
+    assert jm.split_entry("1", "top")["new_id"] == "4242"
+
+
 def test_split_bottom_shrinks_original_to_earlier_remainder(jm, monkeypatch):
     e = _raw_entry(jm, 9, 0, 9, 30, eid=1)  # 30min → chunk=10
     monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])

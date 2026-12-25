@@ -21,7 +21,6 @@ struct DtdView: View {
             HeaderView(title: store.title, status: store.status, onLongPress: onSettings,
                        onRetry: { store.reload() })
             filterBar
-            if store.agentCount > 0 { agentBanner }
             taskList
         }
         .background(Theme.bg)
@@ -110,17 +109,6 @@ struct DtdView: View {
                 .keyboardShortcut("t", modifiers: .control)
                 .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
         }
-    }
-
-    /// Web's "◐ 😈 ×N": how many cards a Claude session is working right now.
-    private var agentBanner: some View {
-        HStack(spacing: 6) {
-            Spinner().foregroundStyle(Theme.dim)
-            Text("😈" + (store.agentCount > 1 ? " ×\(store.agentCount)" : "") + " agent working")
-                .font(Theme.monoSmall).foregroundStyle(Theme.dim)
-            Spacer()
-        }
-        .padding(.horizontal, 14).padding(.bottom, 4)
     }
 
     private var taskList: some View {
@@ -360,8 +348,13 @@ struct TaskRow: View {
         // for (time)[pts]. If title + meta fit side by side, one line; else the
         // title takes the full first line and the meta drops right-aligned
         // under it. A title too long even alone shrinks a little, then truncates.
-        let title = Text(task.prefix + task.title + task.countSuffix)
-            .font(Theme.mono).foregroundStyle(color).lineLimit(1)
+        // A working claim spins on its own row, not in a list-wide banner
+        // (JM 2026-12-25: "the spinner should be on the task").
+        let title = HStack(spacing: 4) {
+            if task.agent { Spinner().foregroundStyle(Theme.dim) }
+            Text(task.prefix + task.title + task.countSuffix)
+                .font(Theme.mono).foregroundStyle(color).lineLimit(1)
+        }
         // Time/value meta at the task-text size (wave 2 #2, 2026-10-22):
         // the (time)[pts] column was monoSmall against a mono title and
         // read as an afterthought; match it to the title.
@@ -397,8 +390,8 @@ struct Abacus: View {
     }
 }
 
-/// The web's ◐ rotating glyph (1 rev/s), used in the header when any 😈 agent
-/// is mid-turn.
+/// The web's ◐ rotating glyph (1 rev/s), drawn at the head of a row a 😈
+/// agent is mid-turn on.
 struct Spinner: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 12)) { ctx in

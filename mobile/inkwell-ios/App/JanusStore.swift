@@ -100,6 +100,10 @@ final class JanusStore: ObservableObject {
         timeline = t
         rows = visible(t.rows)
         ProjectColors.learn(from: t.rows)
+        if let id = openAfterLoad, let r = rows.first(where: { $0.id == id && !$0.isEvent }) {
+            openAfterLoad = nil
+            openRow = r
+        }
     }
 
     /// Server rows as drawn: offline overlay, then every unsettled edit.
@@ -562,9 +566,20 @@ final class JanusStore: ObservableObject {
             }) { _ in
             "▶ resumed" + (r.project.isEmpty ? "" : " → " + r.project) + " ✓" }
     }
+    /// The entry whose edit sheet the view should open next (it clears this).
+    @Published var openRow: TimelineRow? = nil
+    /// Set by a keep-top split: open this id's sheet once a payload has it.
+    private var openAfterLoad: String? = nil
+    /// Keep-top split (2026-12-25, JM "split keep top doesn't show me the new
+    /// time entry details page"): the server answers with the later piece's
+    /// id (new_id); its edit sheet opens once the reload brings the row in.
     func split(_ r: TimelineRow, mode: String) {
         requestDefaultScroll()
-        act("/api/split", dated(Bodies.split(id: r.id, mode: mode))) { _ in mode == "top" ? "split ▲ ✓" : "split ▼ ✓" }
+        act("/api/split", dated(Bodies.split(id: r.id, mode: mode)),
+            onOk: { [weak self] d in
+                let id = d.string("new_id")
+                if mode == "top", !id.isEmpty { self?.openAfterLoad = id }
+            }) { _ in mode == "top" ? "split ▲ ✓" : "split ▼ ✓" }
     }
     /// Delete a Toggl entry (2026-10-25, left-swipe 🗑 after a confirm). The
     /// server refuses running / already-logged / cross-midnight entries, as
