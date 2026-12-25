@@ -2148,7 +2148,7 @@ def _entry_range_and_tags(entry_id: str, today: _dt.date) -> tuple[str | None, l
         return None, []
 
 
-_TAG_TOKEN_RE = re.compile(r"^-?\w+$")
+_TAG_TOKEN_RE = re.compile(r"^(?:-?\w+|😈)$")  # 😈: the agent marker rides along too (2026-12-25)
 
 
 def _tag_tokens(tags: list[str]) -> str:

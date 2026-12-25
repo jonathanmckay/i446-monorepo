@@ -9214,7 +9214,7 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
     # did-fast recreates the entry from this command (its range trim), so
     # the entry's own single-word tags ride as #tag tokens or they are lost
     # (2026-11-01; same as mobile.py's _tag_tokens).
-    cmd += "".join(f" #{_t}" for _t in entry_tags if re.match(r"^-?\w+$", str(_t)))
+    cmd += "".join(f" #{_t}" for _t in entry_tags if re.match(r"^(?:-?\w+|😈)$", str(_t)))
     # xk87 + kid tag → "@xk20": minutes to the kid's 0n column, no points
     # prompt, and the tag is not logged again as a habit (2026-11-05).
     kid, sec_tags = janus_done.kid_route(code, entry_tags, desc)

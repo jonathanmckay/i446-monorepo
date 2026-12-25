@@ -1087,11 +1087,13 @@ def parse_input(raw: str) -> list[ParsedItem]:
                     except ValueError:
                         pass  # ignore unparseable defer
 
-        # Extract #tag tokens → Toggl tags (e.g. #-2, #focus)
-        tag_matches = re.findall(r"#(-?\w+)", chunk)
+        # Extract #tag tokens → Toggl tags (e.g. #-2, #focus). #😈 too: the
+        # agent marker on an entry a sweep created must survive the log that
+        # prices it (2026-12-25: a priced /-1t fill read as JM's own entry).
+        tag_matches = re.findall(r"#(-?\w+|😈)", chunk)
         if tag_matches:
             item.toggl_tags = tag_matches
-            chunk = re.sub(r"\s*#-?\w+", "", chunk).strip()
+            chunk = re.sub(r"\s*#(?:-?\w+|😈)", "", chunk).strip()
 
         # Extract "[N] @code" pairs (a multi-domain split, lib/fen_split.py)
         # BEFORE the lone-@project step below: that step would otherwise eat
