@@ -2478,6 +2478,24 @@ def _error_note_key(msg: str) -> str:
     return re.sub(r"\d+", "#", re.sub(r"https?://\S+", "<url>", msg))[:160]
 _ERROR_NOTED: dict = {}
 
+# A background poll that could not reach the network is not a janus bug
+# (12/22-12/24: six inbox lines, each filed as a bug: a laptop off wifi for an
+# hour, Ix mid-reboot, one slow TLS handshake). It is still flashed and still
+# in the event log; it just is not written to new-notes. Only the three
+# polls, and only these causes: a typed command that fails, or a poll that
+# fails any other way (disk full, a 4xx, a traceback), is noted as before.
+_NET_POLL_ERR = re.compile(r"^(?:toggl current|toggl today|gcal) err: ")
+_NET_TRANSIENT = re.compile(
+    r"timed out|nodename nor servname|Name or service not known"
+    r"|Temporary failure in name resolution|Unable to find the server at"
+    r"|Network is (?:unreachable|down)|No route to host"
+    r"|Connection (?:refused|reset)", re.I)
+
+
+def _transient_network_poll(msg: str) -> bool:
+    msg = msg or ""
+    return bool(_NET_POLL_ERR.match(msg) and _NET_TRANSIENT.search(msg))
+
 
 def _outlook_fetch_failed(exc: Exception) -> None:
     """Surface a failed Outlook fetch. A waiting sign-in is told once per
@@ -2531,7 +2549,8 @@ def _note_error(msg: str, label: str = "janus error", blame: bool = True, hourly
 def flash(msg: str, secs: float = 4.0, style: str = ""):
     if _FLASH_FAIL.search(msg or ""):
         JE.emit("outcome", "error", (), msg)
-        _note_error(msg)
+        if not _transient_network_poll(msg):
+            _note_error(msg)
         secs = max(secs, ERROR_FLASH_SECS)
     elif "cancel" in (msg or "").lower():
         JE.emit("outcome", "cancel", (), msg)

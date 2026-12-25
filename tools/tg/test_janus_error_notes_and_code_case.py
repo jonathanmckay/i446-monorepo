@@ -174,3 +174,50 @@ def test_other_outlook_failures_are_still_errors_and_urls_do_not_defeat_dedup(tm
     J._outlook_fetch_failed(RuntimeError("outlook fetch failed: agency timeout at https://x.example/zzq"))
     lines = notes.read_text().splitlines()
     assert len(lines) == 2 and lines[1].startswith("janus error ") and "outlook err:" in lines[1]
+
+
+# ── 12/25: a poll that could not reach the network is not filed as a bug ──
+
+def test_transient_network_poll_errors_are_flashed_but_not_noted(tmp_path, monkeypatch):
+    """12/22-12/24: six "janus error" inbox lines, all a host off the network
+    (laptop off wifi, Ix mid-reboot, one slow TLS handshake), each filed as a
+    Todoist bug. The flash and the event-log outcome stay; the note goes."""
+    notes = _notes(tmp_path, monkeypatch)
+    monkeypatch.setattr(J.HIST, "added_at", float("-inf"))
+    emitted = []
+    monkeypatch.setattr(J.JE, "emit", lambda *a, **k: emitted.append(a))
+    reported = [
+        "gcal err: _ssl.c:1112: The handshake operation timed out",
+        "gcal err: Unable to find the server at www.googleapis.com",
+        "toggl today err: The read operation timed out",
+        "toggl today err: <urlopen error [Errno 8] nodename nor servname provided, or not known>",
+        "toggl current err: <urlopen error timed out>",
+        "toggl current err: <urlopen error [Errno 8] nodename nor servname provided, or not known>",
+        "toggl current err: <urlopen error [Errno 51] Network is unreachable>",
+        "toggl today err: <urlopen error [Errno 61] Connection refused>",
+    ]
+    for msg in reported:
+        J.flash(msg)
+        assert J.STATE.flash == msg                                   # still on screen
+        assert J.STATE.flash_until - J.time.monotonic() > J.ERROR_FLASH_SECS - 1
+    assert len(emitted) == len(reported) and all(a[:2] == ("outcome", "error") for a in emitted)
+    assert notes.read_text() == "note: header\n"
+
+
+def test_other_failures_of_the_same_polls_and_network_failures_of_commands_are_noted(tmp_path, monkeypatch):
+    notes = _notes(tmp_path, monkeypatch)
+    monkeypatch.setattr(J.HIST, "added_at", float("-inf"))
+    kept = [
+        "toggl today err: HTTP Error 500: Internal Server Error",     # the poll, not the network
+        "gcal err: 'NoneType' object has no attribute 'get'",
+        "toggl current err: Expecting value: line 1 column 1 (char 0)",
+        "err: tg-fast timed out",                                     # a command JM typed
+        "err: did-fast timed out, points may have landed: check before redoing",
+        "outlook err: outlook fetch failed: timed out",               # Agency, not a plain socket
+    ]
+    for msg in kept:
+        J.flash(msg)
+    lines = notes.read_text().splitlines()[1:]
+    assert len(lines) == len(kept), lines
+    for msg, ln in zip(kept, lines):
+        assert ln.startswith("janus error ") and ln.endswith(msg)

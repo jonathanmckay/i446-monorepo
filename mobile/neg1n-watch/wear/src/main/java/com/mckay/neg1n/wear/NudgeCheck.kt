@@ -23,7 +23,10 @@ private const val ACTION_NUDGE = "com.mckay.neg1n.wear.NUDGE"
 private const val REQUEST_ALARM = 7301
 private const val REQUEST_OPEN_LIST = 7302
 private const val NOTIFICATION_ID = 7301
-private const val CHANNEL_ID = "neg1n_nudge"
+// Silent since 2026-12-25 (vibration only). A channel's sound is fixed once
+// created, hence the new id; the old audible channel is deleted in channelReady.
+private const val CHANNEL_ID = "neg1n_nudge_silent"
+private const val OLD_CHANNEL_ID = "neg1n_nudge"
 // Per tick since 2026-12-11 (was per block): the tick already nudged.
 private const val PREF_HANDLED_TICK = "nudge_handled_tick"
 // The block whose rituals the server confirmed all done: its later ticks stay silent.
@@ -270,8 +273,10 @@ object NudgeCheck {
             return null
         }
         val manager = context.getSystemService(NotificationManager::class.java) ?: return null
+        manager.deleteNotificationChannel(OLD_CHANNEL_ID)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "-1n 20-minute nudge", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 150, 250)
             }
