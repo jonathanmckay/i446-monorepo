@@ -1,71 +1,95 @@
 ---
 name: "-1l"
-description: "Use when JM runs /-1l, opens the 😈 -1l block card, or asks to sweep a day's time log and close the block ('fill my holes', 'log the day so far', 'do -1l'). Takes an optional day (YYYY-MM-DD, yesterday, M/D) to sweep a past day whole; janus adds it when /-1l is typed in a past-day view. Not for ranges he names (/auton156), not for a finished day (/0t --check, /0t fill), not for the monthly audit (/2n), not for starting or stopping a timer (/tg, /do)."
+description: "Use when JM runs /-1l, opens the 😈 -1l block card, or asks to log the day so far with points ('do -1l', 'log and point my time', 'assign points to my entries'). Fills the time log (/-1t), then gives every finished Toggl entry up to the last finished 2-hour block its 分, asking JM for the ones it cannot price, and closes the ✅ card. Takes an optional day (YYYY-MM-DD, yesterday, M/D). Not for the time sweep alone (/-1t, headless), not for one task (/did, /fin), not for a finished day (/0t), not for correcting points already logged (janus ^G)."
 user-invocable: true
 ---
 
-# Block log sweep (/-1l)
+# Block log: time, then points (/-1l)
 
-`/auton156` with no ranges, then the `😈 -1l` card. The evidence, the fill
-order and the entry rules are all `/auton156`'s. Two things differ here
-(JM 2026-11-22: "if I call -1l and there are blank spots on the cal, fill
-them in, without affecting other time entries"):
+Until 2026-12-25 this name was the time sweep alone; that is `/-1t` now.
+JM 2026-12-25: "-1l should now record the time and assign points up to the
+most recent block and ask me questions if it needs inputs."
 
-- **Every blank is a hole**, down to one whole minute, not only the 5-minute
-  ones janus flashes. Find them with `evidence.py --min-gap 1`.
-- **New entries only.** A blank is filled by `toggl_create_entry` inside it.
-  Never extend, move, rename or delete an entry that exists to close a gap
-  (placeholders stay the one exception, as in `/auton156`). So a 1-3 minute
-  seam gets its own short entry, which overrides `/auton156`'s "one entry per
-  5-10 minutes" for these; a blank with no evidence is absorbed by the task
-  next to it, as in `/auton156` (a new entry with the neighbour's name).
-  Each fill carries the `😈` tag, added by the Toggl tool itself.
+It asks questions, so it runs in a Claude session, never headless.
 
 ```
-/-1l                  # today, 00:00 to now
-/-1l dry              # report holes and proposed fills, write nothing
-/-1l 2026-12-08       # that whole day (janus's past-day view sends this)
-/-1l yesterday dry    # day and dry combine
+/-1l                  # today: 00:00 to the start of the current block
+/-1l dry              # report holes, fills and unpointed entries; write nothing
+/-1l 2026-12-08       # that whole day
 ```
 
-**Past day (`D`).** A leading `YYYY-MM-DD`, `yesterday` or `M/D` names the
-day (JM 2026-12-09). Resolve it to `D` (YYYY-MM-DD) with `date` first, then
-everything is scoped to `D`, never today:
-- holes from `evidence.py --min-gap 1 --date D` (it covers 00:00-24:00 for a
-  past day);
-- read the day with `toggl_date(D)`, not `toggl_today`;
-- **every `toggl_create_entry` passes `date="D"`** (or full `"D HH:MM"`
-  times): an `HH:MM` without it lands on today;
-- `find-activity` and `list-events` use `D`'s range. `evidence.py` has no
-  completions for a past day, so `find-activity` is the task evidence.
-- Skip steps 2-3: the `😈 -1l` card belongs to today's block. Report
-  `Past day: no card.` instead of the card lines.
+## Rules
+
+- **One writer for 分.** Every credit goes through
+  `tools/neg1l/unpointed.py log`, which posts to janus's own log route on Ix
+  (`/api/log`, the phone's swipe). It holds the double-credit guards (open
+  credits, crossed-off tasks, kid routing, the shared entry ledger). Never
+  build a did-fast line for an entry yourself and never write a 0分 cell.
+- **Never price a `😈` fill unasked.** An entry a sweep invented (`fill: true`)
+  has no evidence behind its name: ask JM, with 0 as the first option.
+- **0 is an answer.** Travel, coffee, a break: `unpointed.py zero` records 0
+  so the entry is never asked about again. Do not send 0 through `log` (it
+  would file a posthoc task).
+- **睡觉 is skipped**: `/0t` owns sleep.
+- **Stop on a write failure.** If `log` returns `ok: false`, report the error
+  text and move on to the next entry; never retry with different points and
+  never fall back to `/did`.
 
 ## Steps
 
-1. **sweep.** Do `/auton156` bare (its steps 1-4), for today (or `D`), with the holes
-   from `python3 ~/i446-monorepo/tools/auton156/evidence.py --min-gap 1`. On
-   `dry`, stop before `toggl_create_entry` and report the proposed table.
-2. **check_tasks_pointed.** From the `find-activity` completions the sweep
-   already fetched (fetch them if it stopped at `no holes`), list any real
-   task (not a habit, not a `😈` ritual, not `@posthoc`) closed in the
-   previous 2-hour block with no `[N]` or `{N}`. This is the card's own
-   criterion.
-3. **close_card.** Only when no hole of 5m or more (janus's flash threshold) remains in the previous block
-   and step 2 found nothing:
+1. **time.** Do `/-1t` (same day and `dry` arguments), steps and report
+   included. If `~/.cache/skill-runs/toggl-fill.lock` names a live pid, a
+   headless sweep is already filling: wait for it to finish and skip your
+   own sweep.
+2. **list.** `python3 ~/i446-monorepo/tools/neg1l/unpointed.py list [--date D]`
+   prints JSON: `cutoff` and `entries`, each with `id`, `desc`, `start`,
+   `end`, `minutes`, `project`, `tags`, `fill`. These are the finished
+   entries before the cutoff with no 分 on record. Empty: go to step 5. On
+   `dry`, show the table and stop.
+3. **price.** For each entry with `fill: false`, in time order:
+   `python3 ~/i446-monorepo/tools/neg1l/unpointed.py log <id> [--date D]`.
+   The reply decides:
+   | Reply | Meaning | Do |
+   |---|---|---|
+   | `ok` with `points` | priced (a habit by its minutes, a task by its `[N]`) | note it |
+   | `already` | paid before this run (crossed-off task, open credit) | note it, no 分 added |
+   | `needs_points` | janus cannot price it | queue for step 4 |
+   | `needs_kid` | a math / english / 中文 entry with no kid tag | queue for step 4 |
+   | `ok: false` | refused or failed | report the `error` verbatim |
+4. **ask.** One `AskUserQuestion` call per four queued entries (fills
+   included), one question per entry: "`<start>-<end>` `<desc>` (`<minutes>`m,
+   @`<project>`): how many 分?". Options: `0`, the minutes at 1 分/min, and a
+   value you can defend from the name if there is one; JM can type any total
+   or a rate (`.5/m`) under Other. For `needs_kid`, ask which kid (Theo /
+   Ren / Rori) instead. Then:
+   - 0 → `unpointed.py zero <id> [--date D]`
+   - a total or a rate → `unpointed.py log <id> --points "<answer>" [--date D]`
+   - a kid → `unpointed.py log <id> --kid <20|22|26> [--date D]`; if that
+     comes back `needs_points`, ask for the points too.
+   Similar entries may share one question when JM's answer plainly covers
+   them (three "vibing" slices); say so in the question.
+5. **check_tasks_pointed.** From the `find-activity` completions step 1
+   fetched, list any real task (not a habit, not a `😈` ritual, not
+   `@posthoc`) closed in the previous 2-hour block with no `[N]` or `{N}`.
+   Ask JM for its points in the same way and credit with
+   `/did <task> [N]`-style 分 log: `did-fast.py "+N @<domain> <task name>"`.
+6. **close_card.** When step 2's list is empty after pricing (re-run `list`),
+   and step 5 left nothing unpointed:
    ```bash
    python3 ~/i446-monorepo/tools/did/did-fast.py --ritual -1l >/dev/null 2>&1
    python3 ~/i446-monorepo/tools/did/did-fast.py --refresh-cache
    ```
-   Otherwise leave the card open and say which condition failed. Never on
-   `dry`. Skip it outside 04:00-22:00 (no block is open) and when the
-   completions already show this block's `😈 -1l` closed.
+   Otherwise leave it open and say what is still unpriced. Never on `dry`,
+   never for a past day, and skip it outside 04:00-22:00.
 
 ## Report
 
-`/auton156`'s table and `Left empty:` line, then:
+`/-1t`'s report, then one table of what was priced, then the card line:
 
 ```
+| Time | Entry | 分 | How |
+| 09:30-10:25 | 中文 | 55 | minutes |
+| 12:35-13:14 | to dolores | 0 | JM: 0 |
 Unpointed: none.
-😈 -1l closed.
+✅ -1l closed.
 ```
