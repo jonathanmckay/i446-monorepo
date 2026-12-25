@@ -44,7 +44,8 @@ It asks questions, so it runs in a Claude session, never headless.
 2. **list.** `python3 ~/i446-monorepo/tools/neg1l/unpointed.py list [--date D]`
    prints JSON: `cutoff` and `entries`, each with `id`, `desc`, `start`,
    `end`, `minutes`, `project`, `tags`, `fill`. These are the finished
-   entries before the cutoff with no 分 on record. Empty: go to step 5. On
+   entries before the cutoff with no 分 on record (0-minute markers and 睡觉
+   are left out). Empty: go to step 5. On
    `dry`, show the table and stop.
 3. **price.** For each entry with `fill: false`, in time order:
    `python3 ~/i446-monorepo/tools/neg1l/unpointed.py log <id> [--date D]`.
@@ -71,8 +72,9 @@ It asks questions, so it runs in a Claude session, never headless.
 5. **check_tasks_pointed.** From the `find-activity` completions step 1
    fetched, list any real task (not a habit, not a `😈` ritual, not
    `@posthoc`) closed in the previous 2-hour block with no `[N]` or `{N}`.
-   Ask JM for its points in the same way and credit with
-   `/did <task> [N]`-style 分 log: `did-fast.py "+N @<domain> <task name>"`.
+   Ask JM for its points in the same way and credit them with a 分 log:
+   `python3 ~/i446-monorepo/tools/did/did-fast.py "+N @<domain> <task name>"`
+   (ledger only: no Todoist match, no timer).
 6. **close_card.** When step 2's list is empty after pricing (re-run `list`),
    and step 5 left nothing unpointed:
    ```bash

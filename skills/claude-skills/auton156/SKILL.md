@@ -1,6 +1,6 @@
 ---
 name: "auton156"
-description: "Use when JM runs /auton156, or asks to fill, backfill or reconstruct untracked Toggl time from logs ('fill in 0612-0631', 'what did I do while I was vibing', 'log my gaps'). Takes today's gaps, a past day's gaps (YYYY-MM-DD / yesterday / M/D, whole day), or the ranges he names. Not for starting or stopping a timer (/tg, /do), not for the monthly coverage audit (/2n), not for closing the 😈 -1l block card (/-1l, which runs this first), not for ranges he has already described himself (/tg)."
+description: "Use when JM runs /auton156, or asks to fill, backfill or reconstruct untracked Toggl time from logs ('fill in 0612-0631', 'what did I do while I was vibing', 'log my gaps'). Takes today's gaps, a past day's gaps (YYYY-MM-DD / yesterday / M/D, whole day), or the ranges he names. Not for starting or stopping a timer (/tg, /do), not for the monthly coverage audit (/2n), not for closing the 😈 -1t block card (/-1t, which runs this first; /-1l adds the points), not for ranges he has already described himself (/tg)."
 user-invocable: true
 ---
 

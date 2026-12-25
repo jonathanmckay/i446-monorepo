@@ -348,7 +348,7 @@ def _should_self_restart(stale: bool, now: float, *, input_text: str,
 
 
 async def ticker_skill_results(app):
-    """Flash what a headless /-1l (janus_skill.HEADLESS) reported when it
+    """Flash what a headless /-1t (janus_skill.HEADLESS) reported when it
     finished: run-skill.sh appends one line to a synced events file."""
     janus_skill.new_results()  # baseline: never replay earlier runs
     while True:
@@ -8788,7 +8788,8 @@ def _on_enter(event):
     # named "/-1l". After /ate and /s, which janus answers itself.
     skill = janus_skill.parse(text)
     if skill:
-        # Past-day view: a headless sweep runs on the day shown, not today.
+        # Past-day view: a day-aware skill (/-1t headless, /-1l in a session)
+        # runs on the day shown, not today.
         skill = (skill[0], janus_skill.with_day(
             skill[0], skill[1], view_now().date() if STATE.day_offset else None))
         flash(f"$ /{skill[0]} → " + ("starting on ix…" if skill[0] in janus_skill.HEADLESS

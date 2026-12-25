@@ -3,7 +3,7 @@
 
   evidence.py 0612-0631 0633-0638 [--date YYYY-MM-DD]
   evidence.py [--date YYYY-MM-DD]      # no ranges: the day's holes, up to now
-  evidence.py --min-gap 1              # every blank of a whole minute or more (/-1l)
+  evidence.py --min-gap 1              # every blank of a whole minute or more (/-1t, and /-1l through it)
 
 With no ranges it finds the holes itself with /0t's gap finder, at janus's
 flash threshold (5 whole minutes or more; placeholders count as holes) and prints a `hole` line for each before the

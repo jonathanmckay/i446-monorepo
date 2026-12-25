@@ -50,11 +50,11 @@ def test_headless_skill_starts_detached_on_ix_not_a_window(monkeypatch):
         return R()
     monkeypatch.setattr(js.subprocess, "run", fake_run)
     monkeypatch.setattr(js, "_on_ix", lambda: False)
-    msg = js.launch("-1l", "dry")
+    msg = js.launch("-1t", "dry")
     assert seen["argv"][:1] == ["ssh"] and "ix" in seen["argv"]
     remote = seen["argv"][-1]
     assert remote.startswith("nohup ") and remote.endswith("&")
-    assert "run-skill.sh -1l dry" in remote and "open-tui" not in remote
+    assert "run-skill.sh -1t dry" in remote and "open-tui" not in remote
     assert "running on ix" in msg
 
 
@@ -85,13 +85,13 @@ def test_interactive_skill_still_opens_a_window(monkeypatch):
 def test_new_results_skips_history_then_reports_new_lines(tmp_path):
     js._seen.clear()
     f = tmp_path / "skill-runs.ix.tsv"
-    f.write_text("1\t/-1l\tok\t✓ /-1l · 2 entries logged\n")
+    f.write_text("1\t/-1t\tok\t✓ /-1t · 2 entries logged\n")
     assert js.new_results(tmp_path) == []          # start-up: no replay
     with f.open("a") as fh:
-        fh.write("2\t/-1l\tok\t✓ /-1l · 1 entry logged · card closed\n")
-        fh.write("3\t/-1l\tfail\talready running\n")
-    assert js.new_results(tmp_path) == ["✓ /-1l · 1 entry logged · card closed",
-                                        "/-1l: already running"]
+        fh.write("2\t/-1t\tok\t✓ /-1t · 1 entry logged · card closed\n")
+        fh.write("3\t/-1t\tfail\talready running\n")
+    assert js.new_results(tmp_path) == ["✓ /-1t · 1 entry logged · card closed",
+                                        "/-1t: already running"]
     assert js.new_results(tmp_path) == []
 
 
@@ -100,15 +100,24 @@ def test_new_results_skips_history_then_reports_new_lines(tmp_path):
 def test_with_day_prefixes_viewed_day_for_headless_skills():
     import datetime as dt
     d = dt.date(2026, 12, 8)
-    assert js.with_day("-1l", "", d) == "2026-12-08"
-    assert js.with_day("-1l", "dry", d) == "2026-12-08 dry"
+    assert js.with_day("-1t", "", d) == "2026-12-08"
+    assert js.with_day("-1t", "dry", d) == "2026-12-08 dry"
     assert js.with_day("auton156", "2100-2130", d) == "2026-12-08 2100-2130"
 
 
 def test_with_day_leaves_today_and_named_days_alone():
     import datetime as dt
     d = dt.date(2026, 12, 8)
-    assert js.with_day("-1l", "dry", None) == "dry"              # today's view
-    assert js.with_day("-1l", "yesterday", d) == "yesterday"
-    assert js.with_day("-1l", "12/7 dry", d) == "12/7 dry"
+    assert js.with_day("-1t", "dry", None) == "dry"              # today's view
+    assert js.with_day("-1t", "yesterday", d) == "yesterday"
+    assert js.with_day("-1t", "12/7 dry", d) == "12/7 dry"
     assert js.with_day("1hcb", "", d) == ""                      # not headless
+
+
+# ── /-1l prices entries and asks JM (2026-12-25): a session, on the viewed day ──
+
+def test_neg1l_is_not_headless_but_still_takes_the_viewed_day():
+    import datetime as dt
+    assert "-1l" not in js.HEADLESS and "-1t" in js.HEADLESS
+    assert js.with_day("-1l", "", dt.date(2026, 12, 8)) == "2026-12-08"
+    assert js.with_day("1hcb", "", dt.date(2026, 12, 8)) == ""

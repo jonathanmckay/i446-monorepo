@@ -1,6 +1,7 @@
 #!/bin/bash
 # run-skill.sh <skill> [args...] — run an unattended Claude skill headless on Ix.
-# janus starts this detached when JM types /-1l (JM 2026-12-08: "running a
+# janus starts this detached when JM types /-1t (was /-1l until 2026-12-25;
+# /-1l now asks for points and runs in a session) (JM 2026-12-08: "running a
 # script with a new window is not going to work. I want it to run
 # automatically"). Sibling of bin/run_0t.sh.
 #
@@ -17,7 +18,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 skill="$1"; shift
 args="$*"
 case "$skill" in
-  -1l|auton156) ;;
+  -1t|auton156) ;;
   *) echo "run-skill.sh: $skill is not an unattended skill" >&2; exit 2 ;;
 esac
 MONO="$HOME/i446-monorepo"
@@ -27,7 +28,7 @@ OUT="$HOME/vault/z_meta/events/skill-runs.$(hostname -s | tr '[:upper:]' '[:lowe
 label="/$skill${args:+ $args}"
 result() { printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$label" "$1" "$2" >> "$OUT"; }
 
-# -1l and auton156 both write Toggl fills: share one lock so they can't race.
+# -1t and auton156 both write Toggl fills: share one lock so they can't race.
 LOCK="$LOGDIR/toggl-fill.lock"
 if ! shlock -f "$LOCK" -p $$; then
   result fail "already running"
