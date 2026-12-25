@@ -215,11 +215,7 @@ struct JanusView: View {
             Text(Self.deleteMessage(r))
         }
         // Keep-top split: the new (later) piece's sheet opens after reload.
-        .onChange(of: store.openRow) { _, r in
-            guard let r else { return }
-            store.openRow = nil
-            editTarget = r
-        }
+        .modifier(OpenRowSheet(store: store, target: $editTarget))
         .sheet(item: $editTarget) { r in
             EditSheet(row: r, loadCodes: { await store.projectCodes() },
                       onSave: { d, s, e, p in store.edit(r, desc: d, start: s, end: e, project: p) },
@@ -444,6 +440,21 @@ struct FillSheet: View {
             descFocused = true
         }
         .sheetMedium()
+    }
+}
+
+/// Opens the edit sheet for whatever row the store asks for (a keep-top
+/// split's new piece, JanusStore.openRow). Its own modifier so JanusView's
+/// long body chain stays cheap for the type checker.
+struct OpenRowSheet: ViewModifier {
+    @ObservedObject var store: JanusStore
+    @Binding var target: TimelineRow?
+    func body(content: Content) -> some View {
+        content.onChange(of: store.openRow) { _, r in
+            guard let r else { return }
+            store.openRow = nil
+            target = r
+        }
     }
 }
 
