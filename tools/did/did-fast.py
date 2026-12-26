@@ -239,21 +239,24 @@ PROJECT_COMPANION_TAG = "xk87"
 SOCIAL_HCBP_PROJECT = "hcbp"
 SOCIAL_HCBP_TAGS = {"xk88", "xk20", "xk22", "s897", "家"}
 SOCIAL_HCBP_HABIT = "s+hcbp"
-# Exercise with the family (JM 2026-12-06: "I want the points to go to s897,
-# with bonus xk87 points"). An @hcbp item tagged #xk87 keeps its own points,
-# credits the weekly s897 habit for its minutes (not s+hcbp: #xk87 is not a
-# SOCIAL_HCBP_TAGS member) and adds a points-only 1分/min bonus to the xk87
-# 0分 column as an extra column on the item itself (fen_extra, the
-# multi-domain split's path). Never the "family" habit: that is 家's, and
-# would log minutes to its week cell and close its card.
-FAMILY_HCBP_TAG = "xk87"
-FAMILY_HCBP_HABIT = "s897"
-# Social time with the family along (JM 2026-12-06, "christmas cais thing
-# @s897 #xk87 should be 2x"): an @s897 item tagged #xk87 keeps its own s897
-# points and gets the same xk87 bonus, but no s897 companion (its own points
-# already are s897's). 一起饭 @s897 #xk87 is excluded: PROJECT_1N_COMPANIONS
-# already pays it to X and s897.
-FAMILY_BONUS_PROJECTS = {"s897"}
+# Domain tags stack (JM 2026-12-26: "the tags stack" ... "you should make that
+# a single rule", after a movie @hcmc #家 #s897 #xk87 paid nothing for xk87).
+# One rule for every entry, whatever its @project: each domain tag pays
+# 1分/min to its own domain, on top of the entry's own points.
+#   #家, #s897  the domain's weekly habit for the minutes (week cell + its 0分
+#               column), as a companion: DOMAIN_TAG_HABITS.
+#   #xk87       xk87 has no weekly habit: a points-only 1分/min in the xk87 0分
+#               column, as an extra column on the item itself (fen_extra).
+# A tag that names the entry's OWN domain adds nothing (#s897 on @s897, #xk87
+# on @xk87 or a kid code, either tag on a split that already pays that code).
+# The xk87 bonus is for task / ad-hoc entries only: a 0n or 1n habit (一起饭,
+# family, a meal) pays through its own rule and its column.
+# This replaced three special cases of 2026-12-06 (@hcbp #xk87 → s897 habit +
+# xk87 bonus; @s897 #xk87 → bonus; nothing anywhere else): exercise tagged
+# #xk87 no longer pays s897 unless it is tagged #s897 too.
+DOMAIN_TAG_HABITS: dict[str, str] = {"家": "family", "s897": "s897"}
+XK87_TAG = "xk87"
+XK87_OWN_PROJECTS = {"xk87", "xk20", "xk22", "xk26"}
 # Nature time with the kids (JM 2026-12-06, biking @xk87 #自然 showed 1x): an
 # item tagged #自然 under @xk87 or a kid code keeps its own points and credits
 # the weekly "1 kids nature" habit for the same minutes. Not on other projects
@@ -4578,7 +4581,8 @@ def _per_minute_total(r) -> Optional[int]:
         return None
     if it.points_override is not None and not it.rate_based:
         if (r.step in ("variable", "todoist") and not it.points_split
-                and not it.curly_points and not r.fen_extra
+                and not it.curly_points
+                and list(r.fen_extra) == list(getattr(r, "tag_bonus", []) or [])
                 and not _0n_domain_header(r.fen_col) and not _hcbi_domain_col(r.fen_col)):
             return r.fen_points
         return None
@@ -4614,22 +4618,27 @@ def _is_later_split_part(r) -> bool:
     return bool(r.item.split_part and r.item.split_part[0] > 0)
 
 
-def _family_hcbp_bonus(r) -> None:
-    """The xk87 1分/min bonus of an @hcbp or @s897 item tagged #xk87
-    (FAMILY_HCBP_TAG / FAMILY_BONUS_PROJECTS), added to the item's own
-    fen_extra so step 5 appends it to the xk87 0分 column and the block total
-    counts it. tag_habit_companions runs once per batch, so this is one bonus
-    per item; split_results_by_block prorates fen_extra across its per-block
-    clones. When the item's own points already go to X (a matched card
-    labelled xk87), the bonus merges into fen_points instead: a second
-    (X, n) would share the 0fen:{tid}@{date}:X idempotency key and the
+def _split_codes(it) -> set:
+    """The @codes a multi-domain split already pays ("[30] @s897 [10] @xk87")."""
+    return {str(c).lower() for _, c in (it.points_split or []) if c}
+
+
+def _xk87_tag_bonus(r) -> None:
+    """The 1分/min a #xk87 tag adds to a task / ad-hoc entry of another domain
+    (XK87_TAG), put on the item's own fen_extra so step 5 appends it to the
+    xk87 0分 column and the block total counts it. tag_habit_companions runs
+    once per batch, so this is one bonus per item; split_results_by_block
+    prorates it across its per-block clones (r.tag_bonus marks it as
+    divisible). When the item's own points already go to X (a matched card
+    labelled xk87, an @家 entry), the bonus merges into fen_points instead: a
+    second (X, n) would share the 0fen:{tid}@{date}:X idempotency key and the
     daemon would drop it as a replay (rubber duck 2026-12-06)."""
     it = r.item
     minutes = (time_range_minutes(*it.time_range) if it.time_range
                else it.time_value)
-    col = LABEL_TO_0FEN[FAMILY_HCBP_TAG]
+    col = LABEL_TO_0FEN[XK87_TAG]
     if not minutes or minutes <= 0:
-        print(f"⚠ {it.name}: #{FAMILY_HCBP_TAG} @{it.project_override} earns a 1分/min xk87 "
+        print(f"⚠ {it.name}: #{XK87_TAG} @{it.project_override} earns a 1分/min xk87 "
               f"bonus but this item has no range or minutes — bonus NOT "
               f"credited", file=sys.stderr)
         return
@@ -4637,6 +4646,11 @@ def _family_hcbp_bonus(r) -> None:
         r.fen_points = (r.fen_points or 0) + int(minutes)
         return
     r.fen_extra = list(r.fen_extra) + [(col, int(minutes))]
+    r.tag_bonus = [(col, int(minutes))]
+
+
+def _family_hcbp_bonus(r) -> None:   # the 2026-12-06 name, kept for callers
+    _xk87_tag_bonus(r)
 
 
 def tag_habit_companions(routes: list, headers: dict, tq: dict, *,
@@ -4670,15 +4684,18 @@ def tag_habit_companions(routes: list, headers: dict, tq: dict, *,
         _social = [t for t in it.toggl_tags or [] if t in SOCIAL_HCBP_TAGS]
         if _social and (it.project_override or "").lower() == SOCIAL_HCBP_PROJECT:
             earners.append((f"{_social[0]} @{SOCIAL_HCBP_PROJECT}", SOCIAL_HCBP_HABIT))
-        if ((it.project_override or "").lower() == SOCIAL_HCBP_PROJECT
-                and FAMILY_HCBP_TAG in {str(t).lower() for t in it.toggl_tags or []}):
-            earners.append((f"{FAMILY_HCBP_TAG} @{SOCIAL_HCBP_PROJECT}", FAMILY_HCBP_HABIT))
-            _family_hcbp_bonus(r)
-        elif ((it.project_override or "").lower() in FAMILY_BONUS_PROJECTS
-                and not _proj_habit
-                and FAMILY_HCBP_TAG in {str(t).lower() for t in it.toggl_tags or []}):
-            # @s897 #xk87: its own points are already s897's, so bonus only.
-            _family_hcbp_bonus(r)
+        # Domain tags stack (DOMAIN_TAG_HABITS / XK87_TAG): 1分/min to the
+        # tag's own domain on any entry, never to the entry's own domain.
+        _proj = (it.project_override or "").lower()
+        _paid = _split_codes(it)
+        for _tag, _habit in DOMAIN_TAG_HABITS.items():
+            if (_tag in (it.toggl_tags or []) and _proj != _tag.lower()
+                    and _tag.lower() not in _paid):
+                earners.append((_tag, _habit))
+        if (XK87_TAG in {str(t).lower() for t in it.toggl_tags or []}
+                and r.step in ("variable", "todoist")
+                and _proj not in XK87_OWN_PROJECTS and not (_paid & XK87_OWN_PROJECTS)):
+            _xk87_tag_bonus(r)
         if (NATURE_TAG in (it.toggl_tags or [])
                 and (it.project_override or "").lower() in NATURE_PROJECTS):
             earners.append((f"{NATURE_TAG} @{it.project_override}", NATURE_HABIT))

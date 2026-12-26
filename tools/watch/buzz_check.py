@@ -18,7 +18,8 @@ notifications ahead and they fire with no app runtime):
 
   armed            a nudge was pending for T, settings on
   armed-stale      the same, but that report is over 45 min old
-  skipped          the plan had nothing at T: the block was all done
+  skipped          the plan had nothing at T: prayer and -1g were done, or the
+                   block was on a delay (nudge page, 2026-12-26)
   fail:settings    permission not allowed, or alerts / sound / time-sensitive off
   fail:schedule    the watch reported a scheduling error
   fail:empty       nothing pending at all
@@ -137,7 +138,7 @@ def judge(rows: list[dict], t: datetime) -> dict:
     if pending <= 0 or nxt is None:
         return {**out, "verdict": "fail:empty", "reason": "no nudges pending"}
     if nxt > t:
-        return {**out, "verdict": "skipped", "reason": "nothing planned for this time (block all done)"}
+        return {**out, "verdict": "skipped", "reason": "nothing planned for this time (prayer and -1g done, or the block is on a delay)"}
     # Pending nudges are 20 min apart at the closest, so the plan reaches at
     # least this far; skipped (done) blocks only push it further out.
     if t > nxt + timedelta(minutes=INTERVAL_MIN * (pending - 1)):

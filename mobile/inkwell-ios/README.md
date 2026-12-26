@@ -149,6 +149,12 @@ secret `~/files/i447/secrets/neg1n-applewatch.token`, baked in by deploy.sh as
   plus matching `-Xlinker -F/-rpath`). Nudge cadence: `NudgeLogic.intervalMinutes`
   (20: +0…+100 in each block), pre-scheduled Time Sensitive local notifications,
   re-planned on every refresh; stale after `NeonConfig.freshWithin` (20 min).
+  Since 2026-12-26 a nudge counts only what the wrist can finish
+  (`NudgeLogic.wristTags`: prayer and -1g) and goes quiet once both are done;
+  the ritual list and complications still count all five. Tapping a nudge
+  opens the nudge page: did prayer, start -1g, delay. Delay sets the current
+  block's own interval (`NudgeLogic.Delay`, kept in SharedStore, next block is
+  back to 20) and rides to Ix as `delay_min` / `delay_block` in the diag report.
 - Complications: -1n (bars / gauge, tap → ritual list), 分 today (gauge /1440),
   hcb (text, negative-safe), صلاة (tap → +1 and set stepper).
 - Trigger verbs: `watchbuild` (simulator build + tests, log tail in

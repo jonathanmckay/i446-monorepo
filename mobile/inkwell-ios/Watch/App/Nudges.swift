@@ -21,6 +21,10 @@ enum Nudges {
     private static let log = Logger(subsystem: "com.mckay.neonwatch.watchkitapp", category: "Nudges")
     private static let testID = "neon-test-reminder"
     private static var lastError: String?
+    /// Bumped by every rebuild. A rebuild that finds a newer one started while
+    /// it was suspended stops: with a delay in play two plans no longer share
+    /// ids, so a late older plan would put the 20-minute nudges back.
+    private static var generation = 0
     private static var permissionError: String?
 
     struct Diagnostics {
@@ -94,16 +98,25 @@ enum Nudges {
                            lastError: lastError ?? permissionError)
     }
 
-    static func rebuild(status: Neg1nStatus, now: Date = Date()) async {
-        lastError = nil
-        let plan = NudgeLogic.plan(now: now, status: status)
-        let wanted = Set(plan.map(\.id))
-        let pending = await center.pendingNotificationRequests().map(\.identifier)
+    private static func unwantedPending(_ wanted: Set<String>) async -> [String] {
+        await center.pendingNotificationRequests().map(\.identifier)
             .filter { $0.hasPrefix(NudgeLogic.idPrefix) && !wanted.contains($0) }
+    }
+
+    static func rebuild(status: Neg1nStatus, delay: NudgeLogic.Delay? = nil, now: Date = Date()) async {
+        generation += 1
+        let mine = generation
+        lastError = nil
+        let plan = NudgeLogic.plan(now: now, status: status, delay: delay)
+        let wanted = Set(plan.map(\.id))
+        let pending = await unwantedPending(wanted)
+        guard mine == generation else { return }
         center.removePendingNotificationRequests(withIdentifiers: pending)
         let delivered = await center.deliveredNotifications().map(\.request.identifier)
+        guard mine == generation else { return }
         center.removeDeliveredNotifications(withIdentifiers: NudgeLogic.deliveredToRemove(ids: delivered, now: now, status: status))
         for n in plan {
+            guard mine == generation else { return }
             let c = UNMutableNotificationContent()
             c.title = n.title
             c.body = n.body
@@ -123,6 +136,10 @@ enum Nudges {
                 break
             }
         }
+        // An older rebuild's last add may have landed after the list above.
+        let late = await unwantedPending(wanted)
+        guard mine == generation else { return }
+        center.removePendingNotificationRequests(withIdentifiers: late)
         let report = await diagnostics()
         log.info("Reminders permission=\(report.permission, privacy: .public) pending=\(report.pending) delivered=\(report.delivered)")
     }

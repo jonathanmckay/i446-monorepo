@@ -15,6 +15,9 @@ final class AppModel: ObservableObject {
     @Published var toast: String?
     @Published var busy = false
     @Published var nudgeDiagnostics: Nudges.Diagnostics?
+    /// This block's own nudge interval ("delay" on the nudge page), nil on the
+    /// 20-minute grid.
+    @Published var delay: NudgeLogic.Delay? = SharedStore.shared.activeDelay()
     /// Swiped rows hidden at once, before Ix answers (removed on failure).
     @Published var inFlight: Set<String> = []
 
@@ -45,12 +48,36 @@ final class AppModel: ObservableObject {
 
     func settle() async {
         view = store.view()
-        await Nudges.rebuild(status: view.status)
+        delay = store.activeDelay()
+        await Nudges.rebuild(status: view.status, delay: delay)
         let report = await Nudges.diagnostics()
         nudgeDiagnostics = report
         WidgetCenter.shared.reloadAllTimelines()
         Background.schedule()
-        _ = await api.diag(report.report, timeout: 4)   // last: never delays the re-plan
+        var fields = report.report
+        if let d = delay, let slot = NudgeLogic.slotAt(Date()) {
+            fields["delay_min"] = d.minutes
+            fields["delay_block"] = slot.block
+            fields["delay_at"] = ISO8601DateFormatter().string(from: d.anchor)
+        }
+        _ = await api.diag(fields, timeout: 4)   // last: never delays the re-plan
+    }
+
+    /// "Delay" on the nudge page: this block nudges every `minutes` from now
+    /// instead of every 20 (JM 2026-12-26: "that number of minutes replaces
+    /// the 20m heartbeat for that block"). A number longer than what is left
+    /// of the block leaves the rest of it quiet.
+    func delayNudges(minutes: Int) async {
+        let now = Date()
+        guard let slot = NudgeLogic.slotAt(now) else { say("outside block hours"); return }
+        let m = NudgeLogic.clampDelay(minutes)
+        let d = NudgeLogic.Delay(blockStart: slot.start, anchor: now, minutes: m)
+        store.nudgeDelay = d
+        let end = slot.end.formatted(date: .omitted, time: .shortened)
+        say(NudgeLogic.fireTimes(slot, delay: d).isEmpty ? "quiet until \(end)" : "every \(m)m until \(end)")
+        buzz(true)
+        path = []
+        await settle()
     }
 
     func checkReminders() async {

@@ -77,9 +77,9 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
         let now = la("2026-12-07 10:45")
         #expect(NudgeLogic.decide(la("2026-12-07 03:59"), status("午", done: [], at: la("2026-12-07 03:58"))) == .notDue)
         #expect(NudgeLogic.decide(la("2026-12-07 10:15"), status("午", done: [], at: la("2026-12-07 10:14")))
-                == .nudge(block: "午", missing: ["سمش", "-1g", "-1ibx", "-1t", "-1l"]))
+                == .nudge(block: "午", missing: ["سمش", "-1g"]))
         #expect(NudgeLogic.decide(now, status("午", done: ["سمش"], at: la("2026-12-07 10:40")))
-                == .nudge(block: "午", missing: ["-1g", "-1ibx", "-1t", "-1l"]))
+                == .nudge(block: "午", missing: ["-1g"]))
         #expect(NudgeLogic.decide(now, status("午", done: [], at: la("2026-12-07 10:20"))) == .stale)
         #expect(NudgeLogic.decide(now, status("巳", done: [], at: la("2026-12-07 10:44"))) == .stale)
         // Yesterday's 午 is not today's.
@@ -89,10 +89,10 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
     }
     @Test func planUsesFreshnessAtFireTime() {
         let now = la("2026-12-07 10:05")
-        let p = NudgeLogic.plan(now: now, status: status("午", done: ["سمش", "-1g"], at: now))
+        let p = NudgeLogic.plan(now: now, status: status("午", done: ["سمش", "-1ibx"], at: now))
         #expect(p.first?.fire == la("2026-12-07 10:20"))
-        #expect(p[0].title == "-1n 午 · 3 left at 20m")
-        #expect(p[0].body.hasPrefix("😈 -1ibx · 😈 -1t · 😈 -1l"))
+        #expect(p[0].title == "-1n 午 · 1 left at 20m")
+        #expect(p[0].body.hasPrefix("😈 -1g (as of"))
         // 10:40 is 35 min after the read: no longer known.
         #expect(p[1].title == "-1n 午 · status unknown at 40m")
         #expect(p.count == NudgeLogic.maxPending || p.allSatisfy { $0.fire > now })
@@ -112,12 +112,63 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
         #expect(p.count == 9 * 6)
     }
     // 2026-12-11: the top of the block nudges too, whatever the status says.
-    @Test func topOfBlockNamesAllRituals() {
+    @Test func topOfBlockNamesWristRituals() {
         let now = la("2026-12-07 09:50")
         let p = NudgeLogic.plan(now: now, status: status("巳", done: NeonConfig.rituals.map(\.tag), at: now))
         let top = p.first { $0.fire == la("2026-12-07 10:00") }
-        #expect(top?.title == "-1n 午 · 5 left at 0m")
-        #expect(top?.body == "😈 سمش · 😈 -1g · 😈 -1ibx · 😈 -1t · 😈 -1l")
+        #expect(top?.title == "-1n 午 · 2 left at 0m")
+        #expect(top?.body == "😈 سمش · 😈 -1g")
+    }
+    // 2026-12-26: the nudge counts only what the wrist can finish.
+    @Test func wristRitualsDoneSilencesTheBlock() {
+        let now = la("2026-12-07 10:05")
+        let p = NudgeLogic.plan(now: now, status: status("午", done: ["سمش", "-1g"], at: now))
+        #expect(p.first?.fire == la("2026-12-07 12:00"))
+        #expect(NudgeLogic.decide(la("2026-12-07 11:50"), status("午", done: ["سمش", "-1g"], at: now)) == .allDone)
+        #expect(NudgeLogic.missing(status("午", done: ["سمش", "-1g"], at: now)) == ["-1ibx", "-1t", "-1l"])
+    }
+    // 2026-12-26: "that number of minutes replaces the 20m heartbeat for that block".
+    @Test func delayReplacesTheHeartbeatForItsBlockOnly() {
+        let now = la("2026-12-07 10:25")
+        let slot = NudgeLogic.slotAt(now)!
+        let d = NudgeLogic.Delay(blockStart: slot.start, anchor: now, minutes: 45)
+        #expect(NudgeLogic.fireTimes(slot, delay: d) == [la("2026-12-07 11:10"), la("2026-12-07 11:55")])
+        let p = NudgeLogic.plan(now: now, status: status("午", done: [], at: now), delay: d)
+        #expect(Array(p.prefix(4).map(\.fire)) == [
+            la("2026-12-07 11:10"), la("2026-12-07 11:55"), la("2026-12-07 12:00"), la("2026-12-07 12:20"),
+        ])
+        #expect(p[0].id == NudgeLogic.noteID(slot, minute: 70))
+        #expect(Set(p.map(\.id)).count == p.count)
+        // The next block is back on the grid, and so is a later re-plan in it.
+        let next = NudgeLogic.slotAt(la("2026-12-07 12:05"))!
+        #expect(NudgeLogic.fireTimes(next, delay: d) == next.nudgeTimes)
+        #expect(NudgeLogic.delay(d, for: next) == nil)
+    }
+    @Test func restOfBlockDelayLeavesTheBlockQuiet() {
+        let now = la("2026-12-07 10:01")
+        let slot = NudgeLogic.slotAt(now)!
+        let d = NudgeLogic.Delay(blockStart: slot.start, anchor: now, minutes: NudgeLogic.restOfBlockMinutes)
+        #expect(NudgeLogic.fireTimes(slot, delay: d).isEmpty)
+        #expect(NudgeLogic.plan(now: now, status: status("午", done: [], at: now), delay: d).first?.fire == la("2026-12-07 12:00"))
+        #expect(NudgeLogic.clampDelay(3) == 5)
+        #expect(NudgeLogic.clampDelay(500) == 120)
+    }
+    // A delayed nudge is reworded from fresh data like a grid one: the refresh
+    // is asked for 5 min before ITS time, not before the grid's.
+    @Test func refreshFollowsTheDelay() {
+        let now = la("2026-12-07 10:25")
+        let d = NudgeLogic.Delay(blockStart: la("2026-12-07 10:00"), anchor: now, minutes: 45)
+        #expect(NudgeLogic.nextRefresh(after: now) == la("2026-12-07 10:35"))
+        #expect(NudgeLogic.nextRefresh(after: now, delay: d) == la("2026-12-07 11:05"))
+    }
+    @Test func delayRoundTripsThroughTheStore() {
+        let store = SharedStore(defaults: UserDefaults(suiteName: "neon-test-\(UUID().uuidString)")!)
+        let now = la("2026-12-07 10:25")
+        let d = NudgeLogic.Delay(blockStart: la("2026-12-07 10:00"), anchor: now, minutes: 30)
+        store.nudgeDelay = d
+        #expect(store.activeDelay(at: now) == d)
+        #expect(store.activeDelay(at: la("2026-12-07 12:01")) == nil)
+        #expect(store.activeDelay(at: la("2026-12-07 23:00")) == nil)
     }
     @Test func reportedMorningTicksArePlannedEvenWithoutFreshStatus() {
         let now = la("2026-12-11 09:59")

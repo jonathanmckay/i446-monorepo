@@ -158,6 +158,92 @@ struct RitualListView: View {
     }
 }
 
+/// Where a tapped nudge lands (2026-12-26, JM: "a page that has three
+/// buttons"): did prayer, start -1g, delay. Only what the wrist can finish; a
+/// button whose ritual is done is gone, and with both done the block is quiet.
+struct NudgeView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let open = Set(model.view.status.notDone).subtracting(model.inFlight)
+        let prayer = open.contains(NudgeLogic.wristTags[0])
+        let goal = open.contains(RitualLabels.goalTag)
+        List {
+            if model.view.block == nil {
+                Text("outside block hours").foregroundStyle(.secondary)
+            } else {
+                if let s = model.view.staleNote {
+                    Text(s).font(.footnote).foregroundStyle(.red)
+                }
+                if prayer {
+                    Button {
+                        Task { await model.complete(NudgeLogic.wristTags[0]) }
+                    } label: {
+                        Label("did prayer", systemImage: "checkmark.circle.fill")
+                    }
+                    .listItemTint(Color(rgb: 0xAA00FF))
+                }
+                if goal {
+                    TextFieldLink(prompt: Text("-1g goal")) {
+                        Label("start -1g", systemImage: "target")
+                    } onSubmit: { text in
+                        Task { await model.goal(text) }
+                    }
+                    .listItemTint(Color(rgb: 0x00E676))
+                }
+                if prayer || goal {
+                    NavigationLink(value: Route.delay) {
+                        VStack(alignment: .leading) {
+                            Label("delay", systemImage: "clock.arrow.circlepath")
+                            if let d = model.delay {
+                                Text(d.minutes >= NudgeLogic.restOfBlockMinutes ? "quiet this block" : "every \(d.minutes)m this block")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } else {
+                    Text("prayer and -1g done · quiet this block").foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle("-1n \(model.view.block ?? "")")
+    }
+}
+
+/// Pick the block's nudge interval: a preset, or any 5…120 with the crown.
+struct DelayView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var minutes: Double = 40
+
+    private func pick(_ m: Int) { Task { await model.delayNudges(minutes: m) } }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                Text("\(Int(minutes)) m")
+                    .font(.system(size: 36, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .focusable()
+                    .digitalCrownRotation($minutes, from: Double(NudgeLogic.delayMinutes.lowerBound),
+                                          through: Double(NudgeLogic.delayMinutes.upperBound), by: 5,
+                                          sensitivity: .low, isContinuous: false, isHapticFeedbackEnabled: true)
+                Button("every \(Int(minutes)) m") { pick(Int(minutes)) }
+                    .buttonStyle(.borderedProminent)
+                Divider()
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 2), spacing: 4) {
+                    ForEach([30, 45, 60, 90], id: \.self) { m in
+                        Button("\(m)") { pick(m) }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.roundedRectangle(radius: 8))
+                    }
+                }
+                Button("rest of block") { pick(NudgeLogic.restOfBlockMinutes) }
+            }
+        }
+        .navigationTitle("delay")
+    }
+}
+
 /// صلاة: a big +1 (the old single tap) and a −/+ stepper with the crown to
 /// set any count (PrayerSetActivity.kt).
 struct PrayerView: View {

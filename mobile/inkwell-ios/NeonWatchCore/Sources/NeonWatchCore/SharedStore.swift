@@ -16,6 +16,7 @@ public final class SharedStore {
         static let prayerOpt = "prayer_opt"
         static let lastTapAt = "prayer_last_tap_at"
         static let lastError = "last_fetch_error"
+        static let nudgeDelay = "nudge_delay"
     }
 
     private func get<T: Decodable>(_ k: String, _ t: T.Type) -> T? {
@@ -55,6 +56,19 @@ public final class SharedStore {
     public var lastError: String? {
         get { d.string(forKey: Key.lastError) }
         set { d.set(newValue, forKey: Key.lastError) }
+    }
+
+    /// The block's own nudge interval, set by "delay" on the nudge page. Kept
+    /// here so every re-plan (they happen on each refresh) lays the same
+    /// times down again.
+    public var nudgeDelay: NudgeLogic.Delay? {
+        get { get(Key.nudgeDelay, NudgeLogic.Delay.self) }
+        set { put(Key.nudgeDelay, newValue) }
+    }
+
+    /// The delay if it belongs to the block containing `now`, else nil.
+    public func activeDelay(at now: Date = Date()) -> NudgeLogic.Delay? {
+        NudgeLogic.slotAt(now).flatMap { NudgeLogic.delay(nudgeDelay, for: $0) }
     }
 
     public func markCompleted(_ tag: String, at now: Date = Date()) {

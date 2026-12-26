@@ -19,6 +19,51 @@ public enum NudgeLogic {
     public static let maxPending = 60
     public static let idPrefix = "neg1n-"
 
+    /// The rituals the wrist can finish (2026-12-26, JM: "I don't feel like
+    /// it's possible from watch alone"): prayer and the block goal. The nudge
+    /// counts only these and goes quiet once both are done; -1ibx, -1t and
+    /// -1l stay on the ritual list and the complication, which still count
+    /// all five.
+    public static let wristTags: [String] = ["سمش", "-1g"]
+
+    /// "Delay" on the nudge page: from `anchor`, the block starting at
+    /// `blockStart` nudges every `minutes` instead of every `intervalMinutes`.
+    /// It belongs to that one block; the next block is back on the grid.
+    public struct Delay: Codable, Equatable {
+        public let blockStart: Date
+        public let anchor: Date
+        public let minutes: Int
+        public init(blockStart: Date, anchor: Date, minutes: Int) {
+            self.blockStart = blockStart; self.anchor = anchor; self.minutes = minutes
+        }
+    }
+    public static let delayMinutes = 5...120
+    /// A whole block: no further nudge can fall inside it.
+    public static let restOfBlockMinutes = NeonConfig.blockLengthHours * 60
+
+    public static func clampDelay(_ minutes: Int) -> Int {
+        min(max(minutes, delayMinutes.lowerBound), delayMinutes.upperBound)
+    }
+
+    /// `delay` when it belongs to `slot`, else nil.
+    public static func delay(_ delay: Delay?, for slot: Slot) -> Delay? {
+        guard let d = delay, d.minutes > 0, abs(d.blockStart.timeIntervalSince(slot.start)) < 1 else { return nil }
+        return d
+    }
+
+    /// When `slot` nudges: the +0/+20/… grid, or anchor + N, + 2N, … under a
+    /// delay. plan and nextRefresh both read this, so they cannot disagree.
+    public static func fireTimes(_ slot: Slot, delay: Delay? = nil) -> [Date] {
+        guard let d = self.delay(delay, for: slot) else { return slot.nudgeTimes }
+        var out: [Date] = []
+        var t = d.anchor.addingTimeInterval(TimeInterval(d.minutes * 60))
+        while t < slot.end {
+            out.append(t)
+            t = t.addingTimeInterval(TimeInterval(d.minutes * 60))
+        }
+        return out
+    }
+
     public struct Slot: Equatable {
         public let block: String
         public let start: Date
@@ -52,9 +97,15 @@ public enum NudgeLogic {
         }
     }
 
-    /// Rituals of the status's block not yet done, in bar order.
+    /// Rituals of the status's block not yet done, in bar order (all five:
+    /// the ritual list, the complication and the stale flag).
     public static func missing(_ status: Neg1nStatus) -> [String] {
         NeonConfig.rituals.map(\.tag).filter { !status.doneSet.contains($0) }
+    }
+
+    /// The wrist rituals not yet done: what a nudge names.
+    public static func wristMissing(_ status: Neg1nStatus) -> [String] {
+        wristTags.filter { !status.doneSet.contains($0) }
     }
 
     /// The status was read during this slot (same block AND same day).
@@ -69,10 +120,11 @@ public enum NudgeLogic {
         return isFor(status, slot) && now.timeIntervalSince(status.updatedAt) <= NeonConfig.freshWithin
     }
 
-    /// Done only grows within a block, so a status from this slot showing all
-    /// five done silences the rest of the block even once it is old.
+    /// Done only grows within a block, so a status from this slot showing
+    /// both wrist rituals done silences the rest of the block even once it is
+    /// old.
     public static func allDone(_ status: Neg1nStatus, in slot: Slot) -> Bool {
-        isFor(status, slot) && missing(status).isEmpty
+        isFor(status, slot) && wristMissing(status).isEmpty
     }
 
     public enum Decision: Equatable {
@@ -85,7 +137,7 @@ public enum NudgeLogic {
         guard let slot = slotAt(now), let first = slot.nudgeTimes.first, now >= first else { return .notDue }
         if allDone(status, in: slot) { return .allDone }
         guard isFresh(status, at: now) else { return .stale }
-        return .nudge(block: slot.block, missing: missing(status))
+        return .nudge(block: slot.block, missing: wristMissing(status))
     }
 
     public struct Note: Equatable {
@@ -108,29 +160,29 @@ public enum NudgeLogic {
     }
 
     /// Every nudge that should be pending after a refresh at `now`: each
-    /// +0/+20/… still ahead, today and tomorrow, minus blocks the status
-    /// shows all done. The +0 note names all rituals (nothing can be done in
-    /// a block a second old); the rest fire with the missing list when the
+    /// +0/+20/… still ahead (or the delay's own times in its block), today
+    /// and tomorrow, minus blocks the status shows wrist-done. The +0 note
+    /// names both wrist rituals (nothing can be done in a block a second
+    /// old); the rest fire with the missing list when the
     /// status will still be fresh at their fire time, else "status unknown".
-    public static func plan(now: Date, status: Neg1nStatus, limit: Int = maxPending,
+    public static func plan(now: Date, status: Neg1nStatus, delay: Delay? = nil, limit: Int = maxPending,
                             calendar: Calendar = NeonConfig.calendar) -> [Note] {
         let labelTime = DateFormatter()
         labelTime.calendar = calendar; labelTime.timeZone = calendar.timeZone; labelTime.dateFormat = "HH:mm"
         var notes: [Note] = []
         for slot in slots(from: now, days: 2, calendar: calendar) where slot.end > now {
             if allDone(status, in: slot) { continue }
-            for minute in offsets {
-                let fire = slot.start.addingTimeInterval(TimeInterval(minute * 60))
+            for fire in fireTimes(slot, delay: delay) {
                 guard fire > now else { continue }
+                let minute = Int((fire.timeIntervalSince(slot.start) / 60).rounded())
                 let known = isFor(status, slot) && fire.timeIntervalSince(status.updatedAt) <= NeonConfig.freshWithin
                 let title: String
                 let body: String
                 if minute == 0 {
-                    let all = NeonConfig.rituals.map(\.tag)
-                    title = "-1n \(slot.block) · \(all.count) left at 0m"
-                    body = all.map { NeonConfig.label($0) ?? $0 }.joined(separator: " · ")
+                    title = "-1n \(slot.block) · \(wristTags.count) left at 0m"
+                    body = wristTags.map { NeonConfig.label($0) ?? $0 }.joined(separator: " · ")
                 } else if known {
-                    let left = missing(status)
+                    let left = wristMissing(status)
                     title = "-1n \(slot.block) · \(left.count) left at \(minute)m"
                     body = left.map { NeonConfig.label($0) ?? $0 }.joined(separator: " · ")
                         + " (as of \(labelTime.string(from: status.updatedAt)))"
@@ -158,11 +210,11 @@ public enum NudgeLogic {
     /// When to ask watchOS for the next background refresh: presyncLead
     /// minutes before the next nudge time after `now` (or the next block's
     /// start when there is none today), never sooner than `minimumGap`.
-    public static func nextRefresh(after now: Date, minimumGap: TimeInterval = 5 * 60,
+    public static func nextRefresh(after now: Date, delay: Delay? = nil, minimumGap: TimeInterval = 5 * 60,
                                    calendar: Calendar = NeonConfig.calendar) -> Date {
         let lead = TimeInterval(presyncLeadMinutes * 60)
         let candidates = slots(from: now, days: 2, calendar: calendar).flatMap { s in
-            [s.start] + s.nudgeTimes.map { $0.addingTimeInterval(-lead) }
+            [s.start] + fireTimes(s, delay: delay).map { $0.addingTimeInterval(-lead) }
         }
         let floor = now.addingTimeInterval(minimumGap)
         return candidates.filter { $0 >= floor }.min() ?? now.addingTimeInterval(3600)

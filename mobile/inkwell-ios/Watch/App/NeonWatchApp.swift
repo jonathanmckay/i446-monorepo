@@ -3,7 +3,7 @@ import WatchKit
 import UserNotifications
 import NeonWatchCore
 
-enum Route: Hashable { case rituals, prayer, reminders }
+enum Route: Hashable { case rituals, prayer, reminders, nudge, delay }
 
 @main
 struct NeonWatchApp: App {
@@ -20,6 +20,8 @@ struct NeonWatchApp: App {
                         case .rituals: RitualListView()
                         case .prayer: PrayerView()
                         case .reminders: RemindersView()
+                        case .nudge: NudgeView()
+                        case .delay: DelayView()
                         }
                     }
             }
@@ -69,10 +71,14 @@ final class AppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
         completionHandler([.banner, .sound, .list])
     }
 
-    // Tapping a nudge opens the ritual list (as on Wear).
+    // Tapping a -1n nudge opens the nudge page: did prayer, start -1g, delay
+    // (2026-12-26; it opened the ritual list before). Any other notification
+    // of ours, i.e. the Reminders test, just opens the app.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        Task { @MainActor in AppModel.shared.path = [.rituals] }
+        if response.notification.request.identifier.hasPrefix(NudgeLogic.idPrefix) {
+            Task { @MainActor in AppModel.shared.path = [.nudge] }
+        }
         completionHandler()
     }
 }
@@ -80,6 +86,7 @@ final class AppDelegate: NSObject, WKApplicationDelegate, UNUserNotificationCent
 enum Background {
     static func schedule() {
         WKApplication.shared().scheduleBackgroundRefresh(
-            withPreferredDate: NudgeLogic.nextRefresh(after: Date()), userInfo: nil) { _ in }
+            withPreferredDate: NudgeLogic.nextRefresh(after: Date(), delay: SharedStore.shared.activeDelay()),
+            userInfo: nil) { _ in }
     }
 }
