@@ -2183,6 +2183,9 @@ PAGE = r"""<!doctype html>
   #filterClear { background:none; border:1px solid #333; color:var(--dim);
     border-radius:6px; padding:3px 9px; font-family:inherit; font-size:15px; }
   #filterClear[hidden] { display:none; }
+  .ctxChip { background:none; border:1px solid #333; border-radius:6px; padding:3px 6px;
+    font-size:15px; opacity:.4; }
+  .ctxChip.on { opacity:1; border-color:#888; background:#262626; }
   main { padding:2px 0 calc(env(safe-area-inset-bottom) + 60px); }
   .row { position:relative; overflow:hidden; }
   .row.agent .line { color:#6e6e6e !important; }
@@ -2257,6 +2260,7 @@ PAGE = r"""<!doctype html>
   <div id="filterWrap">
     <input id="filterInput" placeholder="filter: words or a domain (xk87)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <button id="filterClear" hidden>✕</button>
+    <button class="ctxChip" data-ctx="💻">💻</button><button class="ctxChip" data-ctx="📱">📱</button><button class="ctxChip" data-ctx="🖐️">🖐️</button><button class="ctxChip" data-ctx="🚶">🚶</button>
   </div>
 </header>
 <main id="list"><div class="loading">loading…</div></main>
@@ -2343,6 +2347,19 @@ function matchesFilter(t, q){
   return words.every(w => fuzzyWord(w, hay));
 }
 function filterTasks(tasks, q){ return tasks.filter(t => matchesFilter(t, q)); }
+// Context chips (2026-12-26, "select an emoji and filter on that type of
+// task"): one of 💻 📱 🖐️ 🚶, tap again to clear. A row's ctx holds its
+// non-💻 glyphs, so 💻 means none. U+FE0F is stripped on both sides (only
+// 🖐️ carries it). A pick does not open collapsed 📦 groups: 💻 would open all.
+let ctxPick = '';
+try { ctxPick = localStorage.getItem('dtd.ctx') || ''; } catch(e){}
+function matchesCtx(t, c){
+  if(!c) return true;
+  const have = (t.ctx||'').replace(/\uFE0F/g, '');
+  const want = c.replace(/\uFE0F/g, '');
+  return want === '💻' ? !have : have.includes(want);
+}
+function shownTasks(){ return filterTasks(allTasks, filterInput.value).filter(t => matchesCtx(t, ctxPick)); }
 
 // Errors linger long enough to screenshot (user request 2026-10-18); either
 // kind dismisses on tap. pointer-events gating in .toast CSS keeps the hidden
@@ -2398,7 +2415,7 @@ async function load(refresh){
     if(!d.ok) throw new Error(d.error||'fetch failed');
     allTasks = d.tasks;
     showFocus(d.focus || {});
-    render(filterTasks(allTasks, filterInput.value));
+    render(shownTasks());
     if(d.summary) setTally(d.summary.points, d.summary.done);
   } catch(e){ if(seq === loadSeq) list.innerHTML = '<div class="empty">⚠ '+e.message+'</div>'; }
   finally { if(refresh){ rl.disabled = false; rl.textContent = '↻'; } }
@@ -2406,8 +2423,9 @@ async function load(refresh){
 
 function render(tasks){
   if(!tasks.length){
-    list.innerHTML = '<div class="empty">' + (filterInput.value.trim() && allTasks.length
-      ? 'nothing matches “' + filterInput.value.trim() + '”' : '🎉 nothing left for today') + '</div>';
+    const what = (filterInput.value.trim() + ' ' + ctxPick).trim();
+    list.innerHTML = '<div class="empty">' + (what && allTasks.length
+      ? 'nothing matches “' + what + '”' : '🎉 nothing left for today') + '</div>';
     return; }
   list.innerHTML = '';
   // Collapsed groups (2026-12-08): an outcome's inputs stay hidden until its
@@ -2464,7 +2482,7 @@ function makeRow(t){
   ttl.textContent = (t.agentDone?'✅ ':'') + (t.agent?(t.agentPane||'')+'😈 ':'') + (t.groupChild?'└ ':(t.groupParent?'📦 ':'')) + (t.owner==='agent'?'🤖 ':'') + (t.owner==='waiting'?'🔔 ':'') + (t.recurring?'↻ ':'') + (t.ctx?t.ctx+' ':'') + t.title + (t.groupSize ? ' ' + t.groupSize : '');
   if (t.groupParent && t.groupSize) ttl.onclick = e => { e.stopPropagation();
     const k = String(t.id); expandedGroups.has(k) ? expandedGroups.delete(k) : expandedGroups.add(k);
-    render(filterTasks(allTasks, filterInput.value)); };
+    render(shownTasks()); };
   if (t.agent) { const sp = document.createElement('i'); sp.className = 'aspin';
     sp.textContent = spinFrame(); ttl.prepend(sp); }
   if (t.owner==='agent') ttl.style.opacity = '0.5';
@@ -2717,7 +2735,7 @@ function applyFilter(){
   const q = filterInput.value;
   filterClear.hidden = !q;
   try { localStorage.setItem('dtd.filter', q); } catch(e){}
-  render(filterTasks(allTasks, q));
+  render(shownTasks());
 }
 filterInput.addEventListener('input', applyFilter);
 filterInput.addEventListener('keydown', e => {
@@ -2733,6 +2751,14 @@ filterInput.addEventListener('keydown', e => {
 });
 filterClear.onclick = ()=> { filterInput.value=''; applyFilter(); };
 try { filterInput.value = localStorage.getItem('dtd.filter') || ''; filterClear.hidden = !filterInput.value; } catch(e){}
+const ctxChips = [...document.querySelectorAll('.ctxChip')];
+function paintCtx(){ ctxChips.forEach(b => b.classList.toggle('on', b.dataset.ctx === ctxPick)); }
+ctxChips.forEach(b => b.onclick = () => {
+  ctxPick = (ctxPick === b.dataset.ctx) ? '' : b.dataset.ctx;
+  try { localStorage.setItem('dtd.ctx', ctxPick); } catch(e){}
+  paintCtx(); render(shownTasks());
+});
+paintCtx();
 
 const addWrap = document.getElementById('addWrap');
 const addInput = document.getElementById('addInput');
