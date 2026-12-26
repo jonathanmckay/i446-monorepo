@@ -2176,8 +2176,7 @@ PAGE = r"""<!doctype html>
   .row { position:relative; overflow:hidden; }
   .row.agent .line { color:#6e6e6e !important; }
   /* the claim spinner sits on the claimed row itself, not the tally (2026-12-25) */
-  .ttl i.aspin { display:inline-block; font-style:normal; margin-right:.3em; animation:spin 1s linear infinite; }
-  @keyframes spin { to { transform:rotate(360deg); } }
+  .ttl i.aspin { display:inline-block; font-style:normal; margin-right:.3em; width:1.1em; text-align:center; }
   .row .track { position:absolute; inset:0; background:var(--go); color:#003; font-weight:800;
     display:flex; align-items:center; padding-left:16px; opacity:0; }
   .row .track::before { content:"✓ done  +" ; white-space:pre; }
@@ -2413,6 +2412,16 @@ function render(tasks){
 }
 const expandedGroups = new Set();
 
+// Claude Code's shifting star on a working claim's row: the frames and 10 fps
+// of terminal dtd (SPIN in tools/did/dtd-ticker.py) and the iOS app, replacing
+// the rotating half-circle (JM 2026-12-26). ︎ keeps iOS Safari from
+// drawing U+2733 as an emoji. Frames are clock-derived, so a rebuilt row is in
+// phase; a hidden tab skips the write.
+const SPIN = [...'·✢✳✶✻✽✻✶✳✢'].map(c => c + '︎');
+const spinFrame = () => SPIN[Math.floor(Date.now() / 100) % SPIN.length];
+setInterval(() => { if (document.hidden) return; const f = spinFrame();
+  document.querySelectorAll('.aspin').forEach(e => { e.textContent = f; }); }, 100);
+
 function makeRow(t){
   const row = document.createElement('div');
   row.className = 'row' + (t.agent ? ' agent' : '');
@@ -2446,7 +2455,7 @@ function makeRow(t){
     const k = String(t.id); expandedGroups.has(k) ? expandedGroups.delete(k) : expandedGroups.add(k);
     render(filterTasks(allTasks, filterInput.value)); };
   if (t.agent) { const sp = document.createElement('i'); sp.className = 'aspin';
-    sp.textContent = '◐'; ttl.prepend(sp); }
+    sp.textContent = spinFrame(); ttl.prepend(sp); }
   if (t.owner==='agent') ttl.style.opacity = '0.5';
   if (t.groupChild) ttl.style.paddingLeft = '1.2em';
   const est = document.createElement('span');

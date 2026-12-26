@@ -25,4 +25,15 @@ def test_make_row_spins_only_agent_rows():
     # the spinner element is created under an `if (t.agent)` guard and put in the title
     m = re.search(r"if \(t\.agent\) \{[^}]*aspin[^}]*ttl\.prepend\(sp\)", body)
     assert m, "makeRow must prepend the .aspin spinner to a working claim's title"
-    assert ".ttl i.aspin" in page and "animation:spin" in page
+    assert ".ttl i.aspin" in page
+
+
+def test_spinner_is_the_shifting_star_not_a_rotating_glyph():
+    """JM 2026-12-26: the web spinner matches terminal dtd and the iOS app,
+    Claude Code's star frames stepped by a timer, not a CSS-rotated half-circle."""
+    page = dtd.PAGE
+    assert "\u25d0" not in page and "animation:spin" not in page
+    assert "'\u00b7\u2722\u2733\u2736\u273b\u273d\u273b\u2736\u2733\u2722'" in page
+    body = re.search(r"function makeRow\(t\)\{.*?\n\}\n", page, re.S).group(0)
+    assert "sp.textContent = spinFrame()" in body
+    assert re.search(r"setInterval\(.*?querySelectorAll\('\.aspin'\).*?, 100\)", page, re.S)
