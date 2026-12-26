@@ -60,3 +60,51 @@ def test_day_is_none_for_today_so_the_server_keeps_crossed_off_detection():
     assert u._day(None, today) is None
     assert u._day("2026-12-25", today) is None
     assert u._day("2026-12-24", today) == dt.date(2026, 12, 24)
+
+
+# ── sweep: the headless /-1l (2026-12-26) prices what needs no answer ──
+
+def _e(i, **kw):
+    e = {"id": str(i), "desc": f"e{i}", "start": "09:00", "end": "09:30", "minutes": 30,
+         "project": "i9", "tags": [], "fill": False}
+    e.update(kw)
+    return e
+
+
+def test_sweep_prices_what_it_can_and_leaves_the_rest_for_jm():
+    replies = {"1": {"ok": True, "points": 30}, "2": {"ok": True, "needs_points": True},
+               "3": {"ok": True, "needs_kid": True}, "4": {"ok": True, "already": True},
+               "5": {"ok": False, "error": "stale"}}
+    asked = []
+
+    def log(e):
+        asked.append(e["id"])
+        return replies[e["id"]]
+    out = u.sweep([_e(1), _e(2), _e(3), _e(4), _e(5), _e(6, fill=True, tags=["😈"])], log)
+    assert [p["points"] for p in out["priced"]] == [30]
+    assert [(n["id"], n["why"]) for n in out["needs"]] == [("2", "points"), ("3", "kid"), ("6", "fill")]
+    assert out["already"] == 1 and [f["id"] for f in out["failed"]] == ["5"]
+    assert "6" not in asked                      # a 😈 fill is never priced unasked
+    assert out["left"] == 4
+
+
+def test_sweep_survives_a_log_call_that_raises():
+    def log(e):
+        raise OSError("connection reset")
+    out = u.sweep([_e(1)], log)
+    assert out["ok"] and out["failed"][0]["error"] == "connection reset"
+
+
+def test_card_closes_only_today_in_hours_with_nothing_left():
+    noon = dt.datetime(2026, 12, 26, 12, 5)
+    assert u.may_close_card(noon, None, 0)
+    assert not u.may_close_card(noon, None, 2)                       # something still unpriced
+    assert not u.may_close_card(noon, dt.date(2026, 12, 25), 0)      # a past day has no card
+    assert not u.may_close_card(dt.datetime(2026, 12, 26, 23, 0), None, 0)
+
+
+def test_day_argument_takes_the_forms_the_skills_take():
+    today = dt.date(2026, 12, 26)
+    assert u._day("yesterday", today) == dt.date(2026, 12, 25)
+    assert u._day("12/24", today) == dt.date(2026, 12, 24)
+    assert u._day("today", today) is None and u._day("2026-12-26", today) is None

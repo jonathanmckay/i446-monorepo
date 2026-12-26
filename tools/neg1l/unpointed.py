@@ -7,6 +7,14 @@ most recent block and ask me questions if it needs inputs."
     unpointed.py list [--date D]                      finished entries before the cutoff with no 分 on record
     unpointed.py log <id> [--points P] [--kid K] [--date D]   credit one through janus's /api/log
     unpointed.py zero <id> [--date D]                 record 0 分 so it is not asked about again
+    unpointed.py sweep [--date D] [--dry] [--close-card]   price every entry that needs no answer; report the rest
+
+`sweep` is the headless /-1l (JM 2026-12-26: "running /-1l in janus opens
+another terminal window? ... it should work headless"): scripts/run-skill.sh
+runs it after the /-1t time sweep. It logs each entry that is not a 😈 fill,
+asks nothing, and reports what is left for JM (needs_points, needs_kid, fills).
+--close-card completes the ✅ -1l ritual when nothing is left (today only,
+04:00-22:00). No model in the loop: the same calls every time.
 
 This file prices nothing itself. `log` posts the row to the janus-mobile
 server on Ix (tools/janus/mobile.py log_entry, the phone's swipe), which owns
@@ -86,7 +94,18 @@ def _day(arg: str | None, today: dt.date) -> dt.date | None:
     """None for today (the server then sees crossed-off tasks), else the past date."""
     if not arg:
         return None
-    d = dt.date.fromisoformat(arg)
+    low = arg.strip().lower()
+    if low == "today":
+        return None
+    if low == "yesterday":
+        d = today - dt.timedelta(days=1)
+    elif "/" in low:
+        m, dd = (int(x) for x in low.split("/", 1))
+        d = dt.date(today.year, m, dd)
+        if d > today:                           # 12/30 typed in January
+            d = dt.date(today.year - 1, m, dd)
+    else:
+        d = dt.date.fromisoformat(arg)
     if d > today:
         raise SystemExit(f"unpointed.py: {arg} is in the future")
     return None if d == today else d
@@ -108,9 +127,54 @@ def _logged_ids(day: dt.date) -> set:
         return set()
 
 
+def sweep(entries: list, log_fn, relist_fn=None) -> dict:
+    """Price what needs no answer. `log_fn(entry)` is one /api/log reply.
+    Returns counts plus `needs`: the entries only JM can price, in time order."""
+    priced, already, needs, failed = [], 0, [], []
+    for e in entries:
+        brief = {"id": e["id"], "start": e["start"], "end": e["end"], "desc": e["desc"]}
+        if e.get("fill"):                       # never price a 😈 fill unasked
+            needs.append({**brief, "why": "fill"})
+            continue
+        try:
+            r = log_fn(e)
+        except Exception as ex:  # noqa: BLE001 - one bad entry must not stop the sweep
+            r = {"ok": False, "error": str(ex)}
+        if not r.get("ok"):
+            failed.append({**brief, "error": str(r.get("error") or "")[:120]})
+        elif r.get("needs_points") or r.get("needs_kid"):
+            needs.append({**brief, "why": "kid" if r.get("needs_kid") else "points"})
+        elif r.get("already"):
+            already += 1
+        else:
+            priced.append({**brief, "points": r.get("points")})
+    left = len(relist_fn()) if relist_fn else len(needs) + len(failed)
+    return {"ok": True, "priced": priced, "already": already, "needs": needs,
+            "failed": failed, "left": left}
+
+
+def may_close_card(now: dt.datetime, day: dt.date | None, left: int) -> bool:
+    """The ✅ -1l card closes only on today's sweep, inside 04:00-22:00, with
+    nothing left to price (the skill's close_card rule)."""
+    return day is None and left == 0 and 4 <= now.hour < 22
+
+
+def _close_card() -> bool:
+    import subprocess
+    df = str(_ROOT / "tools" / "did" / "did-fast.py")
+    try:
+        r = subprocess.run([sys.executable, df, "--ritual", "-1l"], capture_output=True, timeout=120)
+        subprocess.run([sys.executable, df, "--refresh-cache"], capture_output=True, timeout=120)
+        return r.returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def main(argv: list) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("cmd", choices=["list", "log", "zero"])
+    ap.add_argument("cmd", choices=["list", "log", "zero", "sweep"])
+    ap.add_argument("--dry", action="store_true")
+    ap.add_argument("--close-card", action="store_true")
     ap.add_argument("id", nargs="?")
     ap.add_argument("--date")
     ap.add_argument("--points")
@@ -125,6 +189,26 @@ def main(argv: list) -> int:
             cutoff = cutoff_for(now, day)
             out = {"ok": True, "date": target.isoformat(), "cutoff": cutoff,
                    "entries": select(_rows(day, today), cutoff, _logged_ids(target))}
+        elif a.cmd == "sweep":
+            cutoff = cutoff_for(now, day)
+            relist = lambda: select(_rows(day, today), cutoff, _logged_ids(target))  # noqa: E731
+            entries = relist()
+            if a.dry:
+                out = {"ok": True, "dry": True, "priced": [], "already": 0, "failed": [],
+                       "needs": [{"id": e["id"], "start": e["start"], "end": e["end"],
+                                  "desc": e["desc"], "why": "dry"} for e in entries],
+                       "left": len(entries)}
+            else:
+                def _log(e):
+                    body = {"id": e["id"], "desc": e["desc"], "minutes": e["minutes"],
+                            "project": e["project"], "tags": e["tags"], "kid_ask": True}
+                    if day is not None:
+                        body["date"] = day.isoformat()
+                    return _http("/api/log", body)
+                out = sweep(entries, _log, relist)
+                out["closed"] = bool(a.close_card and may_close_card(now, day, out["left"])
+                                     and _close_card())
+            out.update(date=target.isoformat(), cutoff=cutoff)
         elif not a.id:
             raise SystemExit(f"unpointed.py {a.cmd}: an entry id is required")
         else:
