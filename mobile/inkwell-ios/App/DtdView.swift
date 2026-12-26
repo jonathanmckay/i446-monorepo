@@ -65,15 +65,15 @@ struct DtdView: View {
     /// filter, another to add), like the terminal dtd's one dual-purpose box.
     private var filterBar: some View {
         HStack(spacing: 8) {
-            Image(systemName: "line.3.horizontal.decrease.circle").foregroundStyle(Theme.dim)
-            TextField("filter — words or a domain (xk87)", text: $store.filter)
+            contextChips
+            TextField("filter", text: $store.filter)
                 .font(Theme.mono).autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
                 .submitLabel(.search)
                 .onSubmit {
-                    if !store.filter.isEmpty && store.visibleTasks.isEmpty {
+                    if !store.filter.isEmpty && store.textMatched.isEmpty {
                         addText = store.filter; store.filter = ""; addFocused = true
                     }
                 }
@@ -85,6 +85,27 @@ struct DtdView: View {
             sortButton
         }
         .padding(.horizontal, 14).padding(.vertical, 6)
+    }
+
+    /// Context chips (2026-12-26): tap one of 💻 📱 🖐️ 🚶 to show only that
+    /// kind of task, tap it again for everything. They take the place of the
+    /// decorative filter glyph.
+    private var contextChips: some View {
+        HStack(spacing: 2) {
+            ForEach(DtdTask.contextChips, id: \.self) { c in
+                Button {
+                    withAnimation(.snappy) { store.ctxFilter = (store.ctxFilter == c) ? "" : c }
+                } label: {
+                    Text(c).font(.system(size: 15))
+                        .padding(.horizontal, 3).padding(.vertical, 2)
+                        .background(store.ctxFilter == c ? Theme.dim.opacity(0.3) : Color.clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                        .opacity(store.ctxFilter == c ? 1 : 0.4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("show \(c) tasks")
+            }
+        }
     }
 
     /// The terminal's ctrl-t (2026-11-08): tap cycles default → project →
@@ -146,7 +167,8 @@ struct DtdView: View {
                         .disabled(store.inFlight.contains(t.id))
                 }
                 if rows.isEmpty && store.loadedOnce {
-                    Text(store.filter.isEmpty ? "nothing due · 🎉" : "no match · ↵ to add “\(store.filter)”")
+                    Text(!store.filter.isEmpty ? "no match · ↵ to add “\(store.filter)”"
+                         : store.ctxFilter.isEmpty ? "nothing due · 🎉" : "no \(store.ctxFilter) tasks")
                         .font(Theme.mono).foregroundStyle(Theme.dim)
                         .frame(maxWidth: .infinity).listRowBackground(Theme.bg)
                 }

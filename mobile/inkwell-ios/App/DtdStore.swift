@@ -15,6 +15,7 @@ final class DtdStore: ObservableObject {
     @Published private(set) var inFlight: Set<String> = [] { didSet { writeGen &+= 1 } }   // ids with a POST outstanding — no double swipes
     @Published private(set) var scrollTick = 0               // bumps whenever the list should jump to the top
     @Published var filter = ""                               // fuzzy filter box text (wave 2 #1)
+    @Published var ctxFilter = ""                            // context chip 💻/📱/🖐️/🚶, "" = all (2026-12-26); resets each launch
     @Published var expanded: Set<String> = []                // 📦 outcomes tapped open (collapsed groups, 2026-12-08)
     @Published private(set) var sort = DtdSort.standard      // ctrl-t view (2026-11-08); resets each launch
     @Published private(set) var revealId: String? = nil      // just-added row to scroll to and flash
@@ -112,13 +113,27 @@ final class DtdStore: ObservableObject {
     /// dropped letter ("biks") still hits. Empty filter → everything.
     /// Then ordered by the ctrl-t view; `tasks` itself is never re-sorted,
     /// because complete/restoreRow/promoteToTop index into it.
+    /// The context chip narrows it further. A chip does not open collapsed
+    /// 📦 groups the way a typed query does: 💻 would open every one.
     var visibleTasks: [DtdTask] {
-        let words = filter.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
-        let matched = words.isEmpty ? tasks : tasks.filter { t in
+        let words = filterWords
+        let matched = textMatched.filter { $0.fitsContext(ctxFilter) }
+        return DtdTask.ordered(DtdTask.collapsed(matched, expanded: expanded, filtering: !words.isEmpty), by: sort)
+    }
+
+    private var filterWords: [String] {
+        filter.lowercased().split(whereSeparator: { $0.isWhitespace }).map(String.init)
+    }
+
+    /// Rows the typed query matches, whatever chip is picked: return-to-add
+    /// asks this, so a query hidden only by the chip is not turned into a new
+    /// task (the web page's Enter does the same).
+    var textMatched: [DtdTask] {
+        let words = filterWords
+        return words.isEmpty ? tasks : tasks.filter { t in
             let hay = (t.title + " " + t.raw + " " + t.domain).lowercased()
             return words.allSatisfy { DtdStore.fuzzyWord($0, hay) }
         }
-        return DtdTask.ordered(DtdTask.collapsed(matched, expanded: expanded, filtering: !words.isEmpty), by: sort)
     }
 
     /// Tap on a 📦 outcome: show or hide its inputs.

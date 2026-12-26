@@ -120,6 +120,20 @@ public struct DtdTask: Identifiable, Equatable, Hashable {
         }
     }
 
+    /// Context chips (2026-12-26, "select an emoji and filter on that type of
+    /// task"): the four glyphs of lib/task_context.py.
+    public static let contextChips = ["💻", "📱", "🖐️", "🚶"]
+
+    /// Does this row belong to the picked context? `ctx` holds the non-💻
+    /// glyphs, so 💻 means none; "" picks everything. U+FE0F is stripped on
+    /// both sides: only 🖐️ carries it, and "🖐️🚶".contains("🖐") is false.
+    public func fitsContext(_ pick: String) -> Bool {
+        let want = pick.replacingOccurrences(of: "\u{FE0F}", with: "")
+        if want.isEmpty { return true }
+        let have = ctx.replacingOccurrences(of: "\u{FE0F}", with: "")
+        return want == "💻" ? have.isEmpty : have.contains(want)
+    }
+
     /// The header's "N left": the rows on screen with no filter typed, which
     /// is what terminal dtd's "N tasks" counts (fzf's total: a collapsed 📦
     /// is one row, its hidden inputs none). JM 2026-12-17: "does 'number

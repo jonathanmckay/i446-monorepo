@@ -485,6 +485,24 @@ do {
     check(Parsers.creditsSummary(JSON.parse(#"{"ok":true}"#)!) == nil, "old server → nil")
 }
 
+// dtd context chips (2026-12-26): 💻 is a row with no glyph, a two-glyph row
+// fits either, and 🖐 matches with or without U+FE0F.
+do {
+    func t(_ id: String, _ ctx: String) -> DtdTask {
+        DtdTask(id: id, raw: id, title: id, est: nil, points: nil, color: "#fff", domain: "",
+                recurring: false, variablePrompt: false, ctx: ctx)
+    }
+    let list = [t("a", ""), t("b", "📱"), t("c", "🖐️"), t("d", "🖐️🚶")]
+    let ids = { (p: String) in list.filter { $0.fitsContext(p) }.map(\.id).joined() }
+    eq(ids(""), "abcd", "no chip: everything")
+    eq(ids("💻"), "a", "💻: rows with no glyph")
+    eq(ids("📱"), "b", "📱")
+    eq(ids("🚶"), "d", "🚶: a two-context row")
+    eq(ids("🖐️"), "cd", "🖐️ with the variation selector")
+    eq(ids("🖐"), "cd", "🖐 without it")
+    eq(DtdTask.contextChips.count, 4, "four chips")
+}
+
 // dtd ctrl-t views on the phone (2026-11-08): project groups by domain,
 // time is shortest first, active rows pinned, ties keep server order.
 do {
