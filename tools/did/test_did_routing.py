@@ -349,6 +349,17 @@ class AliasTests(unittest.TestCase):
         habit = cfg["habits"]["night-hcmc"]
         self.assertIn("evening hcmc", habit.get("aliases", []))
 
+    def _assert_live_col(self, out: dict, sheet: str, header: str):
+        """route.py must land on `header`'s column, whatever letter it has
+        today. The letter comes from config/neon-cols.json, never a literal:
+        a column inserted to the left moves it (2026-12-10: `relax {60}`
+        pushed `1 i447` from AI to AJ and a hard-coded "AI" failed here for
+        two weeks with routing correct)."""
+        live = json.loads((_HERE.parent.parent / "config" / "neon-cols.json")
+                          .read_text())["sheets"][sheet]["headers"]
+        self.assertEqual(out.get("neon_header"), header)
+        self.assertEqual(out.get("neon_col"), live[header])
+
     def test_1_i447_weekly_routes_to_1n_not_the_daily_habit(self):
         """Bug 2026-07-27: the 1n+ sheet grew a bare "i447" column whose weekly
         card collided with the DAILY 0n habit "i447" — routing always hit the
@@ -361,7 +372,7 @@ class AliasTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         out = json.loads(r.stdout)
         self.assertEqual(out["step"], "1n+")
-        self.assertEqual(out.get("neon_col"), "AI")
+        self._assert_live_col(out, "1n+", "1 i447")
 
     def test_m5x2_stats_and_dashboard_routes_to_the_0n_habit(self):
         """Bug 2026-11-15: the daily card was renamed "m5x2 stats and
@@ -379,7 +390,7 @@ class AliasTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         out = json.loads(r.stdout)
         self.assertEqual(out["step"], "0n")
-        self.assertEqual(out.get("neon_col"), "AC")
+        self._assert_live_col(out, "0n", "m5x2 stats")
 
     def test_evening_hcmc_routes_to_0n_via_route_py(self):
         """End-to-end through route.py against the live registry."""
@@ -390,7 +401,7 @@ class AliasTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         out = json.loads(r.stdout)
         self.assertEqual(out["step"], "0n")
-        self.assertEqual(out.get("neon_col"), "P")
+        self._assert_live_col(out, "0n", "night hcmc")
 
 
 class OverlapTests(unittest.TestCase):
