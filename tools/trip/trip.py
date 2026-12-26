@@ -293,7 +293,8 @@ def cmd_plan(a) -> int:
                  else dict(labels=[a.label], parent_id=parent["id"]))
         # Context label (JM 2026-12-26: pack is an embodied task): 🖐️ / 🚶 / 📱
         # from the row's text, so dtd sorts and filters trip prep by state.
-        ctx = task_context.infer(p["task"])
+        # The first clause is the main action: "Pack ...; buy plane snacks" is 🖐️, not 🚶.
+        ctx = task_context.infer(p["task"].split(";")[0])
         if ctx:
             where["labels"] = where["labels"] + [ctx]
         try:

@@ -98,3 +98,12 @@ def test_frontmatter_round_trip():
 def test_slug_and_obsidian_url():
     assert trip.slugify("Whistler Ski", 2027) == "2027-whistler-ski"
     assert trip.obsidian_url("i447/i444/2027/a b.md").endswith("file=i447%2Fi444%2F2027%2Fa%20b")
+
+
+def test_pack_row_is_embodied_on_departure_day():
+    """JM 2026-12-26: pack is a 🖐️ task, due the day he leaves."""
+    import task_context
+    text = trip.PROTOCOL.read_text()
+    row = next(r for r in trip.load_rows(text) if r["id"] == "pack")
+    assert row["when"] == "S" and (row["n"], row["v"]) == (15, 15)
+    assert task_context.infer(row["task"].split(";")[0]) == "🖐️"
