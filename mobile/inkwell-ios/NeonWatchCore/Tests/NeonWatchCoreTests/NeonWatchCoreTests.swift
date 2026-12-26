@@ -161,6 +161,11 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
         #expect(PrayerCount.numpad("0", 5) == "5")       // leading zero drops
         #expect(PrayerCount.numpad("5", 0) == "50")      // setMax itself is allowed
     }
+    @Test func numpadShowsTypedDigitWithCursor() {   // 2026-12-26: "still shows single digit numpad"
+        #expect(PrayerCount.numpadShown("", current: "7") == "7")
+        #expect(PrayerCount.numpadShown("1", current: "7") == "1_")
+        #expect(PrayerCount.numpadShown("12", current: "7") == "12")
+    }
     @Test func tapsAndSettle() {
         let t: Int64 = la("2026-12-07 10:00").ms
         let o = PrayerCount.afterTap(3, t - 60_000, nil, t, c)

@@ -72,6 +72,13 @@ public enum PrayerCount {
     /// Two digits typed: nothing more can join, send now.
     public static func numpadFull(_ typed: String) -> Bool { typed.count >= 2 }
 
+    /// What the big count shows while the numpad holds a digit not yet sent:
+    /// the digit plus a cursor ("1_"), so a second digit is visibly awaited
+    /// (2026-12-26: the pad looked unchanged, "still shows single digit").
+    public static func numpadShown(_ typed: String, current: String) -> String {
+        typed.isEmpty ? current : (numpadFull(typed) ? typed : typed + "_")
+    }
+
     /// "+1" tag: the tap's own ms is its nonce (server applies each once).
     public static func tapTag(_ now: Int64) -> String { "\(tagPrefix)\(now)" }
 

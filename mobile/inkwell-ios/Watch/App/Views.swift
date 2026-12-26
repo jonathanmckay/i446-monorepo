@@ -177,9 +177,12 @@ struct PrayerView: View {
         ScrollView {
             VStack(spacing: 8) {
                 Text("صلاة today").font(.caption).foregroundStyle(.secondary)
-                Text(model.view.prayersText)
+                // While the numpad waits for a second digit the count shows
+                // what was typed, with a cursor, in the pad's purple.
+                Text(PrayerCount.numpadShown(typed, current: model.view.prayersText))
                     .font(.system(size: 40, weight: .bold, design: .rounded))
                     .monospacedDigit()
+                    .foregroundStyle(typed.isEmpty ? Color.primary : Color(rgb: 0xAA00FF))
                 Button {
                     Task { await model.prayerPlusOne() }
                 } label: {
