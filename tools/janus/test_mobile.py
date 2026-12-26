@@ -1230,3 +1230,16 @@ def test_filter_events_drops_dns_holds_but_not_dns_meetings(jm):
     out = jm._filter_events([hold, bare, real], [])
     assert [o["title"] for o in out] == ["DNS migration review"]
     assert jm._is_dns_hold(" dns ") and jm._is_dns_hold("DNS: focus") and not jm._is_dns_hold("")
+
+
+def test_run_command_routes_ate_before_the_comma_split(jm, monkeypatch):
+    """2026-12-26: the phone split "/ate ..., 580, 21, berries" into timers."""
+    seen = []
+    monkeypatch.setattr(jm.janus_ate, "run_ate", lambda spec, date=None: seen.append(spec) or "ate mocha → hcbi")
+    monkeypatch.setattr(jm, "_run_tg_cmd", lambda cmd: pytest.fail("timer started: " + cmd))
+    monkeypatch.setattr(jm, "_run_did_cmd", lambda cmd: pytest.fail("did-fast: " + cmd))
+    r = jm.run_command("/ate 12/24 16oz mocha, 200+310+70, 17+4, grain x 3, berries")
+    assert r == {"ok": True, "msg": "ate mocha → hcbi"}
+    assert seen[0]["name"] == "16oz mocha" and seen[0]["date"] == "12/24"
+    monkeypatch.setattr(jm.janus_ate, "run_ate", lambda spec, date=None: "err: ate: estimate timed out")
+    assert jm.run_command("/ate soup") == {"ok": False, "error": "ate: estimate timed out"}

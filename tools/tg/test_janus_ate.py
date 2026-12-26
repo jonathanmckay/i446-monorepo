@@ -15,9 +15,10 @@ def _r(stdout="", code=0, stderr=""):
 
 def test_parse_follows_the_skill_grammar():
     assert ja.parse("/ate raspberries, 80, 1 (berries 3)") == {
-        "name": "raspberries", "kcal": "80", "protein": "1", "groups": "berries 3", "branch": None}
+        "name": "raspberries", "kcal": "80", "protein": "1", "groups": "berries 3", "branch": None, "date": None}
     assert ja.parse("/ate 2 eggs and toast") == {
-        "name": "2 eggs and toast", "kcal": None, "protein": None, "groups": None, "branch": None}
+        "name": "2 eggs and toast", "kcal": None, "protein": None, "groups": None, "branch": None,
+        "date": None}
     assert ja.parse("/ate 卯 leftover oatmeal, 300, 1")["branch"] == "卯"
     s = ja.parse("/ate tofu scramble, help, 22 (help)")
     assert (s["kcal"], s["protein"], s["groups"]) == (None, "22", None)
@@ -116,3 +117,25 @@ def test_a_bare_preset_name_skips_the_estimate(monkeypatch):
     calls.clear()
     assert ja.run_ate(ja.parse("/ate mocha + chili"), run=run).endswith("est. kcal/protein/groups")
     assert calls[0][0] == "claude"
+
+
+def test_a_typed_day_is_taken_out_of_the_name():
+    """2026-12-26: "/ate 12/24 16oz mocha, ..." kept 12/24 in the name."""
+    s = ja.parse("/ate 12/24 16oz mocha, 200+310+70, 17+4, grain x 3, berries")
+    assert (s["name"], s["kcal"], s["protein"], s["groups"], s["date"]) == (
+        "16oz mocha", "200+310+70", "17+4", "grain x 3, berries", "12/24")
+    s = ja.parse("/ate dumplings beef and salmon, 600, 30, nuts, greens 12/24")
+    assert (s["name"], s["kcal"], s["date"]) == ("dumplings beef and salmon", "600", "12/24")
+    assert s["groups"] == "nuts, greens"
+    assert ja.parse("/ate 卯 oatmeal yesterday")["date"] is not None
+    assert ja.parse("/ate salad, 60/2")["date"] is None              # arithmetic, not a day
+    assert ja.parse("/ate 12/24") is None
+
+
+def test_a_typed_day_beats_the_viewed_day():
+    calls = []
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return _r("ate x\n")
+    ja.run_ate(ja.parse("/ate mocha, 390, 12 () 12/24"), date="12/26", run=run)
+    assert calls[0][-2:] == ["--date", "12/24"]

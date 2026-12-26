@@ -73,6 +73,7 @@ from mcp.toggl_server import toggl_api  # noqa: E402
 from mcp.toggl_server.config import PROJECT_MAP, PROJECT_NAMES, SUBPROJECTS, kid_alias, split_subproject, with_subproject_tag  # noqa: E402
 from neon.rates import meeting_points, speedy_meeting_points  # noqa: E402
 import janus_done  # noqa: E402  /done points paths, shared with desktop janus
+import janus_ate  # noqa: E402  /ate grammar + write, shared with desktop janus
 
 # Calendar clients (2026-08-14): both self-contained (gcal_client reads OAuth
 # tokens straight off disk, no MCP server needed at runtime; outlook_client
@@ -2813,6 +2814,15 @@ def run_command(text: str) -> dict:
     value_cmd = parse_value_command(text)
     if value_cmd is not None:
         return run_value_cmd(*value_cmd)
+    # /ate (2026-12-26): a food entry for hcbi, routed before split_parts.
+    # Without this the phone comma-split "/ate mocha, 580, 21, berries" into
+    # four live timers (desktop janus routes it the same way, janus_ate).
+    ate = janus_ate.parse(text)
+    if ate:
+        line = janus_ate.run_ate(ate)
+        if line.startswith("err:"):
+            return {"ok": False, "error": line[4:].strip()}
+        return {"ok": True, "msg": line}
     d_cmd = parse_d_command(text)
     if d_cmd:
         return run_d_command(*d_cmd)

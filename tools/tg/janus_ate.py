@@ -27,6 +27,28 @@ ESTIMATE_MODEL = "haiku"   # 2026-12-11: sonnet took 10-20 s of a 20 s /ate; a p
 ESTIMATE_TIMEOUT_S = 90
 WRITE_TIMEOUT_S = 45
 _NUM = re.compile(r"^[\d.+\-*/ ()x]*\d[\d.+\-*/ ()x]*$")
+# A standalone day token anywhere in the line ("/ate 12/24 mocha", "... greens
+# yesterday"; 2026-12-26: "12/24" landed in the name, and on the phone the
+# whole line became timers). M/D must be a real month/day, so "60/2" kcal
+# arithmetic stays a number.
+_DATE_TOK = re.compile(r"(?<!\S)(?:(\d{1,2})/(\d{1,2})|yesterday)(?=[\s,)]|$)", re.I)
+
+
+def _take_date(rest: str) -> tuple[str, str | None]:
+    """(rest without its day token, "M/D" or None)."""
+    import datetime as _dt
+    for m in _DATE_TOK.finditer(rest):
+        if m.group(1):
+            mo, d = int(m.group(1)), int(m.group(2))
+            if not (1 <= mo <= 12 and 1 <= d <= 31):
+                continue
+            day = "%d/%d" % (mo, d)
+        else:
+            y = _dt.date.today() - _dt.timedelta(days=1)
+            day = "%d/%d" % (y.month, y.day)
+        rest = (rest[:m.start()] + rest[m.end():]).strip()
+        return re.sub(r"\s{2,}", " ", rest).strip(" ,"), day
+    return rest, None
 
 
 def _slot(text: str):
@@ -87,6 +109,9 @@ def parse(text: str) -> dict | None:
     if head not in ALIASES or not rest.strip():
         return None
     branch, rest = ALIASES[head], rest.strip()
+    rest, day = _take_date(rest)
+    if not rest:
+        return None
     first, _, tail = rest.partition(" ")
     if first in BRANCHES and len(first) == 1 and tail.strip():
         branch, rest = first, tail.strip()
@@ -124,7 +149,8 @@ def parse(text: str) -> dict | None:
     name = ", ".join(p for p in parts if p)
     if not name:
         return None
-    return {"name": name, "kcal": kcal, "protein": protein, "groups": groups, "branch": branch}
+    return {"name": name, "kcal": kcal, "protein": protein, "groups": groups, "branch": branch,
+            "date": day}
 
 
 def missing(spec: dict) -> list:
@@ -184,7 +210,9 @@ def argv(spec: dict, date: str | None = None) -> list:
 
 def run_ate(spec: dict, date: str | None = None, run=subprocess.run) -> str:
     """Blocking (call from a worker thread): estimate what is missing, write
-    once, return the line to flash."""
+    once, return the line to flash. A day typed in the line beats the
+    caller's (desktop passes the viewed day)."""
+    date = spec.get("date") or date
     need = missing(spec)
     known = preset(spec)
     if known:
