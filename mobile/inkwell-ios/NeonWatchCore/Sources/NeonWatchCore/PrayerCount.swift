@@ -57,6 +57,21 @@ public enum PrayerCount {
 
     public static func step(_ current: Int, _ delta: Int) -> Int { min(max(current + delta, 0), setMax) }
 
+    /// Numpad (2026-12-26: "only allows 1 digit numbers"): taps build a count
+    /// of up to two digits. A second digit within `numpadCommitMs` joins the
+    /// first ("1","2" → 12) and sends at once; a lone digit sends after the
+    /// pause. A tap that would pass setMax, or a third digit, starts afresh.
+    public static let numpadCommitMs: UInt64 = 1_200
+
+    public static func numpad(_ typed: String, _ digit: Int) -> String {
+        let d = min(max(digit, 0), 9)
+        guard typed.count < 2, let n = Int(typed + "\(d)"), n <= setMax else { return "\(d)" }
+        return String(n)
+    }
+
+    /// Two digits typed: nothing more can join, send now.
+    public static func numpadFull(_ typed: String) -> Bool { typed.count >= 2 }
+
     /// "+1" tag: the tap's own ms is its nonce (server applies each once).
     public static func tapTag(_ now: Int64) -> String { "\(tagPrefix)\(now)" }
 

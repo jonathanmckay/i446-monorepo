@@ -151,6 +151,16 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
 
 @Suite struct Prayer {
     let c = Calendar.current
+    @Test func numpadTakesTwoDigits() {   // 2026-12-26: "only allows 1 digit numbers"
+        #expect(PrayerCount.numpad("", 1) == "1")
+        #expect(PrayerCount.numpad("1", 2) == "12")
+        #expect(PrayerCount.numpadFull("12"))
+        #expect(!PrayerCount.numpadFull("7"))
+        #expect(PrayerCount.numpad("12", 3) == "3")      // a third digit starts afresh
+        #expect(PrayerCount.numpad("6", 0) == "0")       // 60 > setMax: start afresh
+        #expect(PrayerCount.numpad("0", 5) == "5")       // leading zero drops
+        #expect(PrayerCount.numpad("5", 0) == "50")      // setMax itself is allowed
+    }
     @Test func tapsAndSettle() {
         let t: Int64 = la("2026-12-07 10:00").ms
         let o = PrayerCount.afterTap(3, t - 60_000, nil, t, c)

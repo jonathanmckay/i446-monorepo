@@ -163,6 +163,15 @@ struct RitualListView: View {
 struct PrayerView: View {
     @EnvironmentObject var model: AppModel
     @State private var setTo: Double = 0
+    @State private var typed = ""                 // numpad digits not yet sent
+    @State private var pending: Task<Void, Never>?
+
+    private func commitTyped() {
+        guard let n = Int(typed) else { return }
+        typed = ""
+        pending = nil
+        Task { await model.prayerSet(n) }
+    }
 
     var body: some View {
         ScrollView {
@@ -180,14 +189,24 @@ struct PrayerView: View {
                 .tint(Color(rgb: 0xAA00FF))
                 .modifier(DoubleTapPrimary())
                 Divider()
-                // One tap sets the count (2026-12-25: "select a number with
-                // numpad" instead of dialling then pressing "set x"). 0-9
-                // covers a day; the stepper below still reaches setMax.
+                // Numpad sets the count (2026-12-25: "select a number with
+                // numpad"). Two digits since 2026-12-26: "1" then "2" sends 12
+                // at once; a lone digit sends after a short pause
+                // (PrayerCount.numpad).
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5), spacing: 4) {
                     ForEach(0..<10, id: \.self) { n in
                         Button {
-                            setTo = Double(n)
-                            Task { await model.prayerSet(n) }
+                            typed = PrayerCount.numpad(typed, n)
+                            setTo = Double(Int(typed) ?? n)
+                            pending?.cancel()
+                            if PrayerCount.numpadFull(typed) {
+                                commitTyped()
+                            } else {
+                                pending = Task {
+                                    try? await Task.sleep(nanoseconds: PrayerCount.numpadCommitMs * 1_000_000)
+                                    if !Task.isCancelled { commitTyped() }
+                                }
+                            }
                         } label: {
                             Text("\(n)").font(.body.bold()).monospacedDigit().frame(maxWidth: .infinity)
                         }
