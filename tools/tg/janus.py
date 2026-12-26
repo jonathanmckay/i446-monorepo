@@ -10405,9 +10405,11 @@ def _ledger_refresh() -> None:
     of firing 2 × 15 s AppleScripts on every ledger write."""
     if neon_book_reads.live_book() is None:
         # Off Ix (2026-12-08): the published strip snapshot stands in for the
-        # book. Today's view only: a past day would cost two ssh reads per
+        # book. Only for a day the snapshot carries (today and the week before
+        # it, 2026-12-26): any other past day would cost two ssh reads per
         # publish.
-        if neon_book_reads.snapshot_key() is None or STATE.day_offset != 0:
+        if (neon_book_reads.snapshot_key() is None
+                or not neon_book_reads.snapshot_covers(view_now().date())):
             return
     fetch_points()
     fetch_habits_today()

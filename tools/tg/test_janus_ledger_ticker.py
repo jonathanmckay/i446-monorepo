@@ -92,3 +92,31 @@ def test_off_ix_watches_the_published_snapshot(monkeypatch):
     snaps = iter([10, 20, 20, 20])
     monkeypatch.setattr(janus.neon_book_reads, "snapshot_key", lambda: next(snaps, 20))
     assert _run([None, None, None, None], {}, book=False) == 1
+
+
+def test_off_ix_refreshes_a_past_day_the_snapshot_carries(monkeypatch):
+    """2026-12-26: the snapshot now carries a week of past days, so a viewed
+    past day is re-read on each publish (a file read). Without this a
+    backfill on a past day showed its pre-write header until ticker_points,
+    up to 120 s later. A day the snapshot does not carry still waits: that
+    re-read would be two ssh connections per publish."""
+    import datetime as dt
+    calls = []
+    monkeypatch.setattr(janus, "fetch_points", lambda: calls.append("p"))
+    monkeypatch.setattr(janus, "fetch_habits_today", lambda: calls.append("h"))
+    monkeypatch.setattr(janus.neon_book_reads, "live_book", lambda: None)
+    monkeypatch.setattr(janus.neon_book_reads, "snapshot_key", lambda: 10)
+    viewed = dt.datetime(2026, 12, 24, 13, 0)
+    monkeypatch.setattr(janus, "view_now", lambda: viewed)
+    monkeypatch.setattr(janus.STATE, "day_offset", -2)
+    asked = []
+    monkeypatch.setattr(janus.neon_book_reads, "snapshot_covers",
+                        lambda day: asked.append(day) or day == dt.date(2026, 12, 24))
+    janus._ledger_refresh()
+    assert calls == ["p", "h"] and asked == [dt.date(2026, 12, 24)]
+    calls.clear()
+    viewed = dt.datetime(2026, 12, 1, 13, 0)
+    monkeypatch.setattr(janus, "view_now", lambda: viewed)
+    janus._ledger_refresh()
+    assert calls == []
+

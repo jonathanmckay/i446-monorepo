@@ -325,6 +325,12 @@ YTD_CELLS = ("AQ375", "AR375", "AS375")
 TOTAL_CELL = "X388"
 HEARTBEAT_S = 10 * 60
 SNAPSHOT_MAX_AGE_S = 25 * 60   # > two heartbeats plus Syncthing delay
+# Days before today the snapshot also carries (2026-12-26). It held today only,
+# so each past-day view off Ix (day navigation, -1l / 0t backfill) cost two
+# fresh ssh connections to Ix for the header while the timeline painted from
+# the local Toggl cache: "the header loads multiple seconds after the content".
+# A week of both replies is ~10 KB and 8 ms to build; older days still ask Ix.
+SNAPSHOT_PAST_DAYS = 7
 
 
 def _testing() -> bool:
@@ -358,14 +364,30 @@ def _snapshot_reply(kind: str, day: dt.date, ytd_cells=None, total_cell=None, pa
     try:
         import json
         d = json.loads((path or SNAPSHOT).read_text())
-        if time.time() - float(d["at"]) > SNAPSHOT_MAX_AGE_S or d.get("day") != day.isoformat():
+        if time.time() - float(d["at"]) > SNAPSHOT_MAX_AGE_S:
+            return False, None
+        today = d.get("day") == day.isoformat()
+        past = None if today else (d.get("days") or {}).get(day.isoformat())
+        if not today and not isinstance(past, dict):
             return False, None
         if kind == "habits" and (list(ytd_cells) != list(d.get("ytd_cells") or [])
                                  or total_cell != d.get("total_cell")):
             return False, None
-        return True, d.get(kind)
+        if today:
+            return True, d.get(kind)
+        # A past day is only ever a hit with a reply: Ix leaves out what its
+        # book could not read, and a miss lets ssh ask (tombstones are today's).
+        return (True, past[kind]) if past.get(kind) is not None else (False, None)
     except Exception:
         return False, None
+
+
+def snapshot_covers(day: dt.date, path=None) -> bool:
+    """Whether a usable snapshot answers the header's points read for `day`
+    off Ix: today, or one of the past days it carries. janus's ledger watcher
+    re-reads a viewed past day on each publish only when this holds (the
+    re-read is then a file read, not two ssh connections)."""
+    return _snapshot_reply("points", day, path=path)[0]
 
 
 def build_snapshot(day: dt.date, book=None) -> dict:
@@ -379,8 +401,20 @@ def build_snapshot(day: dt.date, book=None) -> dict:
             hab = raw_habits(b, day, YTD_CELLS, TOTAL_CELL)
         except Exception:
             pts = hab = None
+    # Past days, each read on its own: one unreadable day (a row in last
+    # year's sheet) is left out and must never null today's replies above.
+    days = {}
+    if b is not None and pts is not None:
+        for back in range(1, SNAPSHOT_PAST_DAYS + 1):
+            d = day - dt.timedelta(days=back)
+            try:
+                entry = {"points": raw_points(b, d), "habits": raw_habits(b, d, YTD_CELLS, TOTAL_CELL)}
+            except Exception:
+                continue
+            if entry["points"] is not None or entry["habits"] is not None:
+                days[d.isoformat()] = entry
     return {"day": day.isoformat(), "ytd_cells": list(YTD_CELLS), "total_cell": TOTAL_CELL,
-            "points": pts, "habits": hab}
+            "points": pts, "habits": hab, "days": days}
 
 
 def write_snapshot(body: dict, path=None) -> None:

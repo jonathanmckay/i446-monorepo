@@ -154,6 +154,78 @@ def test_off_ix_reads_the_snapshot_before_ssh(tmp_path, monkeypatch):
     assert asked == []
 
 
+# --- past days in the snapshot (2026-12-26) --------------------------------
+# Bug: "why does it take multiple seconds longer to load the header of janus
+# than the content in CLI?" The snapshot held today only, so every past-day
+# view off Ix cost two fresh ssh connections to Ix for the header while the
+# timeline painted from the local Toggl cache.
+
+def _week_book():
+    """_book() plus a 0分 and a 0n row for each of the seven days before DAY."""
+    extra = {}
+    for k in range(1, 8):
+        extra[("0分", ci("B"), 324 - k)] = S - k
+        extra[("0分", ci("R"), 324 - k)] = 10.0 + k
+        extra[("0n", ci("C"), 327 - k)] = S - k
+        extra[("0n", ci("AP"), 327 - k)] = float(k)
+    return _book(extra)
+
+
+def test_snapshot_serves_past_days_without_ssh(tmp_path, monkeypatch):
+    p = tmp_path / "neon-strip.json"
+    nbr.write_snapshot(nbr.build_snapshot(DAY, book=_week_book()), path=p)
+    for back in (1, nbr.SNAPSHOT_PAST_DAYS):
+        past = DAY - dt.timedelta(days=back)
+        assert nbr.raw_points(_week_book(), past) is not None, "fixture must hold this day"
+        assert nbr._snapshot_reply("points", past, path=p) == (True, nbr.raw_points(_week_book(), past))
+        assert nbr._snapshot_reply("habits", past, nbr.YTD_CELLS, nbr.TOTAL_CELL, path=p) == (
+            True, nbr.raw_habits(_week_book(), past, nbr.YTD_CELLS, nbr.TOTAL_CELL))
+        assert nbr.snapshot_covers(past, path=p)
+    monkeypatch.setattr(nbr, "SNAPSHOT", p)
+    monkeypatch.setenv("NEON_TEST_SNAPSHOT_OK", "1")
+    monkeypatch.setattr(nbr, "live_book", lambda: None)
+    asked = []
+    monkeypatch.setattr(nbr, "_ask_ix", lambda *a, **k: asked.append(a))
+    past = DAY - dt.timedelta(days=2)
+    assert nbr.points(past) == nbr.raw_points(_week_book(), past)
+    assert nbr.habits(past, nbr.YTD_CELLS, nbr.TOTAL_CELL) == nbr.raw_habits(_week_book(), past, nbr.YTD_CELLS, nbr.TOTAL_CELL)
+    assert asked == []
+
+
+def test_snapshot_past_day_outside_the_window_or_old_shape_still_asks_ix(tmp_path):
+    p = tmp_path / "neon-strip.json"
+    body = nbr.build_snapshot(DAY, book=_week_book())
+    nbr.write_snapshot(body, path=p)
+    far = DAY - dt.timedelta(days=nbr.SNAPSHOT_PAST_DAYS + 1)
+    assert nbr._snapshot_reply("points", far, path=p) == (False, None)
+    assert not nbr.snapshot_covers(far, path=p)
+    # A snapshot from a publisher that predates this (no "days"): today still
+    # answers, a past day is a miss, never a tombstone.
+    old = {k: v for k, v in body.items() if k != "days"}
+    nbr.write_snapshot(old, path=p)
+    assert nbr._snapshot_reply("points", DAY, path=p)[0] is True
+    assert nbr._snapshot_reply("points", DAY - dt.timedelta(days=1), path=p) == (False, None)
+    assert nbr.snapshot_covers(DAY, path=p) and not nbr.snapshot_covers(DAY - dt.timedelta(days=1), path=p)
+
+
+def test_a_past_day_that_cannot_be_read_never_tombstones_today(tmp_path, monkeypatch):
+    real = nbr.raw_points
+    bad = DAY - dt.timedelta(days=3)
+
+    def flaky(book, day):
+        if day == bad:
+            raise RuntimeError("no such row")
+        return real(book, day)
+    monkeypatch.setattr(nbr, "raw_points", flaky)
+    body = nbr.build_snapshot(DAY, book=_week_book())
+    assert body["points"] is not None and body["habits"] is not None
+    assert bad.isoformat() not in body["days"]
+    assert (DAY - dt.timedelta(days=1)).isoformat() in body["days"]
+    p = tmp_path / "neon-strip.json"
+    nbr.write_snapshot(body, path=p)
+    assert nbr._snapshot_reply("points", bad, path=p) == (False, None)      # a miss: ssh may still answer
+
+
 def test_snapshot_ignored_under_pytest(monkeypatch):
     monkeypatch.delenv("NEON_TEST_SNAPSHOT_OK", raising=False)
     assert nbr.snapshot_key() is None
