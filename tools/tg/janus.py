@@ -8792,11 +8792,12 @@ def _on_enter(event):
 
     # /<skill> (JM 2026-12-07, "/-1l from the text box"): an installed Claude
     # skill opens a session in a new tmux window instead of becoming a timer
-    # named "/-1l". After /ate and /s, which janus answers itself.
+    # named "/-1l"; the ones in janus_skill.HEADLESS (/-1t, /-1l, /auton156)
+    # run on Ix with no window. After /ate and /s, which janus answers itself.
     skill = janus_skill.parse(text)
     if skill:
-        # Past-day view: a day-aware skill (/-1t headless, /-1l in a session)
-        # runs on the day shown, not today.
+        # Past-day view: a day-aware skill (/-1t, /-1l) runs on the day shown,
+        # not today.
         skill = (skill[0], janus_skill.with_day(
             skill[0], skill[1], view_now().date() if STATE.day_offset else None))
         flash(f"$ /{skill[0]} → " + ("starting on ix…" if skill[0] in janus_skill.HEADLESS

@@ -1,9 +1,14 @@
 #!/bin/bash
 # run-skill.sh <skill> [args...] — run an unattended Claude skill headless on Ix.
-# janus starts this detached when JM types /-1t (was /-1l until 2026-12-25;
-# /-1l now asks for points and runs in a session) (JM 2026-12-08: "running a
-# script with a new window is not going to work. I want it to run
+# janus starts this detached when JM types /-1t or /-1l (JM 2026-12-08:
+# "running a script with a new window is not going to work. I want it to run
 # automatically"). Sibling of bin/run_0t.sh.
+#
+# /-1l (2026-12-26, JM: "running /-1l in janus opens another terminal window?
+# ... it should work headless"; 12-25 to 12-26 it opened a session because it
+# asks for points): here it is the /-1t time sweep, then
+# tools/neg1l/unpointed.py sweep, which prices every entry that needs no
+# answer and reports the rest. No questions. /-1l in a Claude session still asks.
 #
 #   lock   : one run per skill across janus (both Macs), cc and cron (shlock),
 #            so two sweeps can't fill the same blank twice
@@ -18,7 +23,7 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
 skill="$1"; shift
 args="$*"
 case "$skill" in
-  -1t|auton156) ;;
+  -1t|-1l|auton156) ;;
   *) echo "run-skill.sh: $skill is not an unattended skill" >&2; exit 2 ;;
 esac
 MONO="$HOME/i446-monorepo"
@@ -48,8 +53,29 @@ TOOLS="$TOOLS,mcp__toggl_server__toggl_create_entry,mcp__toggl_server__toggl_bat
 TOOLS="$TOOLS,mcp__todoist__user-info,mcp__todoist__find-activity,mcp__google-calendar-mcp__list-events"
 
 echo "=== $(date '+%F %T') $label" >> "$LOG"
-json="$(claude -p "$label" --output-format json --max-budget-usd 2 --allowedTools "$TOOLS" 2>>"$LOG")"
+# /-1l's model half is the time sweep alone: the prompt is /-1t, the label stays /-1l.
+prompt="$label"
+[ "$skill" = "-1l" ] && prompt="/-1t${args:+ $args}"
+json="$(claude -p "$prompt" --output-format json --max-budget-usd 2 --allowedTools "$TOOLS" 2>>"$LOG")"
 rc=$?
 printf '%s\n' "$json" >> "$LOG"
-summary="$(RC=$rc python3 "$MONO/scripts/run_skill_summary.py" "$label" <<<"$json")"
+summary="$(RC=$rc python3 "$MONO/scripts/run_skill_summary.py" "$prompt" <<<"$json")"
+if [ "$skill" = "-1l" ]; then
+  if [ "${summary%%	*}" = ok ]; then
+    # Pricing: the same calls every time, no model. A day and `dry` pass through.
+    sweep_args=(--close-card)
+    for a in $args; do
+      case "$a" in
+        dry) sweep_args+=(--dry) ;;
+        *) sweep_args+=(--date "$a") ;;
+      esac
+    done
+    sweep="$(python3 "$MONO/tools/neg1l/unpointed.py" sweep "${sweep_args[@]}" 2>>"$LOG")"
+    printf '%s\n' "$sweep" >> "$LOG"
+    summary="$(python3 "$MONO/scripts/run_skill_summary.py" --neg1l "$label" "${summary#*	}" <<<"$sweep")"
+  else
+    summary="fail	${summary#*	}"
+    summary="${summary//\/-1t/\/-1l}"
+  fi
+fi
 result "${summary%%	*}" "${summary#*	}"

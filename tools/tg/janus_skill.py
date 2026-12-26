@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """janus_skill: a /skill typed into janus's input box opens a Claude session (JM 2026-12-07).
 
-    /-1l                -> claude-tracked "/-1l"   (asks JM for points: a session)
-    /-1t                -> scripts/run-skill.sh -1t  (headless, see HEADLESS)
+    /-1l, /-1t          -> scripts/run-skill.sh  (headless, see HEADLESS)
     /1hcb some args     -> claude-tracked "/1hcb some args"
 
 Any /name that is a skill in ~/.claude/skills qualifies, except the ones janus
@@ -53,11 +52,14 @@ def command(name: str, args: str = "") -> str:
 # automatically"). scripts/run-skill.sh owns PATH, the cross-machine lock, the
 # tool allowlist and the result line; janus only starts it, detached, so a
 # 1-15 minute run never holds janus's write guard or survives its execv.
-# /-1t was /-1l until 2026-12-25; /-1l now prices entries and asks JM, so it
-# opens a session like any other skill.
-HEADLESS = {"-1t", "auton156"}
-# Skills that take the viewed day as a leading argument, headless or not.
-DAY_AWARE = HEADLESS | {"-1l"}
+# /-1l (JM 2026-12-26: "running /-1l in janus opens another terminal window?
+# ... it should work headless"): for one day after the 2026-12-25 split it
+# opened a session, because it asks JM for points. From janus it now runs the
+# /-1t sweep and then prices what needs no answer (run-skill.sh, unpointed.py
+# sweep); the flash names what is left. Asking stays with /-1l in a session.
+HEADLESS = {"-1t", "-1l", "auton156"}
+# Skills that take the viewed day as a leading argument.
+DAY_AWARE = HEADLESS
 RUN_SKILL = "~/i446-monorepo/scripts/run-skill.sh"
 EVENTS_DIR = Path.home() / "vault" / "z_meta" / "events"
 _seen: dict[str, int] = {}

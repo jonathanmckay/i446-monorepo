@@ -10,7 +10,14 @@ Until 2026-12-25 this name was the time sweep alone; that is `/-1t` now.
 JM 2026-12-25: "-1l should now record the time and assign points up to the
 most recent block and ask me questions if it needs inputs."
 
-It asks questions, so it runs in a Claude session, never headless.
+This skill asks questions, so it is the Claude-session form. Typed into
+janus, `/-1l` does not load this file (JM 2026-12-26: "it should work
+headless"): `scripts/run-skill.sh -1l` runs the `/-1t` sweep, then
+`tools/neg1l/unpointed.py sweep`, which prices every entry that needs no
+answer, asks nothing, never prices a `😈` fill, and flashes what is left
+(`2 need 分 (09:46, 12:35)`). Those are what a session run of this skill asks
+about. The headless form skips step 5 and closes the card when no entry is
+left unpriced.
 
 ```
 /-1l                  # today: 00:00 to the start of the current block

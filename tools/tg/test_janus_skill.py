@@ -114,10 +114,21 @@ def test_with_day_leaves_today_and_named_days_alone():
     assert js.with_day("1hcb", "", d) == ""                      # not headless
 
 
-# ── /-1l prices entries and asks JM (2026-12-25): a session, on the viewed day ──
+# ── /-1l from janus is headless (JM 2026-12-26: "opens another terminal
+#    window? ... it should work headless"), on the viewed day ──
 
-def test_neg1l_is_not_headless_but_still_takes_the_viewed_day():
+def test_neg1l_runs_headless_and_never_opens_a_window(monkeypatch):
     import datetime as dt
-    assert "-1l" not in js.HEADLESS and "-1t" in js.HEADLESS
+    assert {"-1l", "-1t"} <= js.HEADLESS
+    calls = []
+
+    def fake_run(argv, **kw):
+        calls.append(argv)
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    monkeypatch.setattr(js.subprocess, "run", fake_run)
+    msg = js.launch("-1l", "")
+    assert len(calls) == 1 and js.OPEN_TUI not in calls[0]       # no open-tui.sh, no window
+    assert "run-skill.sh" in " ".join(calls[0]) and "-1l" in " ".join(calls[0])
+    assert "running on ix" in msg
     assert js.with_day("-1l", "", dt.date(2026, 12, 8)) == "2026-12-08"
     assert js.with_day("1hcb", "", dt.date(2026, 12, 8)) == ""

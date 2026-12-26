@@ -22,7 +22,8 @@ them in, without affecting other time entries"):
   Each fill carries the `😈` tag, added by the Toggl tool itself.
 
 This skill asks JM nothing and writes no 分: it runs headless from janus
-(`scripts/run-skill.sh`). Pricing the entries is `/-1l`.
+(`scripts/run-skill.sh`). Pricing the entries is `/-1l`, which from janus
+is this sweep followed by `tools/neg1l/unpointed.py sweep`, also headless.
 
 ```
 /-1t                  # today, 00:00 to now
