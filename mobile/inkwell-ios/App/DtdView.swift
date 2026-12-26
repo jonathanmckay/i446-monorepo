@@ -382,7 +382,7 @@ struct TaskRow: View {
 
 /// The 🧮 abacus glyph marking the one task whose Toggl timer is live. The
 /// running row is a state (分 are being counted), not an indeterminate wait,
-/// so it gets a steady abacus rather than the ◐ spinner. SF Symbol `abacus`
+/// so it gets a steady abacus rather than the star spinner. SF Symbol `abacus`
 /// is iOS 18+; the app targets iOS 17, so a Text glyph is the equivalent.
 struct Abacus: View {
     var body: some View {
@@ -390,14 +390,24 @@ struct Abacus: View {
     }
 }
 
-/// The web's ◐ rotating glyph (1 rev/s), drawn at the head of a row a 😈
-/// agent is mid-turn on.
+/// Claude Code's shifting star, drawn at the head of a row a 😈 agent is
+/// mid-turn on. Same frames and 10 fps cadence as terminal dtd
+/// (`SPIN` in tools/did/dtd-ticker.py), replacing the web's rotating ◐
+/// (JM 2026-12-26: "make the spinner for iOS match what it is for CLI").
 struct Spinner: View {
+    /// U+FE0E after each glyph forces text presentation: ✳ (U+2733) is
+    /// emoji-capable and iOS would otherwise draw the green-box emoji, which
+    /// also ignores foregroundStyle.
+    private static let frames: [String] = "·✢✳✶✻✽✻✶✳✢".map { "\($0)\u{FE0E}" }
+    private static let fps = 10.0
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 12)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            Text("◐").font(Theme.mono)
-                .rotationEffect(.degrees((t.truncatingRemainder(dividingBy: 1)) * 360))
+        TimelineView(.periodic(from: Date(timeIntervalSinceReferenceDate: 0), by: 1 / Self.fps)) { ctx in
+            let tick = Int(ctx.date.timeIntervalSinceReferenceDate * Self.fps)
+            // The glyphs come from a fallback font with uneven advances; the
+            // widest frame reserves the slot so the title does not jitter.
+            Text(Self.frames[5]).font(Theme.mono).hidden()
+                .overlay { Text(Self.frames[tick % Self.frames.count]).font(Theme.mono) }
         }
     }
 }
