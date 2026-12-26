@@ -39,7 +39,7 @@ LABELS = (PHONE, HANDS, OUT)          # 💻 needs no label; a 💻 label overri
 ALIASES = {
     "desk": DESK, "computer": DESK, "💻": DESK,
     "phone": PHONE, "📱": PHONE,
-    "home": HANDS, "hands": HANDS, "embodied": HANDS, "body": HANDS, "🖐️": HANDS, "🖐": HANDS,
+    "home": HANDS, "hands": HANDS, "embodied": HANDS, "emb": HANDS, "body": HANDS, "🖐️": HANDS, "🖐": HANDS,
     "out": OUT, "errand": OUT, "errands": OUT, "🚶": OUT,
 }
 SURFACE_DEFAULT = {"tui": DESK, "web": PHONE}

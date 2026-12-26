@@ -94,3 +94,4 @@ def test_context_words_become_context_labels():
     assert labels == ["🖐️", "家"]
     assert dtd.parse_add_input("costco run @out @errand")[1] == ["🚶"]
     assert dtd.parse_add_input("reply to Ed @phone")[1] == ["📱"]
+    assert dtd.parse_add_input("fix sink @emb")[1] == ["🖐️"]
