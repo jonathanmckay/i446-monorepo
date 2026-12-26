@@ -103,6 +103,9 @@ def fetch(label: str) -> tuple[str, list | None]:
 def main() -> int:
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = dict(pool.map(fetch, LABELS))
+    # Live dues only, read before the empty-fetch guard below falls back to
+    # the old cache (see task_queue_filter.drop_moved_on).
+    fresh_due = task_queue_filter.fresh_due(results)
 
     # Load the existing cache BEFORE merging results in, so the empty-fetch
     # guard below has something to fall back to.
@@ -225,6 +228,10 @@ def main() -> int:
     fresh_dynamic = verified_dynamic
     today_rest = [t for t in data.get("today", [])
                   if not any(l in t.get("labels", []) for l in DYNAMIC_TODAY_LABELS)]
+    # A habit finished outside did-fast has moved on in its label bucket;
+    # its preserved "today" row must not keep it listed (2026-12-26).
+    today_rest = task_queue_filter.drop_moved_on(
+        today_rest, fresh_due, daytime.today_iso())
     data["today"] = fresh_dynamic + today_rest
     # Posthoc stubs are closed on creation and are never tasks (2026-11-24).
     task_queue_filter.drop_posthoc(data)

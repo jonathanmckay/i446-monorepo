@@ -39,3 +39,36 @@ def drop_posthoc(cache: dict) -> list[str]:
         ids = ", ".join(sorted(set(dropped)))
         print(f"WARN: dropped posthoc row(s) from task queue: {ids}", file=sys.stderr)
     return dropped
+
+
+def fresh_due(buckets: dict) -> dict[str, str]:
+    """id -> due date (YYYY-MM-DD) for every row of the label buckets fetched
+    THIS run. Call it before a writer's keep-old fallback swaps an empty fetch
+    for the previous cache: an old bucket can say "due tomorrow" for a card
+    since un-deferred to today, and only a live answer may hide a row."""
+    out: dict[str, str] = {}
+    for rows in buckets.values():
+        if not isinstance(rows, list):
+            continue
+        for t in rows:
+            if isinstance(t, dict) and t.get("id") is not None and t.get("due"):
+                out[str(t["id"])] = str(t["due"])[:10]
+    return out
+
+
+def drop_moved_on(today_rows: list, fresh: dict, today_iso: str) -> list:
+    """Drop "today" rows whose own label bucket, fetched this run, already has
+    the card due after today.
+
+    A recurring habit finished outside did-fast (the Todoist app) advances in
+    its 0neon/1neon bucket at once, but its "today" row lives on: the periodic
+    writer keeps that bucket verbatim and Todoist's "today | overdue" index
+    lags a close by minutes, so a full refresh can write the old row back.
+    Readers test only a row's own due, so the finished card stayed listed
+    (2026-12-26: "family (120) [40]" due 12-26 in today, 2027-01-02 in 1neon).
+    A row no fresh bucket mentions, or one still due today or earlier, is
+    kept: never drop on uncertainty.
+    """
+    return [t for t in today_rows
+            if not (isinstance(t, dict)
+                    and fresh.get(str(t.get("id")), "") > today_iso)]

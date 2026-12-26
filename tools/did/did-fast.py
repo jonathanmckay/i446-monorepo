@@ -1601,6 +1601,10 @@ def _refresh_task_queue_inner() -> dict:
         futures = {pool.submit(fetch_label, lbl): key for lbl, key in zip(labels, keys)}
         for future in as_completed(futures):
             results[futures[future]] = future.result()
+    # Live label dues, read before the keep-old guard below can swap an empty
+    # fetch for the previous cache (lib/task_queue_filter.drop_moved_on).
+    import task_queue_filter
+    fresh_label_due = task_queue_filter.fresh_due(results)
     # Now fetch today sequentially (no rate-limit contention)
     today_result = fetch_today()
     # Filter out tasks with due date in the future — Todoist's "today | overdue"
@@ -1820,12 +1824,20 @@ def _refresh_task_queue_inner() -> dict:
                                 if not (isinstance(t, dict)
                                         and str(t.get("id")) in closed_today_ids)]
 
+    # Moved-on guard (2026-12-26): "today | overdue" lags a close by minutes,
+    # so a habit finished in the Todoist app can come back here due today
+    # while its label bucket, fetched moments ago, already has it due later.
+    # The label bucket is the fresher witness; without this the full refresh
+    # writes back the row refresh-cache.py just dropped.
+    if isinstance(results.get("today"), list):
+        results["today"] = task_queue_filter.drop_moved_on(
+            results["today"], fresh_label_due, _daytime.today_iso())
+
     # Atomic file write: write to temp, then rename
     tmp_path = TASK_QUEUE_PATH.with_suffix(".tmp")
     cache = {"updated": _daytime.local_now().isoformat()}
     cache.update(results)
     # Posthoc stubs are closed on creation and are never tasks (2026-11-24).
-    import task_queue_filter
     task_queue_filter.drop_posthoc(cache)
     # Attach Haiku short names so a ctrl-r / startup refresh keeps the compact
     # display instead of reverting to the long names (which overflow the border).
