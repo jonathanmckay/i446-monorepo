@@ -101,7 +101,9 @@ COLORS = {
     "n156": "#1249b4", "hcmc": "#0d3b66", "m5x2": "#d50032", "m828": "#9b0023",
     "hcb": "#f81d78",
     "hcbp": "#ff4081", "infra": "#9e9e9e", "i444": "#616161", "i447": "#a89c8a",
-    "hcm": "#aa00ff", "hcmp": "#7c4dff", "hcmr": "#bda6ff", "家": "#ff4136",
+    # 家 = family: Pool Party teal, as in dtd.sh, the ticker and janus (was
+    # #ff4136 here alone; pinned by test_dtd_palette_canonical.py, 2026-12-26).
+    "hcm": "#aa00ff", "hcmp": "#7c4dff", "hcmr": "#bda6ff", "家": "#00b8d4",
     "睡觉": "#666666",
 }
 DEFAULT_COLOR = "#bdbdbd"  # unlabelled / f693 / i446 → terminal default fg

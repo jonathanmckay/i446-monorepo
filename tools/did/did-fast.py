@@ -3346,6 +3346,25 @@ def _fetch_task_by_id(task_id: str) -> Optional[dict]:
         return None
 
 
+def completed_id_map(id_to_name: dict, close_results: dict,
+                     catch_up_results: Optional[dict] = None) -> dict:
+    """name -> Todoist id for every card this run finished in Todoist, for
+    completed-today's `ids` (the id-hide in dtd, the phone and the refresh).
+
+    An overdue daily habit is finished by catch_up_recurring, not /close, and
+    used to be left out: recorded by name with no id. The phone hides by id
+    only, so the card stayed listed off the cache's stale `today` row and each
+    tap ran did-fast again (bug 2026-12-26, "i keep marking 1st hci done but
+    it comes back": five `did 大洗` on 12-25). A failed close or catch-up
+    records no id, which is what lets _reclose_owed re-drive it."""
+    out = {}
+    for results in (close_results, catch_up_results or {}):
+        for tid, (ok, _err) in results.items():
+            if ok and tid in id_to_name:
+                out[id_to_name[tid]] = tid
+    return out
+
+
 def _reclose_owed(task: dict, done_ids: set, today_str: str, fetch=None) -> Optional[dict]:
     """A recurring card whose NAME is already in completed-today: is its
     Todoist close still owed? Returns the live task (due sliced to a date)
@@ -5869,9 +5888,7 @@ def main():
     # Record the Todoist id of every task we actually closed, so dtd hides by id
     # (collision-proof) and a completed task can't suppress a different open task
     # sharing its annotation-stripped name.
-    completed_ids = {id_to_name[tid]: tid
-                     for tid, (ok, _err) in close_results.items()
-                     if ok and tid in id_to_name}
+    completed_ids = completed_id_map(id_to_name, close_results, catch_up_results)
     # Task groups: a paid subtask comes off its parent's remaining [N].
     group_recs = _group_decrements(fast, close_results, defer_results, uncredited,
                                    _daytime.today_iso())
