@@ -85,3 +85,12 @@ def test_api_add_surfaces_todoist_error_not_500(monkeypatch):
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-v"]))
+
+
+def test_context_words_become_context_labels():
+    """2026-12-26: "@embodied" should render as the 🖐️ context, not a raw label."""
+    content, labels = dtd.parse_add_input("fold laundry (10) [5] @embodied @家")
+    assert content == "fold laundry (10) [5]"
+    assert labels == ["🖐️", "家"]
+    assert dtd.parse_add_input("costco run @out @errand")[1] == ["🚶"]
+    assert dtd.parse_add_input("reply to Ed @phone")[1] == ["📱"]

@@ -1023,7 +1023,8 @@ def new_task(content: str) -> dict:
     if lib not in sys.path:
         sys.path.insert(0, lib)
     import todoist
-    labels = re.findall(r"(?:^|\s)@(\S+)", content)
+    import task_context
+    labels = task_context.map_labels(re.findall(r"(?:^|\s)@(\S+)", content))  # @embodied → 🖐️
     content = re.sub(r"(?:^|\s)@\S+", "", content).strip()
     task = todoist.create_task(content, labels=labels or None, due_string="today")
     try:

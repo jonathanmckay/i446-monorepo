@@ -1097,10 +1097,10 @@ def parse_add_input(raw: str) -> tuple[str, list[str]]:
         first = fen_split.first_code(raw)
         if first and first not in labels:
             labels.append(first)
-        return " ".join(keep).strip(), labels
+        return " ".join(keep).strip(), _tc.map_labels(labels)
     labels = _TAG.findall(raw)
     content = re.sub(r"  +", " ", _TAG.sub("", raw)).strip()
-    return content, labels
+    return content, _tc.map_labels(labels)   # @embodied → 🖐️ (2026-12-26)
 
 def create_todoist_task(content: str, labels: list[str]) -> dict:
     """POST a new task: Inbox (no project_id), due today, priority 1 (=p4,

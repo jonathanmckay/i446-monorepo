@@ -60,11 +60,20 @@ def parse(text: str) -> dict:
     if toks and len(toks[-1]) == 1 and toks[-1] in BLOCKS:
         labels.append(toks[-1])
         s = " ".join(toks[:-1]).strip()
-    # dedupe, keep order
+    # dedupe, keep order; @embodied/@home/@out/@phone → the context emoji (2026-12-26)
+    labels = _task_context().map_labels(labels)
     seen: set[str] = set()
     labels = [l for l in labels if not (l in seen or seen.add(l))]
     vals = [int(v) for v in _VALUE.findall(s)]   # a split's value is the sum of its shares
     return {"content": s, "labels": labels, "value": sum(vals) if vals else None}
+
+
+def _task_context():
+    lib = str(Path.home() / "i446-monorepo" / "lib")
+    if lib not in sys.path:
+        sys.path.insert(0, lib)
+    import task_context
+    return task_context
 
 
 def domain_labels(labels) -> list:

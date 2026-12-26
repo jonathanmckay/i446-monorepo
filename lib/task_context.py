@@ -39,7 +39,7 @@ LABELS = (PHONE, HANDS, OUT)          # 💻 needs no label; a 💻 label overri
 ALIASES = {
     "desk": DESK, "computer": DESK, "💻": DESK,
     "phone": PHONE, "📱": PHONE,
-    "home": HANDS, "hands": HANDS, "🖐️": HANDS, "🖐": HANDS,
+    "home": HANDS, "hands": HANDS, "embodied": HANDS, "body": HANDS, "🖐️": HANDS, "🖐": HANDS,
     "out": OUT, "errand": OUT, "errands": OUT, "🚶": OUT,
 }
 SURFACE_DEFAULT = {"tui": DESK, "web": PHONE}
@@ -85,6 +85,26 @@ def _norm(lbl: str) -> str:
 
 _LABEL_BY_NORM = {_norm(l): l for l in LABELS + (DESK,)}
 _URL = re.compile(r"\]\([^)]*\)|https?://\S+")
+
+
+def label_for(tag: str) -> str:
+    """A typed @word as the label to store: a context word (`@embodied`,
+    `@home`, `@out`, `@phone`, `@desk`; JM 2026-12-26) becomes its emoji, so
+    dtd draws it; anything else is returned unchanged."""
+    t = str(tag).strip()
+    return ALIASES.get(_norm(t).lower()) or ALIASES.get(t) or t
+
+
+def map_labels(labels) -> list:
+    """label_for over typed @labels, deduped in order (`@home @hands` → one 🖐️).
+    For the hand-typed add paths only (dtd add, /d, todo-fast), never for
+    labels a tool passes programmatically."""
+    out, seen = [], set()
+    for l in labels or []:
+        m = label_for(l)
+        if _norm(m) not in seen:
+            seen.add(_norm(m)); out.append(m)
+    return out
 
 
 def contexts_of(task: dict) -> tuple[str, ...]:
@@ -157,6 +177,9 @@ def main(argv: list[str]) -> int:
         print(__doc__.strip())
         return 2
     cmd, args = argv[0], argv[1:]
+    if cmd == "label":
+        print(label_for(" ".join(args)))
+        return 0
     if cmd == "infer":
         lbl = infer(" ".join(args))
         if lbl:
