@@ -29,6 +29,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "lib"))
 import todoist  # noqa: E402
+import task_context  # noqa: E402
 
 VAULT = Path.home() / "vault"
 PROTOCOL = VAULT / "g245/5e0/5e0-travel-protocol.md"
@@ -290,6 +291,11 @@ def cmd_plan(a) -> int:
         content = f"{p['task']} ({p['n']}) [{p['v']}]"
         where = (dict(labels=[DAILY_LABEL], project_id=daily_pid) if p["daily"]
                  else dict(labels=[a.label], parent_id=parent["id"]))
+        # Context label (JM 2026-12-26: pack is an embodied task): 🖐️ / 🚶 / 📱
+        # from the row's text, so dtd sorts and filters trip prep by state.
+        ctx = task_context.infer(p["task"])
+        if ctx:
+            where["labels"] = where["labels"] + [ctx]
         try:
             todoist.create_task(content, due_date=p["date"].isoformat(),
                                 description=description(p, doc_rel, a), **where)
