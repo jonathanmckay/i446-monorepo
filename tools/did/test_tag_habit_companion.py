@@ -255,6 +255,17 @@ def _soc(df, text):
     return routes, df.tag_habit_companions(routes, SOC_HEADERS, SOC_TQ, skip_todoist=True)
 
 
+FAM_HEADERS = {"0n": {}, "1n": {"s+hcbp": "F", "s897": "AG", "family": "AF"}}
+
+
+def _fam(df, text):
+    items = df.parse_input(text)
+    df.infer_range_blocks(items)
+    routes = df.route_items(items, FAM_HEADERS, SOC_TQ, skip_todoist=True)
+    comps = df.tag_habit_companions(routes, FAM_HEADERS, SOC_TQ, skip_todoist=True)
+    return routes, comps
+
+
 @pytest.mark.parametrize("tag", ["xk88", "xk20", "xk22", "s897", "家"])
 def test_social_tag_on_an_hcbp_entry_earns_s_hcbp(df, tag):
     routes, comps = _soc(df, f"tennis 1649-1722 @hcbp #{tag} [40]")
@@ -281,19 +292,63 @@ def test_two_person_tags_are_one_s_hcbp_credit(df):
     assert len([c for c in comps if c.item.name == "s+hcbp"]) == 1
 
 
-# Exercise with the family (JM 2026-12-06: "I want the points to go to s897,
-# with bonus xk87 points"): @hcbp #xk87 earns the s897 habit plus a 1分/min
-# points-only bonus in the xk87 0分 column, never the 家 "family" habit.
-def test_xk87_on_an_hcbp_entry_earns_s897_and_an_xk87_bonus(df):
+# Domain tags stack (JM 2026-12-26, one rule): #xk87 on another domain's entry
+# adds a 1分/min points-only bonus in the xk87 0分 column and nothing else. Until
+# then @hcbp #xk87 also paid the s897 habit (2026-12-06); that needs #s897 now.
+def test_xk87_on_an_hcbp_entry_earns_the_xk87_bonus_and_no_s897(df):
     routes, comps = _soc(df, "bike ride 1400-1500 @hcbp #xk87")
     (parent,) = routes
     assert parent.fen_col == "hcbi:Y"                 # the ride's own hcbp points
     assert parent.fen_extra == [("X", 60)]            # +60 to 0分!X
-    (c,) = comps
-    assert c.item.name == "s897" and c.step == "1n" and c.col_letter == "AG"
-    assert c.write_value == 60 and c.fen_col == "Y"
+    assert not [x for x in comps if x.item.name in ("s897", "family", "s+hcbp")]
+
+
+def test_exercise_with_both_tags_pays_both_domains(df):
+    routes, comps = _soc(df, "bike ride 1400-1500 @hcbp #xk87 #s897")
+    assert routes[0].fen_extra == [("X", 60)]
+    (c,) = [x for x in comps if x.item.name == "s897"]
+    assert c.step == "1n" and c.write_value == 60 and c.fen_col == "Y"
     assert c.item.tag_companion_of == "bike ride"
-    assert not [x for x in comps if x.item.name in ("family", "s+hcbp")]
+
+
+def test_a_movie_with_three_domain_tags_pays_all_three(df):
+    """The case that started it: harry potter @hcmc #xk87 #家 #s897 [0]."""
+    routes, comps = _fam(df, "harry potter 1900-2059 @hcmc #xk87 #家 #s897 [0]")
+    (parent,) = routes
+    assert parent.fen_extra == [("X", 119)]           # xk87: 1/m, points only
+    names = sorted(c.item.name for c in comps)
+    assert names == ["family", "s897"]                # 家 and s897: their weekly habits
+    assert all(c.write_value == 119 and c.item.tag_companion_of == "harry potter" for c in comps)
+
+
+@pytest.mark.parametrize("text, absent", [
+    ("dinner 1400-1500 @s897 #s897 [40]", "s897"),        # the entry's own domain
+    ("mom call 2100-2120 @家 #家", "family"),
+    ("x 1400-1500 [30] @s897 [10] @i9 #s897", "s897"),    # a split already pays it
+    ("dinner 1400-1500 @hcmc #s897, s897 60", "s897"),    # janus appended it: once
+])
+def test_a_tag_never_pays_the_entrys_own_domain_twice(df, text, absent):
+    routes, comps = _fam(df, text)
+    assert [c for c in comps if c.item.name == absent] == []
+
+
+@pytest.mark.parametrize("text", [
+    "play 1400-1500 @xk87 #xk87 [20]",                # xk87's own entry
+    "中文 1400-1500 @xk20 #xk87",                      # kid time is xk87 already
+    "x 1400-1500 [30] @s897 [10] @xk87 #xk87",        # the split pays xk87
+])
+def test_no_xk87_bonus_on_an_xk87_entry(df, text):
+    routes, _ = _fam(df, text)
+    assert not routes[0].tag_bonus
+
+
+def test_an_explicit_points_entry_with_the_bonus_still_splits_per_block(df):
+    """[N] over 100分 across two blocks splits; the #xk87 bonus is prorated,
+    not a reason to keep it whole (rubber duck 2026-12-26)."""
+    routes, _ = _fam(df, "gala 1400-1630 @s897 #xk87 [150]")
+    assert df._per_minute_total(routes[0]) == 150
+    parts = df.split_results_by_block(routes)
+    assert len(parts) == 2 and sum(p for c in parts for _, p in c.fen_extra) == 150
 
 
 def test_xk87_hcbp_bonus_lands_in_x_and_counts_once(df):
@@ -302,16 +357,11 @@ def test_xk87_hcbp_bonus_lands_in_x_and_counts_once(df):
     assert routes[0].fen_extra == [("X", 60)]
 
 
-def test_xk87_hcbp_s897_not_doubled_when_typed_too(df):
-    _, comps = _soc(df, "bike ride 1400-1500 @hcbp #xk87, s897 60")
-    assert [c for c in comps if c.item.name == "s897"] == []
-
-
 @pytest.mark.parametrize("text", [
     "bike ride 1400-1500 @hcbp [40]",             # no tag
     "dinner 1400-1500 @s897 [40]",                # no tag
 ])
-def test_no_xk87_bonus_without_both_hcbp_and_the_tag(df, text):
+def test_no_xk87_bonus_without_the_tag(df, text):
     routes, comps = _soc(df, text)
     assert ("X", 60) not in routes[0].fen_extra
     assert not [c for c in comps if c.item.name == "s897"
@@ -342,7 +392,8 @@ def test_xk87_on_an_s897_entry_earns_an_xk87_bonus_only(df):
 
 def test_meal_at_s897_with_xk87_gets_no_extra_bonus(df):
     routes, comps = _meal(df, "一起饭 60 @s897 #xk87")
-    assert routes[0].fen_extra == []                  # 一起饭 already pays X
+    assert routes[0].fen_extra == [] and not routes[0].tag_bonus   # 一起饭 already pays X
+    assert routes[0].variable_value == 75             # and nothing merged into its own points
 
 
 def test_bonus_merges_when_own_points_already_go_to_x(df):

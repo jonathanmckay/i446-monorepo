@@ -625,7 +625,7 @@ def _credits(data: dict | None) -> list[dict]:
             got = True
         hc = r.get("hcbi")
         # hcbi-routed points ("pts") always count: an @hcbp #xk87 item also
-        # carries a 0fen bonus (did-fast FAMILY_HCBP_TAG, 2026-12-06). Only
+        # carries a 0fen bonus (did-fast XK87_TAG, the #xk87 1分/min). Only
         # an hcbi MINUTES write (bball) is already priced by its 0fen.
         if isinstance(hc, dict) and hc.get("pts") is not None:
             add("hcb", hc["pts"]); got = True
@@ -2146,7 +2146,9 @@ def log_entry(entry_id: str, desc: str, minutes: int, project: str,
     # processes each independently (其他人 61 → 其他人 0n column, etc.).
     # These are always minutes (0n habit columns track time, not the
     # matched task's points), regardless of the main item's resolution.
-    extra = habit_tags(janus_done.kid_route(project, tags)[1])
+    # A tag naming the entry's own project pays nothing more (did-fast's
+    # domain-tag rule, 2026-12-26): "@s897 #s897" is s897 once.
+    extra = [t for t in habit_tags(janus_done.kid_route(project, tags)[1]) if t != project]
     for t in extra:
         text += f", {t} {janus_done.secondary_minutes(t, minutes, project)}"
     flags: tuple[str, ...] = ()

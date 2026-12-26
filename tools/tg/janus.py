@@ -9217,7 +9217,9 @@ def _done_entry_row(app, item, tags: list | None = None, day: dt.date | None = N
         code = kid
     head = cmd  # the entry's own item, before the habit-tag items
     suffix = date_sfx
-    paid_tags = _habit_tags(sec_tags)   # the tags this log pays, recorded against the entry
+    # the tags this log pays, recorded against the entry; a tag naming the
+    # entry's own project pays nothing more (did-fast's domain-tag rule, 2026-12-26)
+    paid_tags = [t for t in _habit_tags(sec_tags) if t != code]
     for _t in paid_tags:
         suffix += f", {_t} {janus_done.secondary_minutes(_t, item['dur_min'], code)}{date_sfx}"
     cmd += suffix

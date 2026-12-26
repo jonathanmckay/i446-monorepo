@@ -108,3 +108,24 @@ def test_day_argument_takes_the_forms_the_skills_take():
     assert u._day("yesterday", today) == dt.date(2026, 12, 25)
     assert u._day("12/24", today) == dt.date(2026, 12, 24)
     assert u._day("today", today) is None and u._day("2026-12-26", today) is None
+
+
+# ── 0 for the entry, but its domain tags still pay (2026-12-26) ──
+
+def test_zero_goes_through_the_log_route_when_domain_tags_stack():
+    movie = {"project": "hcmc", "tags": ["xk87", "家", "s897", "-1"]}
+    assert u.stacking_tags(movie) == ["xk87", "家", "s897"]
+    assert u.stacking_tags({"project": "i9", "tags": ["-2", "😈"]}) == []      # plain zero
+    assert u.stacking_tags({"project": "s897", "tags": ["s897"]}) == []       # its own domain
+
+
+def test_did_fast_and_unpointed_agree_on_the_stacking_tags():
+    import importlib.util
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "df_stack", Path(u.__file__).resolve().parents[1] / "did" / "did-fast.py")
+    df = importlib.util.module_from_spec(spec)
+    import sys
+    sys.modules["df_stack"] = df              # dataclasses look the module up by name
+    spec.loader.exec_module(df)
+    assert u.STACKING_TAGS == set(df.DOMAIN_TAG_HABITS) | {df.XK87_TAG}

@@ -1880,6 +1880,7 @@ class RouteResult:
     # A multi-domain split ("[30] @h335 [10] @i9", lib/fen_split.py): the
     # 2nd..nth columns as [(col, pts)]; fen_col/fen_points are the first.
     fen_extra: list = field(default_factory=list)
+    tag_bonus: list = field(default_factory=list)   # the #xk87 share of fen_extra (divisible per block)
     fen_cell_ref: Optional[str] = None  # 1n+ cell ref like "'1n+'!D20"
     is_cumulative_1n: bool = False
     session_minutes: Optional[int] = None  # this run's minutes when write_value is a day total
@@ -6064,7 +6065,7 @@ def main():
                 entry["0fen"] = fen_entry
         elif _hcbi_domain_col(r.fen_col) and any(p > 0 for _, p in r.fen_extra):
             # An hcbi-routed item's extra 0分 columns (the @hcbp #xk87 bonus,
-            # FAMILY_HCBP_TAG): its own points sit under "hcbi", the extras
+            # XK87_TAG): its own points sit under "hcbi", the extras
             # here so undo-fast strips them and janus counts them.
             _xs = [(c, p) for c, p in r.fen_extra if p > 0]
             entry["0fen"] = {"col": _xs[0][0], "points": _xs[0][1]}

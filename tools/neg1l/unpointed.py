@@ -7,6 +7,8 @@ most recent block and ask me questions if it needs inputs."
     unpointed.py list [--date D]                      finished entries before the cutoff with no 分 on record
     unpointed.py log <id> [--points P] [--kid K] [--date D]   credit one through janus's /api/log
     unpointed.py zero <id> [--date D]                 record 0 分 so it is not asked about again
+                                                      (an entry with domain tags is logged at 0 instead,
+                                                      so 家 / s897 / xk87 still pay their 1分/min)
     unpointed.py sweep [--date D] [--dry] [--close-card]   price every entry that needs no answer; report the rest
 
 `sweep` is the headless /-1l (JM 2026-12-26: "running /-1l in janus opens
@@ -80,6 +82,16 @@ def select(rows: list, cutoff: str, logged_ids=()) -> list:
                     "minutes": int(r.get("minutes") or 0), "project": r.get("project") or "",
                     "tags": tags, "fill": AGENT_TAG in tags})
     return out
+
+
+STACKING_TAGS = {"家", "s897", "xk87"}   # did-fast DOMAIN_TAG_HABITS + XK87_TAG
+
+
+def stacking_tags(row: dict) -> list:
+    """The row's domain tags that pay 1分/min by themselves (did-fast's
+    domain-tag rule): not the entry's own project."""
+    own = (row.get("project") or "")
+    return [t for t in (row.get("tags") or []) if t in STACKING_TAGS and t != own]
 
 
 def _http(path: str, body: dict | None = None) -> dict:
@@ -220,6 +232,16 @@ def main(argv: list) -> int:
                 out = {"ok": False, "error": "entry is still running"}
             elif row.get("logged") or str(a.id) in _logged_ids(target):
                 out = {"ok": True, "already": True}
+            elif a.cmd == "zero" and stacking_tags(row):
+                # 0 for the entry itself, but its domain tags still pay
+                # (JM 2026-12-26, a movie @hcmc #家 #s897 #xk87): through the
+                # log route, so did-fast's tag rule credits each domain.
+                body = {"id": str(a.id), "desc": row.get("desc") or "",
+                        "minutes": int(row.get("minutes") or 0), "project": row.get("project") or "",
+                        "tags": list(row.get("tags") or []), "points": "0"}
+                if day is not None:
+                    body["date"] = day.isoformat()
+                out = _http("/api/log", body)
             elif a.cmd == "zero":
                 import entry_points
                 entry_points.record(target, {str(a.id): 0}, "-1l")

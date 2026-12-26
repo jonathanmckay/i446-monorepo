@@ -36,7 +36,8 @@ left unpriced.
   has no evidence behind its name: ask JM, with 0 as the first option.
 - **0 is an answer.** Travel, coffee, a break: `unpointed.py zero` records 0
   so the entry is never asked about again. Do not send 0 through `log` (it
-  would file a posthoc task).
+  would file a posthoc task). `zero` does that itself for an entry tagged
+  `#家`, `#s897` or `#xk87`, so the tags still pay their 1分/min (2026-12-26).
 - **睡觉 is skipped**: `/0t` owns sleep.
 - **Stop on a write failure.** If `log` returns `ok: false`, report the error
   text and move on to the next entry; never retry with different points and

@@ -244,6 +244,8 @@ Matches 1n+ sheet header. Do NOT write to 0₦.
 
 **`#relax` (JM 2026-11-23)** works the same way at 1分/min: `movie with LX 2000-2130 @xk88 #relax [30]` keeps the 30 on xk and adds 90 minutes to the `relax {60}` week cell, +90 to 个, and closes the weekly relax card (any length closes it; the 60 is not enforced). Same limit: `/do movie #relax` then a bare `/did` or `/fin` credits nothing for relax, so give a range or minutes, or swipe it in janus (which appends `, relax <minutes>` itself; did-fast then stands down, one credit).
 
+**Domain tags stack (`DOMAIN_TAG_HABITS` / `XK87_TAG`, JM 2026-12-26, one rule for every entry):** each domain tag pays 1分/min to its own domain on top of the item's own points, whatever the `@project`. `#家` and `#s897` run this step for the minutes (`family` / `s897` week cell, X / 社 column, weekly card closed); `#xk87` has no weekly habit and adds a points-only 1分/min to the xk column, on task and ad-hoc items only. `harry potter 1900-2059 @hcmc #家 #s897 #xk87 [0]` pays 119 three times and nothing to hcmc. A tag naming the item's own domain adds nothing (`@s897 #s897`, `#xk87` on `@xk87` or a kid code). Needs a range or minutes, like the habit tags above. This replaced the 2026-12-06 cases: `@hcbp #xk87` no longer pays s897 unless it is tagged `#s897` too.
+
 ## Step 6b: Posthoc Habit
 
 0₦ match + past date. No Neon write. Create posthoc Todoist task (same as Step 6.3 but with labels `["posthoc", "0neon"]`).
