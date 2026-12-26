@@ -320,6 +320,15 @@ def _refresh_cache_if_stale(force: bool = False):
         try:
             d = json.loads(CACHE.read_text())
             upd = _dt.datetime.fromisoformat(d.get("updated", "1970-01-01"))
+            # Left as is on purpose (2026-12-26). `updated` is timezone-aware
+            # and now() is naive, so this raises and every load counts as
+            # stale: one deduped background full refresh per phone load.
+            # Do not "fix" it to an aware now(): refresh-cache.py stamps
+            # `updated` every 300 s without refetching the "today" bucket, so
+            # a working 180 s gate would serve a "today" of unknown age on
+            # most loads. Measured cost of the status quo: 27 loads in the
+            # busiest hour, no 429 in /tmp/dtd.err. A real gate needs its own
+            # stamp for the last full "today | overdue" fetch.
             stale = (_dt.datetime.now() - upd).total_seconds() > CACHE_MAX_AGE
         except Exception:
             stale = True
