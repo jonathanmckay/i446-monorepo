@@ -277,8 +277,8 @@ struct CurrentTimerCard: View {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("▶ " + r.desc + (r.tags.isEmpty ? "" : "  #" + r.tags.joined(separator: " #")))
-                                .font(Theme.mono).foregroundStyle(Color(hex: r.resolvedColor)).lineLimit(2)
+                            Text(TagChips.line("▶ " + r.desc, color: Color(hex: r.resolvedColor), chips: r.chips))
+                                .font(Theme.mono).lineLimit(2)
                             Text([r.project.isEmpty ? nil : "@" + r.project, "since " + r.start,
                                   CurrentTimerCard.elapsed(since: r.start, now: ctx.date),
                                   r.points.map { "[\($0)]" }].compactMap { $0 }.joined(separator: " · "))
@@ -368,6 +368,30 @@ struct DividerRowView: View {
     }
 }
 
+/// A row's title followed by its tags as chips: each tag on its own fill, the
+/// colour of what the tag stands for (never the entry's project colour), as
+/// the terminal draws them. One attributed string, so the line still wraps
+/// and truncates as text. A tag with no colour is dim "#tag".
+enum TagChips {
+    static func line(_ head: String, color: Color, chips: [TagChip]) -> AttributedString {
+        var out = AttributedString(head)
+        out.foregroundColor = color
+        for c in chips {
+            out += AttributedString(" ")
+            var chip = AttributedString(c.bg.isEmpty ? c.text : " " + c.text + " ")
+            if c.bg.isEmpty {
+                chip.foregroundColor = Theme.dim
+            } else {
+                chip.backgroundColor = Color(hex: c.bg)
+                chip.foregroundColor = Color(hex: c.ink, fallback: .white)
+                chip.inlinePresentationIntent = .stronglyEmphasized
+            }
+            out += chip
+        }
+        return out
+    }
+}
+
 struct TimelineRowView: View {
     let row: TimelineRow
     var body: some View {
@@ -377,7 +401,7 @@ struct TimelineRowView: View {
         HStack(spacing: 10) {
             Text(row.displayMeta).font(Theme.mono).foregroundStyle(Theme.dim)
                 .fixedSize(horizontal: true, vertical: false)
-            Text(row.displayTitle).font(Theme.mono).foregroundStyle(color).lineLimit(2)
+            Text(TagChips.line(row.displayHead, color: color, chips: row.chips)).font(Theme.mono).lineLimit(2)
                 .opacity(row.logged && !row.running ? 0.55 : 1)
             Spacer(minLength: 8)
             Text(row.rightMeta).font(Theme.mono).foregroundStyle(Theme.dim)

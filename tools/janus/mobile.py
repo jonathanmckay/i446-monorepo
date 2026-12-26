@@ -70,7 +70,7 @@ sys.path.insert(0, str(Path.home() / "i446-monorepo/tools/tg"))
 from flask import Flask, jsonify, render_template_string, request  # noqa: E402
 
 from mcp.toggl_server import toggl_api  # noqa: E402
-from mcp.toggl_server.config import PROJECT_MAP, PROJECT_NAMES, kid_alias, split_subproject, with_subproject_tag  # noqa: E402
+from mcp.toggl_server.config import PROJECT_MAP, PROJECT_NAMES, SUBPROJECTS, kid_alias, split_subproject, with_subproject_tag  # noqa: E402
 from neon.rates import meeting_points, speedy_meeting_points  # noqa: E402
 import janus_done  # noqa: E402  /done points paths, shared with desktop janus
 
@@ -153,6 +153,48 @@ COLORS = {
     "睡觉": "#666666",
 }
 DEFAULT_COLOR = "#bdbdbd"
+
+# Tag chips (2026-12-26, JM: a tag "should match the color of what that tag
+# represent (i.e. it will be different than project color)"). Mirrors
+# tools/tg/janus.py _tag_chip_style, same precedence and ink; the parity test
+# is tools/tg/test_janus_tag_chip_parity.py. The server resolves the chip so
+# the web page and the iOS app only draw it.
+VALUE_TAG_COLORS = {"-1": "#00bfa5", "-2": "#2979ff", "-3": "#0d3b66"}
+DISPLAY_TAG_COLORS = {"自然": "#2e7d32", "其他人": "#673ab7"}
+KID_TAG_COLORS = {"xk20": "#ff9100", "xk22": "#ffab40", "xk26": "#ffcc80"}
+_KID_TAG_FALLBACK = "#ffcc80"
+HABIT_TAG_COLOR = "#6d4c41"
+TAG_GLYPHS = {"auto": "😈"}
+_HABIT_CHIP_TAGS = None
+
+
+def _habit_chip_tags() -> frozenset:
+    """did-fast's TAG_1N_HABITS, read once; an import error means no habit
+    chips, never a broken timeline."""
+    global _HABIT_CHIP_TAGS
+    if _HABIT_CHIP_TAGS is None:
+        try:
+            _HABIT_CHIP_TAGS = frozenset(_load_df_mod().TAG_1N_HABITS)
+        except Exception:
+            _HABIT_CHIP_TAGS = frozenset()
+    return _HABIT_CHIP_TAGS
+
+
+def tag_chip(tag: str) -> dict:
+    """{"text", "bg", "ink"} for one entry tag. bg "" = a tag that stands for
+    nothing with a colour: the client draws it dim, as "#tag"."""
+    tag = str(tag)
+    text = TAG_GLYPHS.get(tag, tag)
+    hexv = VALUE_TAG_COLORS.get(tag) or COLORS.get(tag) or DISPLAY_TAG_COLORS.get(tag)
+    if hexv:
+        return {"text": text, "bg": hexv, "ink": "#ffffff"}
+    if tag.lower() in SUBPROJECTS or tag.lower() in KID_TAG_COLORS:
+        return {"text": text, "bg": KID_TAG_COLORS.get(tag.lower(), _KID_TAG_FALLBACK), "ink": "#000000"}
+    if tag in _habit_chip_tags():
+        return {"text": text, "bg": HABIT_TAG_COLOR, "ink": "#ffffff"}
+    # A glyph tag (auto → 😈, or the agent's literal 😈 tag) needs no "#".
+    bare = tag in TAG_GLYPHS or tag in TAG_GLYPHS.values()
+    return {"text": text if bare else "#" + tag, "bg": "", "ink": ""}
 
 BLOCKS = [(4, "卯"), (6, "辰"), (8, "巳"), (10, "午"), (12, "未"),
           (14, "申"), (16, "酉"), (18, "戌"), (20, "亥"), (22, "子")]
@@ -1367,6 +1409,7 @@ def build_timeline(day: _dt.date | None = None, lite: bool = False) -> dict:
             rows.append({"type": "entry", "id": e["id"], "desc": e["desc"],
                          "project": e["project"], "color": e["color"],
                          "tags": e.get("tags") or [],
+                         "tag_chips": [tag_chip(t) for t in (e.get("tags") or [])],
                          "start": hhmm(e["start"]), "end": ("now" if e["running"] else hhmm(e["end"])),
                          "minutes": mins, "running": e["running"],
                          "logged": e["id"] in logged,
@@ -3014,6 +3057,7 @@ PAGE = r"""<!doctype html>
     padding:0 6px; border-radius:4px; white-space:nowrap; }
   .tags { font-size:11px; color:var(--dim); white-space:nowrap; overflow:hidden;
     text-overflow:ellipsis; max-width:30%; }
+  .tags .chip { font-weight:700; padding:0 4px; border-radius:3px; }
   .row { position:relative; overflow:hidden; }
   .row .track { position:absolute; inset:0; background:var(--go); color:#003;
     font-weight:800; display:flex; align-items:center; padding-left:16px; opacity:0; }
@@ -3317,8 +3361,14 @@ function makeRow(r){
   if(r.tags && r.tags.length){
     const tg = document.createElement('span');
     tg.className = 'tags';
-    tg.textContent = r.tags.map(t=>'#'+t).join(' ');
-    if(r.color) tg.style.color = r.color;  // project colour, not dim (JM 2026-12-25)
+    // One chip per tag, in the tag's own colour as the server resolved it
+    // (tag_chip, 2026-12-26); a tag with no colour stays dim.
+    (r.tag_chips || r.tags.map(t=>({text:'#'+t, bg:'', ink:''}))).forEach(c=>{
+      const s = document.createElement('span');
+      s.textContent = c.text;
+      if(c.bg){ s.className = 'chip'; s.style.background = c.bg; s.style.color = c.ink || '#fff'; }
+      tg.appendChild(s); tg.appendChild(document.createTextNode(' '));
+    });
     line.appendChild(tg);
   }
   line.appendChild(meta);

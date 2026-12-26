@@ -166,7 +166,7 @@ let timelineJson = """
   {"type": "entry", "id": 4565255703, "desc": "0g", "project": "g245", "color": "#c3fc0d",
    "tags": [], "start": "14:48", "end": "14:50", "minutes": 2, "running": false, "logged": true, "points": null},
   {"type": "entry", "id": 4565255999, "desc": "vibing", "project": "i9", "color": "#60a5fa",
-   "tags": ["-2"], "start": "14:52", "end": "now", "minutes": 40, "running": true, "logged": false, "points": 20},
+   "tags": ["-2"], "tag_chips": [{"text": "-2", "bg": "#2979ff", "ink": "#ffffff"}], "start": "14:52", "end": "now", "minutes": 40, "running": true, "logged": false, "points": 20},
   {"type": "event", "title": "LX/JM", "project": "m5x2", "color": "#fbbf24", "start": "12:30", "end": "13:00",
    "minutes": 30, "is_past": true, "started": false,
    "start_iso": "2026-09-24T12:30:00-07:00", "end_iso": "2026-09-24T13:00:00-07:00"}
@@ -190,6 +190,10 @@ do {
     eq(running.rightLabel, "done (stop + log)", "running label: no 分 estimate")
     eq(running.tags, ["-2"], "tags")
     eq(running.displayTitle, "▶ vibing  #-2", "running title")
+    eq(running.displayHead, "▶ vibing", "head carries no tags: the view draws them as chips")
+    eq(running.chips, [TagChip(text: "-2", bg: "#2979ff", ink: "#ffffff")], "tag chip: the tag's own colour, from the server")
+    var oldServer = running; oldServer.tagChips = []
+    eq(oldServer.chips, [TagChip(text: "#-2", bg: "", ink: "")], "no tag_chips (older server) → dim #tag")
     eq(running.displayMeta, "14:52", "running meta: start only")
     eq(running.rightMeta, "40m", "running right meta: duration only, as the CLI")
     check(!tl.rows[0].canSwipeRight, "divider inert")

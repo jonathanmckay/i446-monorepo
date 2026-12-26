@@ -336,6 +336,9 @@ public struct TimelineRow: Equatable, Hashable {
     public var project: String = ""
     public var color: String = ""
     public var tags: [String] = []
+    /// The tags as chips, each in the colour of what the tag stands for
+    /// (server `tag_chips`, 2026-12-26); empty from an older server.
+    public var tagChips: [TagChip] = []
     public var running: Bool = false
     public var logged: Bool = false
     public var points: Int? = nil
@@ -398,6 +401,18 @@ public struct TimelineRow: Equatable, Hashable {
         return running ? "done (stop + log)" : "log 分"
     }
 
+    /// displayTitle without the tags: the views draw those as chips.
+    public var displayHead: String {
+        if isGap { return "· empty ·" }
+        if isEvent { return "📅 " + title }
+        return (running ? "▶ " : (logged ? "✓ " : "")) + desc
+    }
+    /// One chip per tag. The server's when it sent them, else every tag
+    /// uncoloured ("#tag", drawn dim).
+    public var chips: [TagChip] {
+        tagChips.isEmpty ? tags.map { TagChip(text: "#" + $0, bg: "", ink: "") } : tagChips
+    }
+
     /// Display line, as the Android adapter renders it.
     public var displayTitle: String {
         if isGap { return "· empty ·" }
@@ -428,6 +443,16 @@ public struct HabitChip: Equatable, Hashable {
     public let text: String
     public let bg: String        // "#rrggbb"
     public init(text: String, bg: String) { self.text = text; self.bg = bg }
+}
+
+/// One tag of a time entry as the server resolved it (2026-12-26, JM: a tag
+/// "should match the color of what that tag represent (i.e. it will be
+/// different than project color)"). bg "" = no colour of its own: draw dim.
+public struct TagChip: Equatable, Hashable {
+    public let text: String
+    public let bg: String        // "#rrggbb" or ""
+    public let ink: String       // "#rrggbb" or ""
+    public init(text: String, bg: String, ink: String) { self.text = text; self.bg = bg; self.ink = ink }
 }
 
 public struct Timeline: Equatable {

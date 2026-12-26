@@ -82,6 +82,9 @@ public enum Parsers {
             row.project = r.string("project")
             row.color = r.string("color")
             row.tags = r.strings("tags")
+            row.tagChips = r.objects("tag_chips").map {
+                TagChip(text: $0.string("text"), bg: $0.string("bg"), ink: $0.string("ink"))
+            }
             row.running = r.bool("running")
             row.logged = r.bool("logged")
             row.points = r.intOrNil("points")

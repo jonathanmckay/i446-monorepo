@@ -91,11 +91,11 @@ def test_detail_band_keeps_kids_apart_and_names_them():
     assert [s["desc"] for s in segs] == ["中文 #xk20", "中文 #xk22"], segs
 
 
-def test_tag_chips_take_the_entry_project_colour():
-    """JM 2026-12-25: "the tag color should be the color of the project"."""
+def test_tag_chips_keep_their_own_colour_on_a_project_row():
+    """JM 2026-12-26: a tag's chip is the colour of what the tag stands for,
+    not of the entry's project (the 2026-12-25 reading)."""
     mod = _load_tui()
     frags = mod._tag_chip_frags(["xk20", "-1"], None, "bold fg:#ff6d00 bg:#3a3a3a")
-    assert all("bg:#ff6d00" in f[0] for f in frags)
-    # No project colour on the row: the per-tag palette still applies.
-    assert mod._tag_chip_frags(["-1"], None, "")[0][0] == mod._tag_chip_style("-1")
-    assert mod._ink_on("#ffffff") == "#000000" and mod._ink_on("#0d3b66") == "#ffffff"
+    assert [f[0] for f in frags] == [mod._tag_chip_style("xk20"), mod._tag_chip_style("-1")]
+    assert not any("bg:#ff6d00" in f[0] for f in frags)
+

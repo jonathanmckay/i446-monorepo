@@ -1617,22 +1617,15 @@ def _tag_chips_width(tags: list[str]) -> int:
     return sum(dwidth(TAG_GLYPHS.get(t, t)) + 1 for t in tags)
 
 
-def _ink_on(hexv: str) -> str:
-    """Black or white text, whichever reads on a `hexv` background."""
-    try:
-        r, g, b = (int(hexv[i:i + 2], 16) for i in (1, 3, 5))
-    except (ValueError, TypeError):
-        return "#ffffff"
-    return "#000000" if (0.299 * r + 0.587 * g + 0.114 * b) > 150 else "#ffffff"
-
-
 def _tag_chip_frags(tags: list[str], handler=None, row_style: str = "") -> list[tuple]:
-    """Tag chips. With the row's project style ("fg:#hex"), every chip takes
-    the project's colour (JM 2026-12-25: "the tag color should be the color
-    of the project"); a row with no project colour keeps the per-tag palette."""
-    m = re.search(r"fg:(#[0-9a-fA-F]{6})", row_style or "")
-    proj = f"bold bg:{m.group(1)} {_ink_on(m.group(1))}" if m else ""
-    return [_frag(proj or _tag_chip_style(t), f" {TAG_GLYPHS.get(t, t)}", handler) for t in tags]
+    """Tag chips, each in the colour of what the TAG stands for
+    (_tag_chip_style: value tier, the project the tag names, kid, habit),
+    never the entry's own project colour. 2026-12-25 painted every chip with
+    the row's project colour, a misreading of "the tag color should be the
+    color of the project"; JM 2026-12-26: "it should match the color of what
+    that tag represent (i.e. it will be different than project color)".
+    `row_style` is accepted and ignored so the call sites stay put."""
+    return [_frag(_tag_chip_style(t), f" {TAG_GLYPHS.get(t, t)}", handler) for t in tags]
 
 
 def _cursor_marker(is_sel: bool) -> list[tuple]:
