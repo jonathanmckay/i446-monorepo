@@ -50,6 +50,7 @@ LIB = Path.home() / "i446-monorepo" / "lib"
 if str(LIB) not in sys.path:
     sys.path.insert(0, str(LIB))
 import neon_blocks as nb  # noqa: E402
+import goal_history  # noqa: E402  -1g suggestion pool (0₲ + own history)
 import dtd_hide  # noqa: E402  optimistic dtd row-hide (DTD_TASK_ID / DTD_HIDE_IDS_FILE)
 import form_detach  # noqa: E402  header repaint request for the detached child
 
@@ -525,15 +526,18 @@ def run_form(block: str, daily: bool = False) -> list[str] | None:
     from prompt_toolkit.filters import Condition
 
     areas = [TextArea(multiline=False, style="class:input", height=1) for _ in FIELDS]
-    # Line-1 prefill: the top open 0g goal as a dim ghost suggestion. Typing or
-    # pasting replaces it natively; Backspace on the empty line dismisses it;
-    # left alone it is submitted as goal 1.
-    prefill = None
+    # Line-1 prefill: the head of the suggestion pool (the top open 0g goal,
+    # else the best goal from JM's own block history, 2026-12-26) as a dim
+    # ghost. Typing or pasting replaces it natively; Backspace on the empty
+    # line dismisses it; left alone it is submitted as goal 1. The rest of the
+    # pool is listed numbered; a bare digit on any line takes that item.
+    pool: list[dict] = []
     if not daily:
         try:
-            prefill = zerog_prefill(nb.BUILD_ORDER.read_text(encoding="utf-8"), block)
+            pool = goal_history.block_pool(nb.BUILD_ORDER.read_text(encoding="utf-8"), block)
         except Exception:  # noqa: BLE001 - a missing prefill must never block the form
-            prefill = None
+            pool = []
+    prefill = pool[0]["content"] if pool else None
     ghost = {"on": bool(prefill)}
     if prefill:
         class _Ghost(AutoSuggest):
@@ -569,8 +573,12 @@ def run_form(block: str, daily: bool = False) -> list[str] | None:
     goals_win = Window(FormattedTextControl(_panel_text), wrap_lines=True,
                        dont_extend_height=True, style="class:goals",
                        get_line_prefix=lambda _ln, wrap: "     " if wrap else "")
+    sugg = [Window(FormattedTextControl(
+        " " + "  ".join(f"{i}·{s['content']}" for i, s in enumerate(pool, 1))
+        + "   (type the number)"), wrap_lines=True, dont_extend_height=True,
+        style="class:label")] if len(pool) > 1 else []
     root = HSplit([Frame(goals_win, title="active goals"),
-                   Frame(HSplit([hint, *rows]), title=title), status])
+                   Frame(HSplit([hint, *sugg, *rows]), title=title), status])
     last = len(areas) - 1
 
     def _idx(app):
@@ -625,33 +633,28 @@ def run_form(block: str, daily: bool = False) -> list[str] | None:
     threading.Thread(target=_load_1g, daemon=True).start()
     # Suggestion eval (2026-11-16): one record per render of the block form,
     # the same log the -2n goal card writes (nb.log_1g_suggestions, read by
-    # /1-1n's suggest_eval.py). The pool here is the single 0₲ ghost: accepted
-    # = pick 1, typed over = custom, ^Q = skip. Never raises.
-    shown = [{"content": prefill, "source": "0g", "domain": ""}] if prefill else []
+    # /1-1n's suggest_eval.py). Shown = the pool with each item's source (0g,
+    # hist, carry); accepted ghost or a typed number = pick, other text =
+    # custom, ^Q = skip. Never raises.
+    shown = pool
     if app.run() != "submit":
         if not daily:
             nb.log_1g_suggestions(block, shown, "", [], [], None, mode="form")
         return None
     out = [a.text.strip() for a in areas]
-    if not daily:
-        took = bool(prefill) and (
-            (ghost["on"] and not out[0])
-            or _goal_key(out[0].lstrip("- ")) == _goal_key(prefill))
-        typed = [t for t in (out[1:] if took else out) if t]
-        nb.log_1g_suggestions(block, shown, " | ".join((["1"] if took else []) + typed),
-                              [1] if took else [], typed, None, mode="form")
-    if ghost["on"] and not out[0]:
-        out[0] = "- " + prefill   # bullet form: parse_goals_text won't split on its commas
-    elif prefill:
-        # Line 1 was typed over, dismissed or left blank: the suggestion was not
-        # accepted. After PREFILL_REJECT_LIMIT such submits today zerog_prefill
-        # moves on to the next open 0₲ goal (2026-11-09). A cancel (^Q) never
-        # reaches here, so bailing out of the form is not a rejection.
-        if _goal_key(out[0].lstrip("- ")) != _goal_key(prefill):
-            try:
-                nb.note_prefill_rejected(prefill)
-            except Exception:  # noqa: BLE001 - bookkeeping must never lose the goals
-                pass
+    if daily:
+        return out
+    out, picks, typed, rejected = goal_history.resolve_lines(out, pool, ghost["on"])
+    nb.log_1g_suggestions(block, shown, " | ".join([str(p) for p in picks] + typed),
+                          picks, typed, None, mode="form")
+    if rejected:
+        # Pool item 1 (the ghost) was not taken. After PREFILL_REJECT_LIMIT such
+        # submits today the pool moves on to the next goal (2026-11-09). A
+        # cancel (^Q) never reaches here, so bailing out is not a rejection.
+        try:
+            nb.note_prefill_rejected(rejected)
+        except Exception:  # noqa: BLE001 - bookkeeping must never lose the goals
+            pass
     return out
 
 

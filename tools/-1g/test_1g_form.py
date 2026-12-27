@@ -327,6 +327,56 @@ def test_form_accepting_prefill_records_nothing(form, monkeypatch, tmp_path):
     assert not rej.exists()
 
 
+# --- history pool (2026-12-26): ghost from JM's own block goals, digits pick ---
+
+def _drive_hist(form, monkeypatch, tmp_path, keys, bo_text="## 0₲\n- [ ] \n\n## -1₲\n- 申\n    - [ ]\n"):
+    import datetime as dt
+    hist = tmp_path / "hist"
+    hist.mkdir()
+    day = form.goal_history._zerog_day() - dt.timedelta(days=1)
+    (hist / f"{day:%Y.%m.%d}-build-order.md").write_text(
+        "## -1₲\n- 申 ☀️\n    - [x] 200分 「10」 {10}\n    - [x] Call Cody [15] {10}\n"
+        "- 酉\n    - [ ] Schedule things, maybe {10}\n")
+    monkeypatch.setenv("JM_1G_HISTORY_ROOTS", str(hist))
+    monkeypatch.setenv("JM_1G_PREFILL_REJECTS", str(tmp_path / "rej.json"))
+    logged = []
+    monkeypatch.setattr(form.nb, "log_1g_suggestions", lambda *a, **k: logged.append((a, k)))
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+    bo = tmp_path / "bo.md"
+    bo.write_text(bo_text)
+    monkeypatch.setattr(form.nb, "BUILD_ORDER", bo)
+    with create_pipe_input() as inp:
+        inp.send_text(keys)
+        with create_app_session(input=inp, output=DummyOutput()):
+            return form.run_form("申"), logged
+
+
+def test_form_with_no_0g_ghosts_the_top_history_goal(form, monkeypatch, tmp_path):
+    out, logged = _drive_hist(form, monkeypatch, tmp_path, "\x13")
+    assert out == ["- 200分 「10」", "", ""]
+    (block, shown, raw, picks, custom, _reason), kw = logged[0]
+    assert [s["source"] for s in shown] == ["hist", "hist", "carry"]
+    assert picks == [1] and custom == [] and kw["mode"] == "form"
+
+
+def test_form_digit_takes_a_pool_item_and_logs_the_pick(form, monkeypatch, tmp_path):
+    out, logged = _drive_hist(form, monkeypatch, tmp_path, "x\r3\x13")
+    assert out == ["x", "- Schedule things, maybe", ""]
+    assert [g["text"] for g in form.plan(out, "申")["goals"]] == ["x {10}", "Schedule things, maybe {10}"]
+    (_b, _shown, raw, picks, custom, _r), _kw = logged[0]
+    assert picks == [3] and custom == ["x"] and raw == "3 | x"
+    assert form.nb.load_prefill_rejects() == {"200分 「10」": 1}   # ghost was typed over
+
+
+def test_form_cancel_logs_the_pool_as_skip(form, monkeypatch, tmp_path):
+    out, logged = _drive_hist(form, monkeypatch, tmp_path, "\x11")
+    assert out is None
+    (_b, shown, raw, picks, custom, _r), _kw = logged[0]
+    assert len(shown) == 3 and raw == "" and picks == []
+
+
 # --- optimistic dtd row-hide (2026-11-12: "-1g ... flash before it disappears") ---
 
 def _hide_env(monkeypatch, tmp_path):

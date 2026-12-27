@@ -274,3 +274,35 @@ def test_log_1g_suggestions_writes_record(tmp_path, monkeypatch):
 def test_log_1g_suggestions_never_raises(monkeypatch):
     # unwritable dir → swallowed
     m.log_1g_suggestions("巳", [], "1", [1], [], None, log_dir="/dev/null/nope")
+
+
+# ── history source (2026-12-26): one "hist" slot after cal ──────────────────
+
+def test_block_suggestions_add_one_hist_goal_after_cal(tmp_path, monkeypatch):
+    import datetime as dt
+    hist = tmp_path / "hist"
+    hist.mkdir()
+    day = dt.date.today() - dt.timedelta(days=2)
+    for d in (day, day - dt.timedelta(days=1)):
+        (hist / f"{d:%Y.%m.%d}-build-order.md").write_text(
+            "## -1₲\n- 午 ☀️\n    - [x] 300分 「15」 {10}\n")
+    (hist / f"{day:%Y.%m.%d}-build-order.md").write_text(
+        "## -1₲\n- 午 ☀️\n    - [x] 300分 「15」 {10}\n    - [x] -1n {10}\n")
+    monkeypatch.setenv("JM_1G_HISTORY_ROOTS", str(hist))
+    monkeypatch.setenv("JM_1G_PREFILL_REJECTS", str(tmp_path / "rej.json"))
+    bo = tmp_path / "bo.md"
+    bo.write_text("## 0₲\n- [ ] \n\n## -1₲\n- 午\n    - [ ]\n")
+    monkeypatch.setattr(m, "BUILD_ORDER", bo)
+    monkeypatch.setattr(m, "_calendar_in_block", lambda *a: [
+        {"title": "Standup", "start_hhmm": "10:30", "end_hhmm": "11:00", "duration_min": 30}])
+    monkeypatch.setattr(m, "_open_weekly_1g", lambda *a: [])
+    monkeypatch.setattr(m, "_open_daily_goals", lambda: [
+        {"text": "300分", "bonus": 0, "domain": ""},          # same goal as the hist one
+        {"text": "ship the deck {20}", "bonus": 20, "domain": ""}])
+    monkeypatch.setattr(m, "_unfinished_0n_today", lambda: [])
+    out = m.fetch_block_suggestions("午", "10:00", "12:00")
+    assert [(s["source"], s["content"]) for s in out] == [
+        ("cal", "prep for Standup (10:30)"),
+        ("hist", "300分 「15」"),
+        ("0g", "ship the deck {20}"),
+    ]

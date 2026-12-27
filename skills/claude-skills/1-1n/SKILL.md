@@ -43,7 +43,8 @@ Then append four sections, in order:
    say so, never call it an effect).
 3. **-1g suggestion eval.** Append the helper's output. It reads the
    `v_logs/-1g-suggest.*.jsonl` records the -2n goal card and the -1g form
-   (`mode: form`, a pool of one: the 0₲ ghost; logged since 2026-11-16) write on every render
+   (`mode: form`, logged since 2026-11-16; a pool of one, the 0₲ ghost, until 2026-12-26,
+   then up to 4: 0g, `hist` and `carry` from lib/goal_history.py) write on every render
    (pick / custom / skip, optional `-w -s -b -d` reason code) and reports pick
    rate per source and block, how often a typed goal was in the pool but
    outranked vs absent, and whether picked goals were `- [x]` by block end.

@@ -7,7 +7,7 @@ Reads every `vault/g245/v_logs/-1g-suggest.*.jsonl` record written by the
 /-2n / /inbound goal card (tools/ibx/-2n.py log_1g_suggestions) and prints
 markdown:
   1. response mix: pick / mixed / custom / skip / keep
-  2. pick rate per source (cal, 1g <dom>, 0g, 0n, todoist) = picked / shown
+  2. pick rate per source (cal, hist, carry, 1g <dom>, 0g, 0n, todoist) = picked / shown
   3. pick rate per block
   4. reason codes typed on skip/custom (-w wrong domain, -s stale, -b not 2h, -d dup)
   5. pool coverage of custom goals: typed goal fuzzy-matched a shown candidate
@@ -30,6 +30,8 @@ from collections import Counter, defaultdict
 
 V_LOGS = os.path.expanduser('~/vault/g245/v_logs')
 ARCHIVE_ROOT = os.path.expanduser('~/vault/g245/archive')
+# Daily snapshots moved here after 2026.07.13 (-1g-cron.py _archive_before_reset).
+BO_V_LOGS = os.path.expanduser('~/vault/g245/5e-1/v_logs')
 LIVE_BUILD_ORDER = os.path.expanduser('~/vault/g245/5e-1/build-order.md')
 MATCH_RATIO = 0.8  # outcome: snapshot line vs picked content
 COVER_RATIO = 0.6  # coverage: typed custom goal vs shown candidate
@@ -125,6 +127,7 @@ def coverage(recs):
 def _snapshot_path(day: dt.date):
     stamp = day.strftime('%Y.%m.%d')
     for p in (f"{ARCHIVE_ROOT}/{day.year}/{stamp}/build-order.md",
+              f"{BO_V_LOGS}/{stamp}-build-order.md",
               f"{V_LOGS}/{stamp}-build-order.md"):
         if os.path.exists(p):
             return p
@@ -234,11 +237,11 @@ def render(recs, start: dt.date, end: dt.date) -> str:
         lines.append('Reasons: ' + ', '.join(f"{k} {v}" for k, v in reasons.most_common()))
         lines.append('')
 
-    # Coverage is split by surface (2026-11-16): the -1g form offers a pool of
-    # one (the 0₲ ghost), so nearly every typed goal there is "absent"; pooled
-    # with the ranked goal card it would read as a missing source.
+    # Coverage is split by surface (2026-11-16): until 2026-12-26 the -1g form
+    # offered a pool of one (the 0₲ ghost); since then it shows up to 4 (0g,
+    # hist, carry), so its coverage is read separately from the goal card.
     for label, group in (('goal card', [r for r in recs if r.get('mode') != 'form']),
-                         ('-1g form, pool of one', [r for r in recs if r.get('mode') == 'form'])):
+                         ('-1g form', [r for r in recs if r.get('mode') == 'form'])):
         cov, examples = coverage(group)
         tot = sum(cov.values())
         if tot:

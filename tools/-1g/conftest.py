@@ -11,3 +11,8 @@ import tempfile
 
 os.environ.setdefault("JM_1G_PREFILL_REJECTS",
                       os.path.join(tempfile.mkdtemp(prefix="jm-test-1g-rejects-"), "rejects.json"))
+
+# -1g history suggestions (2026-12-26): goal_history reads the build-order
+# archives under ~/vault/g245; point it at an empty dir so the form, dtd and
+# -2n tests never see JM's real goals.
+os.environ.setdefault("JM_1G_HISTORY_ROOTS", tempfile.mkdtemp(prefix="jm-test-1g-history-"))

@@ -2529,16 +2529,19 @@ import sys as _sys
 _sys.path.insert(0, _os.path.expanduser('~/i446-monorepo/lib'))
 from blocks import BLOCK_START as _BLOCK_LABEL_HOURS
 _now_hour = _dt.datetime.now().hour
-# -1g prefill (2026-11-09): the top open 0₲ goal for the current block, shown
-# on the 😈 -1g card after a second 😈 and written to the .prefill sidecar
-# next to the cache file (informational; the done router no longer gates on
-# it, 2026-11-10). One build-order read per render; any failure means no
-# prefill, never a broken list.
+# -1g prefill (2026-11-09): the head of the -1g suggestion pool for the
+# current block (the top open 0₲ goal, else the best goal from JM's own block
+# history, lib/goal_history.py, 2026-12-26), the same text the -1g form shows
+# as its ghost. Shown on the 😈 -1g card after a second 😈 and written to the
+# .prefill sidecar next to the cache file (informational; the done router no
+# longer gates on it, 2026-11-10). One build-order read plus ~120 archive
+# reads (~30 ms) per render; any failure means no prefill, never a broken list.
 def _zerog_prefill():
     pf = None
     try:
         import neon_blocks as _nbp
-        pf = _nbp.zerog_prefill(_nbp.BUILD_ORDER.read_text(encoding='utf-8'),
+        import goal_history as _ghp
+        pf = _ghp.block_prefill(_nbp.BUILD_ORDER.read_text(encoding='utf-8'),
                                 _nbp.current_block(_now_hour))
     except Exception:
         pf = None

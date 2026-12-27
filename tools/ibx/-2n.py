@@ -1174,8 +1174,9 @@ def log_1g_suggestions(block_name, suggestions, resp, picks, custom, reason,
 
 
 # ── Block-aware goal synthesis ─────────────────────────────────────────────
-# Synthesize 3 candidate goals for the current 2h block from 4 signals:
+# Synthesize 3 candidate goals for the current 2h block from 5 signals:
 #   [cal] meetings in-block (Google Calendar)
+#   [hist] JM's own past goals for this block (lib/goal_history.py)
 #   [1g]  open weekly goals for the block's domain (1g sheet)
 #   [0g]  open daily goals from build order ## 0₲ section
 #   [0n]  unfinished habits in today's 0n row
@@ -1369,6 +1370,18 @@ def _open_weekly_1g(domain_hint: str = ""):
     return rows[:25]
 
 
+def _goal_history():
+    """lib/goal_history.py, or None if it cannot be imported."""
+    try:
+        _lib = str(Path.home() / "i446-monorepo" / "lib")
+        if _lib not in sys.path:
+            sys.path.insert(0, _lib)
+        import goal_history
+        return goal_history
+    except Exception:
+        return None
+
+
 def fetch_block_suggestions(block_name: str, block_start: str, block_end: str):
     """Synthesize 3 goal candidates for the current 2h block.
     Returns list of {content, source, domain} (≤3, dedup'd, prioritized)."""
@@ -1376,8 +1389,12 @@ def fetch_block_suggestions(block_name: str, block_start: str, block_end: str):
     suggestions = []
     seen = set()
 
+    gh = _goal_history()
+
     def _add(content, source, domain=""):
-        key = content.lower().strip()
+        # goal_history's key folds {N}/[N]/「N」/@code/spaces, so "300分 「15」"
+        # and "300分" are one candidate.
+        key = gh.goal_key(content) if gh else content.lower().strip()
         if key in seen or not key:
             return
         seen.add(key)
@@ -1392,6 +1409,19 @@ def fetch_block_suggestions(block_name: str, block_start: str, block_end: str):
         if len(cal_events) > 1:
             ev2 = max(cal_events[1:], key=lambda e: e["duration_min"])
             _add(f"prep for {ev2['title']} ({ev2['start_hhmm']})", "cal", domain_hint)
+
+    # 1b. History (2026-12-26) — the best goal JM typed in this block before
+    # (lib/goal_history.py). One slot: it covered 33% of typed goals in the
+    # backtest where 0g covered ~1%, but cal/1g/0g keep the rest of the card.
+    if gh and len(suggestions) < 3:
+        try:
+            bo_text = BUILD_ORDER.read_text(encoding="utf-8") if BUILD_ORDER.exists() else ""
+            for h in gh.block_pool(bo_text, block_name, include_zerog=False):
+                if h["source"] == "hist":
+                    _add(h["content"], "hist")
+                    break
+        except Exception:
+            pass
 
     # 2. Weekly 1g — top open goal for this block's domain
     weekly = _open_weekly_1g(domain_hint)
