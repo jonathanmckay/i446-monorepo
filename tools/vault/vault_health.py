@@ -321,7 +321,8 @@ ROOT_FILES_OK = {"CLAUDE.md"}   # plus dotfiles (git, Syncthing, Obsidian config
 # Symlinks (bin, OneDrive, Dropbox, screenshots, i446-monorepo, ext) are
 # pointers by design and pass unless broken. Dotfiles are ignored.
 HOME_OK = {"vault", "files", "code", "Applications", "Desktop", "Documents", "Downloads",
-           "Library", "Movies", "Music", "Pictures", "Public"}
+           "Library", "Movies", "Music", "Pictures", "Public",
+           "health"}  # tools/health SQLite store, kept out of the vault on purpose (1-i446 2026-12-26)
 _JUNK_RE = re.compile(r"backup|recovery|pre-migration|-bak\b|^tmp$|\d{8}", re.I)
 
 
