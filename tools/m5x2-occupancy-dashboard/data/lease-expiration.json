@@ -768,18 +768,6 @@
     "rent": "1425.00"
   },
   {
-    "unit_id": 728,
-    "property_name": "c313",
-    "unit": "20",
-    "tenant_name": "Vasyliev, Oleksandr",
-    "status": "Pending",
-    "lease_sign_date": null,
-    "move_in": "2024-08-01",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-02-01",
-    "rent": "1425.00"
-  },
-  {
     "unit_id": 731,
     "property_name": "c313",
     "unit": "23",
@@ -2160,6 +2148,18 @@
     "rent": "870.00"
   },
   {
+    "unit_id": 728,
+    "property_name": "c313",
+    "unit": "20",
+    "tenant_name": "Vasyliev, Oleksandr",
+    "status": "Renewed",
+    "lease_sign_date": null,
+    "move_in": "2024-08-01",
+    "renewal_start_date": "2027-02-01",
+    "last_lease_renewal": "2027-02-01",
+    "rent": "1425.00"
+  },
+  {
     "unit_id": 733,
     "property_name": "c313",
     "unit": "25",
@@ -2254,18 +2254,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1399.00"
-  },
-  {
-    "unit_id": 504,
-    "property_name": "h731",
-    "unit": "731 A",
-    "tenant_name": "Scott, Stephanie",
-    "status": "Pending",
-    "lease_sign_date": null,
-    "move_in": "2023-07-18",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-05-01",
-    "rent": "1175.00"
   },
   {
     "unit_id": 688,
@@ -2472,18 +2460,6 @@
     "rent": "1050.00"
   },
   {
-    "unit_id": 193,
-    "property_name": "ms43",
-    "unit": "s2",
-    "tenant_name": "Schroeder, Ruby G.",
-    "status": "Pending",
-    "lease_sign_date": "2026-03-25",
-    "move_in": "2026-04-10",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-05-03",
-    "rent": "1099.00"
-  },
-  {
     "unit_id": 195,
     "property_name": "ms43",
     "unit": "s4",
@@ -2614,18 +2590,6 @@
     "renewal_start_date": null,
     "last_lease_renewal": null,
     "rent": "1627.00"
-  },
-  {
-    "unit_id": 542,
-    "property_name": "rl16",
-    "unit": "B05",
-    "tenant_name": "Martin, Megan",
-    "status": "Pending",
-    "lease_sign_date": null,
-    "move_in": "2023-05-26",
-    "renewal_start_date": null,
-    "last_lease_renewal": "2026-05-01",
-    "rent": "1275.00"
   },
   {
     "unit_id": 546,

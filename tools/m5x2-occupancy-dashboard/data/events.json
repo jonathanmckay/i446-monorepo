@@ -10758,5 +10758,25 @@
     "unit": "21",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-27",
+    "effective": "2026-12-27",
+    "kind": "movein",
+    "unit_id": "347",
+    "prop": "k104- LeFevre",
+    "unit": "101-3",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-27",
+    "effective": "2026-12-27",
+    "kind": "movein",
+    "unit_id": "821",
+    "prop": "tc34",
+    "unit": "B110",
+    "tenant": null,
+    "baseline": false
   }
 ]
