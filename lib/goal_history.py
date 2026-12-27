@@ -44,7 +44,7 @@ _CHECKBOX_RE = re.compile(r"^\s*- \[([ xX])\]\s*(\S.*)$")
 # What makes two goals "the same goal": no {N} [N] (N) 「N」 ｛N｝ @code, no
 # whitespace, casefolded (suggest_eval.normalize_goal plus JM's 「N」 marks).
 _KEY_STRIP_RE = re.compile(r"\{\d+\}|\[\d+\]|「\d+」|｛\d+｝|\(\d{1,2}:\d{2}\)|\(\d+\)|@\w+|[✓✔]|\s+")
-_TRAILING_RE = re.compile(r"(\s*(\{\d+\}|\[\d+\]|｛\d+｝))+\s*$")
+_TRAILING_RE = re.compile(r"(\s*(\{\d+\}?|\[\d+\]|｛\d+｝))+\s*$")
 
 
 def goal_key(text: str) -> str:
