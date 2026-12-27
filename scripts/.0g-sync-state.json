@@ -1,18 +1,5 @@
 {
   "version": 1,
-  "tasks": {
-    "bed by 9:00 with no yt": {
-      "todoist_id": "6jGHFQxQWcW3j54R",
-      "minutes": 10
-    },
-    "plane ride carries the academics": {
-      "todoist_id": "6jGHFR3PRVrfWQqR",
-      "minutes": 10
-    },
-    "good conversation with dad at dinner": {
-      "todoist_id": "6jGHFR2J8Hg5PpmC",
-      "minutes": 10
-    }
-  },
-  "last_sync": "2026-12-27T03:55:00.802245-08:00"
+  "tasks": {},
+  "last_sync": "2026-12-27T04:00:09.227624-08:00"
 }
