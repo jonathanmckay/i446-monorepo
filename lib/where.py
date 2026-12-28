@@ -34,6 +34,7 @@ import os
 import socket
 import subprocess
 import time
+import uuid
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -86,7 +87,10 @@ def record(device: str, tz: str, now: float | None = None) -> bool:
         rep = {"tz": tz, "since": now, "seen": now}
     WHERE_DIR.mkdir(parents=True, exist_ok=True)
     path = WHERE_DIR / f"{device}.json"
-    tmp = path.with_suffix(".tmp")
+    # One temp file per write: two beacons in the same second (dtd and
+    # janus-mobile both record the phone) shared "<device>.tmp", and the
+    # slower os.replace found it already moved (dtd 500, 2026-12-26 19:14).
+    tmp = path.with_suffix(f".{uuid.uuid4().hex}.tmp")
     tmp.write_text(json.dumps(rep))
     os.replace(tmp, path)
     return True
