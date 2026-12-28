@@ -10778,5 +10778,15 @@
     "unit": "B110",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-28",
+    "effective": "2026-12-28",
+    "kind": "movein",
+    "unit_id": "695",
+    "prop": "j312",
+    "unit": "3134",
+    "tenant": null,
+    "baseline": false
   }
 ]
