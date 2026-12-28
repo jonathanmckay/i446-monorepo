@@ -1,6 +1,7 @@
 import SwiftUI
 import NeonWatchCore
 import UserNotifications
+import WatchKit
 
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
@@ -116,16 +117,12 @@ struct RitualListView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(rows) { row in
+                // One swipe, no tap (2026-12-28). Until then this was
+                // .swipeActions(edge: .leading, allowsFullSwipe: true), which
+                // on watchOS only reveals the button.
                 rowView(row)
+                    .modifier(SwipeToComplete { Task { await model.complete(row.tag) } })
                     .listItemTint(Color(rgb: row.rgb))
-                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                        Button {
-                            Task { await model.complete(row.tag) }
-                        } label: {
-                            Label("done", systemImage: "checkmark")
-                        }
-                        .tint(.green)
-                    }
             }
         }
         .navigationTitle("-1n \(model.view.block ?? "")")
@@ -155,6 +152,55 @@ struct RitualListView: View {
         } else {
             Text(row.text)
         }
+    }
+}
+
+/// A rightward drag on a row completes it in one motion: the row slides with
+/// the finger over a checkmark, clicks once it is far enough to let go, and
+/// completes on release (or under the finger on a full swipe). The distances
+/// are SwipeComplete's. The drag is simultaneous with the list's scroll and
+/// lives in @GestureState, so a drag the system cancels snaps back.
+struct SwipeToComplete: ViewModifier {
+    let action: () -> Void
+    @GestureState private var drag: CGSize = .zero
+    @State private var fired = false
+
+    private var dx: Double { SwipeComplete.offset(dx: drag.width, dy: drag.height) }
+    private var armed: Bool { SwipeComplete.armed(dx: drag.width, dy: drag.height) }
+
+    private func fire() {
+        guard !fired else { return }
+        fired = true
+        action()
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .offset(x: dx)
+            .background(alignment: .leading) {
+                Image(systemName: armed ? "checkmark.circle.fill" : "checkmark.circle")
+                    .foregroundStyle(.green)
+                    .opacity(dx > 12 ? 1 : 0)
+            }
+            .animation(.easeOut(duration: 0.15), value: dx == 0)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 10)
+                    .updating($drag) { value, state, _ in state = value.translation }
+                    .onEnded { value in
+                        if SwipeComplete.completes(dx: value.translation.width, dy: value.translation.height,
+                                                   predictedDx: value.predictedEndTranslation.width) { fire() }
+                    }
+            )
+            .onChange(of: drag) { old, new in
+                if old == .zero { fired = false }   // a new drag
+                if SwipeComplete.full(dx: new.width, dy: new.height) { fire() }
+            }
+            .onChange(of: armed) { _, on in
+                if on { WKInterfaceDevice.current().play(.click) }
+            }
+            .accessibilityAction(named: "done") { action() }
     }
 }
 

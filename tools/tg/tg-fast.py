@@ -60,6 +60,7 @@ DO_SESSION = Path.home() / ".claude/skills/do/active.json"
 DID_FAST = str(Path.home() / "i446-monorepo/tools/did/did-fast.py")
 import sys as _sys; _sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib")); import state_paths as _sp
 TASK_QUEUE = str(_sp.TASK_QUEUE)
+import time_shorthand  # noqa: E402  (lib/: the "835-" running-entry grammar)
 JANUS_PID = Path.home() / ".cache" / "janus.pid"
 
 # ── Shortcode table ──────────────────────────────────────────────────────────
@@ -558,6 +559,47 @@ def cmd_backdated(backtime, desc, project, tags):
     return "\n".join(results)
 
 
+def _now():
+    return datetime.now(_tz())
+
+
+def cmd_retime_running(backtime):
+    """Bare "835-": the entry running now started at 08:35. Its start moves,
+    it keeps running, and anything it now covers is trimmed (MECE, the same
+    toggl_api.trim_range every range create uses). Before 2026-12-28 this
+    text started a new timer named "835-"."""
+    try:
+        cur = json.loads(_run_cli("current", "--json") or "{}")
+    except Exception:  # noqa: BLE001
+        cur = {}
+    if not isinstance(cur, dict) or not cur.get("id"):
+        return (f"err: nothing is running: '{backtime}-' moves the running entry's start "
+                f"(to start something then, type '{backtime}- <desc>')")
+    now = _now()
+    start_dt = now.replace(hour=int(backtime[:2]), minute=int(backtime[2:]), second=0, microsecond=0)
+    if start_dt >= now:
+        return f"err: {backtime[:2]}:{backtime[2:]} is not in the past yet"
+    api = _toggl_api()
+    try:
+        old_start = datetime.fromisoformat(str(cur.get("start")).replace("Z", "+00:00"))
+    except ValueError:
+        old_start = now
+    lines = []
+    if start_dt < old_start:
+        try:
+            lines = list(api.trim_range(start_dt, min(old_start, now), exclude_ids={cur["id"]}) or [])
+        except Exception as e:  # noqa: BLE001
+            return f"err: trim failed, start not moved: {e}"
+    try:
+        # duration = -start epoch: Toggl's own shape for a live entry.
+        api.update_entry(cur["id"], start=start_dt.isoformat(), duration=-int(start_dt.timestamp()))
+    except Exception as e:  # noqa: BLE001
+        return f"err: retime failed: {e}"
+    name = cur.get("description") or "running entry"
+    lines.append(f"Retimed: {name} now runs from {backtime[:2]}:{backtime[2:]}")
+    return "\n".join(lines)
+
+
 def main():
     if len(sys.argv) < 2:
         print("Usage: tg-fast.py <args>")
@@ -686,11 +728,12 @@ def _process_entry_inner(raw: str) -> str:
         range_match_start = re.match(r'^(\d{1,4}(?::\d{2})?)\s*-\s*(\d{1,4}(?::\d{2})?)\s+(.+)$', raw)
         if range_match_start:
             s, e = range_match_start.group(1), range_match_start.group(2)
-            # Validate as HHMM-HHMM (4-digit no colon) or HH:MM-HH:MM
-            if ":" not in s and len(s) == 4:
-                s = s[:2] + ":" + s[2:]
-            if ":" not in e and len(e) == 4:
-                e = e[:2] + ":" + e[2:]
+            # Validate as HHMM-HHMM / HMM-HMM (no colon) or HH:MM-HH:MM.
+            # Three digits too (2026-12-28): "835-915 lego" is 08:35-09:15.
+            if ":" not in s and len(s) in (3, 4):
+                s = _norm_time(s)
+            if ":" not in e and len(e) in (3, 4):
+                e = _norm_time(e)
             if ":" in s and ":" in e:
                 desc_part = (range_match_start.group(3).strip() + project_suffix).strip()
                 desc, project, tags = resolve(desc_part, infer=True)
@@ -731,38 +774,22 @@ def _process_entry_inner(raw: str) -> str:
         return (f"err: viewing {_DATE_OVERRIDE:%-m/%-d} — use '<desc> HHMM-HHMM' "
                 "to log an entry on that day (start/stop act on today)")
 
-    # Check for backdated start: "HHMM desc" or "desc HHMM". Also accepts a
-    # dash after the HHMM ("0646- lego", "0646-lego") -- an open-ended range
-    # with no end time typed yet reads exactly like a backdated start (it IS
-    # one: "started at 0646, still going"), and the dash is the same
-    # separator the range syntax uses. Any dash WITH digits on both sides
-    # already matched (and returned via) the range regexes above, so this
-    # can't misfire on a real completed range -- by the time execution
-    # reaches here the trailing side is known not to be digits. Without this,
-    # "0646- lego" matched no range regex (no digits after the dash) and no
-    # backdate regex either (the dash, not whitespace, follows the digits),
-    # so the whole string fell through to the default path and "0646-" ended
-    # up literally in the timer's description (user report 2026-09-06).
-    backdate_match = re.match(r'^(\d{4})(?:\s*-\s*|\s+)(.+)$', raw)
-    if backdate_match:
-        backtime = backdate_match.group(1)
-        h, m = int(backtime[:2]), int(backtime[2:])
-        if 0 <= h <= 23 and 0 <= m <= 59:
-            rest = backdate_match.group(2)
-            desc, project, tags = resolve(rest, infer=True)
-            return cmd_backdated(backtime, desc, project, tags)
-
-    # Check for backdated start: "desc HHMM" (time at end). Also "desc HHMM-"
-    # (open-ended: started then, still going) and either form followed by
-    # "@code". "biking lesson 1626-" used to match nothing and start a
-    # timer NOW named "biking lesson 1626-" (user report 2026-10-25; the
-    # leading "1626- desc" form was fixed 2026-09-06).
-    backdate_end_match = re.search(r'\s(\d{4})(?:\s*-)?(?=\s+@\S+\s*$|\s*$)', raw)
-    if backdate_end_match:
-        backtime = backdate_end_match.group(1)
-        h, m = int(backtime[:2]), int(backtime[2:])
-        if 0 <= h <= 23 and 0 <= m <= 59:
-            rest = (raw[:backdate_end_match.start()] + raw[backdate_end_match.end():]).strip()
+    # Running-entry notation (lib/time_shorthand.py): a start time with no
+    # end means "started then, still running".
+    #   "835-"                      -> the entry running now started at 08:35
+    #   "0646 lego" / "0646- lego" / "835 - lego" -> start lego, backdated
+    #   "lego 1626" / "lego 1626-" / "lego 835- @xk87" -> the same, time last
+    # Any dash WITH digits on both sides already matched (and returned via)
+    # the range regexes above. History: "0646- lego" kept the time in the
+    # name until 2026-09-06, "biking lesson 1626-" until 2026-10-25, and
+    # every three-digit form ("835- lego") until 2026-12-28, each time
+    # starting a timer NOW with the time left in its description.
+    bare = time_shorthand.bare_start(raw)
+    if bare:
+        return cmd_retime_running(bare)
+    for found in (time_shorthand.leading_start(raw), time_shorthand.trailing_start(raw)):
+        if found:
+            backtime, rest = found
             desc, project, tags = resolve(rest, infer=True)
             return cmd_backdated(backtime, desc, project, tags)
 

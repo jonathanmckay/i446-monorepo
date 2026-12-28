@@ -17,8 +17,11 @@ def test_backdate_end_pattern_exists():
     """desc HHMM pattern must be handled before the default start path."""
     tree = ast.parse(_get_main_source())
     source = _get_main_source()
-    # The regex for trailing HHMM must appear in the source
-    assert r"\s(\d{4})(?:\s*-)?" in source
+    # The trailing-HHMM grammar lives in lib/time_shorthand.py since
+    # 2026-12-28 ("835-" joined it); tg-fast must route through it.
+    assert "time_shorthand.trailing_start(raw)" in source
+    lib = (SRC.parent.parent.parent / "lib" / "time_shorthand.py").read_text()
+    assert r"(\d{{4}})(?:\s*-)?" in lib
 
 
 def test_backdate_end_match_regex():
@@ -34,9 +37,9 @@ def test_backdate_end_match_regex():
 def test_backdate_end_before_default():
     """The desc-HHMM block must appear before the default start block in main()."""
     source = _get_main_source()
-    end_match_pos = source.find("desc HHMM")
+    end_match_pos = source.find("time_shorthand.trailing_start(raw)")
     default_pos = source.find("# Default: start timer")
-    assert end_match_pos != -1, "desc HHMM comment not found"
+    assert end_match_pos != -1, "trailing-start call not found"
     assert default_pos != -1, "default start comment not found"
     assert end_match_pos < default_pos, "desc HHMM check must come before default start"
 

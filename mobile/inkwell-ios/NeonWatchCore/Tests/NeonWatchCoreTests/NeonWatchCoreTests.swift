@@ -275,6 +275,28 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
         #expect(!p.apply(to: s, now: now.addingTimeInterval(PendingCompletions.defaultTTL + 1)).doneSet.contains("-1g"))
         #expect(!p.apply(to: status("未", done: [], at: now), now: now).doneSet.contains("-1g"))
     }
+    @Test func oneRightwardSwipeCompletesARow() {
+        // Dragged past the commit distance and let go: done, no tap.
+        #expect(SwipeComplete.completes(dx: 60, dy: 4, predictedDx: 60))
+        #expect(SwipeComplete.armed(dx: 60, dy: 4))
+        // A short nudge is not a swipe; a short flick is.
+        #expect(!SwipeComplete.completes(dx: 30, dy: 0, predictedDx: 40))
+        #expect(!SwipeComplete.armed(dx: 30, dy: 0))
+        #expect(SwipeComplete.completes(dx: 30, dy: 0, predictedDx: 150))
+        #expect(!SwipeComplete.completes(dx: 10, dy: 0, predictedDx: 150))
+        // Scrolling the list (vertical, or diagonal) never completes or slides a row.
+        #expect(!SwipeComplete.completes(dx: 60, dy: 80, predictedDx: 200))
+        #expect(!SwipeComplete.completes(dx: 60, dy: -40, predictedDx: 200))
+        #expect(SwipeComplete.offset(dx: 20, dy: 60) == 0)
+        // Leftward does nothing.
+        #expect(!SwipeComplete.completes(dx: -90, dy: 0, predictedDx: -200))
+        #expect(SwipeComplete.offset(dx: -30, dy: 0) == 0)
+        #expect(SwipeComplete.offset(dx: 30, dy: 5) == 30)
+        // A full swipe completes before the finger lifts; a committed one waits for it.
+        #expect(SwipeComplete.full(dx: 100, dy: 10))
+        #expect(!SwipeComplete.full(dx: 60, dy: 4))
+        #expect(!SwipeComplete.full(dx: 100, dy: 90))
+    }
     @Test func viewUsesOverlayAndFlagsStale() {
         let now = la("2026-12-07 10:30")
         let store = SharedStore(defaults: UserDefaults(suiteName: "neonwatch-test-\(UUID())")!)
