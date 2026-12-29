@@ -134,6 +134,10 @@ result (sent email thread, `obsidian://` note, commit or PR, live page); where
 nothing can be linked, name the one command or place to look. Description,
 never only a comment. Rules: `~/vault/g245/task-style-guide.md`, Agents.
 
+A claimed task that is a code change (fix, feature, config that changes behaviour) needs more than a
+link to the commit: run an end-to-end check until it passes and link the proof
+note (`/inkwelltodo` section 3b, 2026-12-29). No passing check, no `done`.
+
 Never complete the Todoist task yourself; ✅ means "agent thinks it's done",
 JM's ⌥↵ is the real close. Fanning work out to subagents? Claim each task they
 own with `agent_claims.py claim --also "<task>"` (keeps this session's other
