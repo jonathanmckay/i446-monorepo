@@ -1,0 +1,34 @@
+# XcodeGen spec for the janus UI tests (2026-12-29). Kept apart from
+# project.yml so deploy.sh's Inkwell.xcodeproj never carries a test target.
+# InkwellUITest.xcodeproj is gitignored like Inkwell.xcodeproj. Run on a
+# simulator against the fake server (no Toggl / Neon / Todoist is reachable):
+#   python3 UITests/fake_janus.py 5599 &
+#   xcodegen generate --spec project-uitest.yml
+#   xcodebuild test -project InkwellUITest.xcodeproj -scheme janusUITests \
+#     -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath /private/tmp/janus-uitest-dd
+include:
+  - path: project.yml
+name: InkwellUITest
+targets:
+  janusUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+        includes: ["*.swift"]
+    dependencies:
+      - target: janus
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.janusUITests
+        TEST_TARGET_NAME: janus
+schemes:
+  janusUITests:
+    build:
+      targets:
+        janus: all
+        janusUITests: [test]
+    test:
+      targets:
+        - janusUITests
