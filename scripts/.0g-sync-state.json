@@ -1,14 +1,5 @@
 {
   "version": 1,
-  "tasks": {
-    "wake up before 6:00 tomorrow": {
-      "todoist_id": "6jGjVVmw63hqm7X2",
-      "minutes": 40
-    },
-    "real conversation with dad": {
-      "todoist_id": "6jGjVVm2j2mR37C2",
-      "minutes": 30
-    }
-  },
-  "last_sync": "2026-12-29T03:55:00.968850-08:00"
+  "tasks": {},
+  "last_sync": "2026-12-29T04:00:07.106296-08:00"
 }
