@@ -7,7 +7,7 @@
     "last_move_out": "2026-09-06",
     "next_move_in": "2027-01-01",
     "available_on": "2026-10-29",
-    "days_vacant": 113,
+    "days_vacant": 114,
     "schd_rent": "1087.00",
     "advertised_rent": "1087.00",
     "rent_ready": "Yes"
@@ -20,7 +20,7 @@
     "last_move_out": "2026-06-27",
     "next_move_in": null,
     "available_on": "2026-12-16",
-    "days_vacant": 184,
+    "days_vacant": 185,
     "schd_rent": "1128.00",
     "advertised_rent": "1128.00",
     "rent_ready": "Yes"
@@ -32,11 +32,11 @@
     "last_move_in": "2025-08-15",
     "last_move_out": "2026-07-31",
     "next_move_in": null,
-    "available_on": "2026-12-30",
-    "days_vacant": 150,
+    "available_on": "2026-12-27",
+    "days_vacant": 151,
     "schd_rent": "1033.00",
     "advertised_rent": "1033.00",
-    "rent_ready": "No"
+    "rent_ready": "Yes"
   },
   {
     "property_name": "a916",
@@ -46,7 +46,7 @@
     "last_move_out": "2026-08-19",
     "next_move_in": null,
     "available_on": "2026-11-18",
-    "days_vacant": 131,
+    "days_vacant": 132,
     "schd_rent": "1030.00",
     "advertised_rent": "1030.00",
     "rent_ready": "Yes"
@@ -59,7 +59,7 @@
     "last_move_out": "2026-09-15",
     "next_move_in": null,
     "available_on": "2026-12-03",
-    "days_vacant": 104,
+    "days_vacant": 105,
     "schd_rent": "1011.00",
     "advertised_rent": "1011.00",
     "rent_ready": "Yes"
@@ -72,7 +72,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-11-17",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "875.00",
     "advertised_rent": "875.00",
     "rent_ready": "Yes"
@@ -98,7 +98,7 @@
     "last_move_out": "2026-11-05",
     "next_move_in": null,
     "available_on": "2026-12-17",
-    "days_vacant": 53,
+    "days_vacant": 54,
     "schd_rent": "1450.00",
     "advertised_rent": "1450.00",
     "rent_ready": "Yes"
@@ -111,7 +111,7 @@
     "last_move_out": "2026-08-21",
     "next_move_in": null,
     "available_on": "2026-10-09",
-    "days_vacant": 129,
+    "days_vacant": 130,
     "schd_rent": "1645.00",
     "advertised_rent": "1495.00",
     "rent_ready": "Yes"
@@ -124,7 +124,7 @@
     "last_move_out": "2026-07-31",
     "next_move_in": "2027-01-01",
     "available_on": "2026-12-03",
-    "days_vacant": 150,
+    "days_vacant": 151,
     "schd_rent": "1645.00",
     "advertised_rent": "1495.00",
     "rent_ready": "Yes"
@@ -137,7 +137,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-10-23",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1645.00",
     "advertised_rent": "1525.00",
     "rent_ready": "Yes"
@@ -150,7 +150,7 @@
     "last_move_out": "2026-05-31",
     "next_move_in": null,
     "available_on": "2026-12-14",
-    "days_vacant": 211,
+    "days_vacant": 212,
     "schd_rent": "1495.00",
     "advertised_rent": "1495.00",
     "rent_ready": "Yes"
@@ -189,9 +189,22 @@
     "last_move_out": "2026-11-13",
     "next_move_in": null,
     "available_on": "2027-01-05",
-    "days_vacant": 45,
+    "days_vacant": 46,
     "schd_rent": "1565.00",
     "advertised_rent": "1565.00",
+    "rent_ready": "No"
+  },
+  {
+    "property_name": "c702",
+    "unit": "C203",
+    "unit_status": "Vacant-Unrented",
+    "last_move_in": "2026-11-19",
+    "last_move_out": "2026-12-28",
+    "next_move_in": null,
+    "available_on": null,
+    "days_vacant": 1,
+    "schd_rent": "1360.00",
+    "advertised_rent": "1075.00",
     "rent_ready": "No"
   },
   {
@@ -215,7 +228,7 @@
     "last_move_out": "2026-10-08",
     "next_move_in": null,
     "available_on": "2026-11-18",
-    "days_vacant": 81,
+    "days_vacant": 82,
     "schd_rent": "1360.00",
     "advertised_rent": "1360.00",
     "rent_ready": "Yes"
@@ -228,7 +241,7 @@
     "last_move_out": "2026-10-15",
     "next_move_in": null,
     "available_on": "2027-01-04",
-    "days_vacant": 74,
+    "days_vacant": 75,
     "schd_rent": "1395.00",
     "advertised_rent": "1395.00",
     "rent_ready": "No"
@@ -241,10 +254,23 @@
     "last_move_out": "2026-10-15",
     "next_move_in": null,
     "available_on": "2027-01-08",
-    "days_vacant": 74,
+    "days_vacant": 75,
     "schd_rent": "1395.00",
     "advertised_rent": "1395.00",
     "rent_ready": "No"
+  },
+  {
+    "property_name": "c702",
+    "unit": "E306",
+    "unit_status": "Notice-Unrented",
+    "last_move_in": "2025-09-05",
+    "last_move_out": "2027-01-07",
+    "next_move_in": null,
+    "available_on": "2027-01-27",
+    "days_vacant": null,
+    "schd_rent": "1565.00",
+    "advertised_rent": "1565.00",
+    "rent_ready": "Yes"
   },
   {
     "property_name": "c702",
@@ -254,7 +280,7 @@
     "last_move_out": "2026-11-09",
     "next_move_in": "2027-01-15",
     "available_on": "2026-12-30",
-    "days_vacant": 49,
+    "days_vacant": 50,
     "schd_rent": "1280.00",
     "advertised_rent": "1280.00",
     "rent_ready": "Yes"
@@ -267,7 +293,7 @@
     "last_move_out": "2026-08-14",
     "next_move_in": null,
     "available_on": "2026-11-27",
-    "days_vacant": 136,
+    "days_vacant": 137,
     "schd_rent": "1395.00",
     "advertised_rent": "1395.00",
     "rent_ready": "Yes"
@@ -280,7 +306,7 @@
     "last_move_out": "2026-09-20",
     "next_move_in": null,
     "available_on": "2026-12-14",
-    "days_vacant": 99,
+    "days_vacant": 100,
     "schd_rent": "1595.00",
     "advertised_rent": "1595.00",
     "rent_ready": "Yes"
@@ -293,7 +319,7 @@
     "last_move_out": "2026-10-14",
     "next_move_in": null,
     "available_on": "2027-01-15",
-    "days_vacant": 75,
+    "days_vacant": 76,
     "schd_rent": "1280.00",
     "advertised_rent": "1280.00",
     "rent_ready": "No"
@@ -305,8 +331,8 @@
     "last_move_in": "2022-04-21",
     "last_move_out": "2026-12-15",
     "next_move_in": null,
-    "available_on": "2027-01-06",
-    "days_vacant": 13,
+    "available_on": "2027-01-08",
+    "days_vacant": 14,
     "schd_rent": "1280.00",
     "advertised_rent": "1280.00",
     "rent_ready": "No"
@@ -319,7 +345,7 @@
     "last_move_out": "2026-08-20",
     "next_move_in": null,
     "available_on": "2026-11-10",
-    "days_vacant": 130,
+    "days_vacant": 131,
     "schd_rent": "1595.00",
     "advertised_rent": "1495.00",
     "rent_ready": "Yes"
@@ -332,7 +358,7 @@
     "last_move_out": "2026-12-09",
     "next_move_in": null,
     "available_on": "2027-01-13",
-    "days_vacant": 19,
+    "days_vacant": 20,
     "schd_rent": "1360.00",
     "advertised_rent": "1360.00",
     "rent_ready": "No"
@@ -345,7 +371,7 @@
     "last_move_out": "2026-10-14",
     "next_move_in": null,
     "available_on": "2026-11-27",
-    "days_vacant": 75,
+    "days_vacant": 76,
     "schd_rent": "1595.00",
     "advertised_rent": "1595.00",
     "rent_ready": "Yes"
@@ -358,7 +384,7 @@
     "last_move_out": "2026-12-12",
     "next_move_in": null,
     "available_on": "2027-01-13",
-    "days_vacant": 16,
+    "days_vacant": 17,
     "schd_rent": "1565.00",
     "advertised_rent": "1565.00",
     "rent_ready": "No"
@@ -371,7 +397,7 @@
     "last_move_out": "2026-12-14",
     "next_move_in": null,
     "available_on": "2027-01-15",
-    "days_vacant": 14,
+    "days_vacant": 15,
     "schd_rent": "1360.00",
     "advertised_rent": "1360.00",
     "rent_ready": "No"
@@ -384,7 +410,7 @@
     "last_move_out": "2026-10-03",
     "next_move_in": null,
     "available_on": "2026-12-17",
-    "days_vacant": 86,
+    "days_vacant": 87,
     "schd_rent": "1280.00",
     "advertised_rent": "1280.00",
     "rent_ready": "Yes"
@@ -397,7 +423,7 @@
     "last_move_out": "2026-11-28",
     "next_move_in": null,
     "available_on": "2026-12-16",
-    "days_vacant": 30,
+    "days_vacant": 31,
     "schd_rent": "1595.00",
     "advertised_rent": "1595.00",
     "rent_ready": "Yes"
@@ -414,6 +440,19 @@
     "schd_rent": "1565.00",
     "advertised_rent": "1495.00",
     "rent_ready": "Yes"
+  },
+  {
+    "property_name": "c702",
+    "unit": "K104",
+    "unit_status": "Vacant-Unrented",
+    "last_move_in": "2025-12-31",
+    "last_move_out": "2026-12-23",
+    "next_move_in": null,
+    "available_on": null,
+    "days_vacant": 6,
+    "schd_rent": "1360.00",
+    "advertised_rent": "1360.00",
+    "rent_ready": "No"
   },
   {
     "property_name": "c702",
@@ -436,7 +475,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-12-03",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "1185.00",
     "advertised_rent": "1185.00",
     "rent_ready": "Yes"
@@ -449,7 +488,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-12-14",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1185.00",
     "advertised_rent": "1185.00",
     "rent_ready": "Yes"
@@ -462,7 +501,7 @@
     "last_move_out": "2026-09-16",
     "next_move_in": null,
     "available_on": "2026-12-08",
-    "days_vacant": 103,
+    "days_vacant": 104,
     "schd_rent": "1364.00",
     "advertised_rent": "1364.00",
     "rent_ready": "Yes"
@@ -475,7 +514,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-12-31",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1290.00",
     "advertised_rent": "1290.00",
     "rent_ready": "No"
@@ -488,7 +527,7 @@
     "last_move_out": "2026-11-30",
     "next_move_in": null,
     "available_on": "2026-12-30",
-    "days_vacant": 28,
+    "days_vacant": 29,
     "schd_rent": "1290.00",
     "advertised_rent": "1290.00",
     "rent_ready": "No"
@@ -514,7 +553,7 @@
     "last_move_out": "2026-08-31",
     "next_move_in": null,
     "available_on": "2026-11-18",
-    "days_vacant": 119,
+    "days_vacant": 120,
     "schd_rent": "1334.00",
     "advertised_rent": "1334.00",
     "rent_ready": "Yes"
@@ -527,7 +566,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-11-18",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1334.00",
     "advertised_rent": "1334.00",
     "rent_ready": "Yes"
@@ -540,7 +579,7 @@
     "last_move_out": "2026-05-31",
     "next_move_in": null,
     "available_on": "2026-11-10",
-    "days_vacant": 211,
+    "days_vacant": 212,
     "schd_rent": "1334.00",
     "advertised_rent": "1334.00",
     "rent_ready": "Yes"
@@ -553,7 +592,7 @@
     "last_move_out": "2026-10-05",
     "next_move_in": null,
     "available_on": "2026-11-04",
-    "days_vacant": 84,
+    "days_vacant": 85,
     "schd_rent": "1334.00",
     "advertised_rent": "1334.00",
     "rent_ready": "Yes"
@@ -565,11 +604,11 @@
     "last_move_in": "2025-08-26",
     "last_move_out": "2026-08-31",
     "next_move_in": null,
-    "available_on": "2027-01-01",
-    "days_vacant": 119,
+    "available_on": "2026-12-25",
+    "days_vacant": 120,
     "schd_rent": "1267.00",
     "advertised_rent": "1267.00",
-    "rent_ready": "No"
+    "rent_ready": "Yes"
   },
   {
     "property_name": "k104- LeFevre",
@@ -579,7 +618,7 @@
     "last_move_out": "2026-07-31",
     "next_move_in": null,
     "available_on": "2026-10-24",
-    "days_vacant": 150,
+    "days_vacant": 151,
     "schd_rent": "1267.00",
     "advertised_rent": "1267.00",
     "rent_ready": "Yes"
@@ -592,7 +631,7 @@
     "last_move_out": "2026-07-30",
     "next_move_in": null,
     "available_on": "2026-10-24",
-    "days_vacant": 151,
+    "days_vacant": 152,
     "schd_rent": "1267.00",
     "advertised_rent": "1267.00",
     "rent_ready": "Yes"
@@ -605,7 +644,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": "2027-01-15",
     "available_on": "2026-12-31",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1334.00",
     "advertised_rent": "1295.00",
     "rent_ready": "No"
@@ -618,7 +657,7 @@
     "last_move_out": "2026-07-31",
     "next_move_in": null,
     "available_on": "2026-12-18",
-    "days_vacant": 150,
+    "days_vacant": 151,
     "schd_rent": "1334.00",
     "advertised_rent": "1334.00",
     "rent_ready": "Yes"
@@ -631,7 +670,7 @@
     "last_move_out": "2026-10-01",
     "next_move_in": null,
     "available_on": "2026-12-01",
-    "days_vacant": 88,
+    "days_vacant": 89,
     "schd_rent": "1164.00",
     "advertised_rent": "1164.00",
     "rent_ready": "Yes"
@@ -644,7 +683,7 @@
     "last_move_out": "2026-07-31",
     "next_move_in": null,
     "available_on": "2026-11-22",
-    "days_vacant": 150,
+    "days_vacant": 151,
     "schd_rent": "1164.00",
     "advertised_rent": "1164.00",
     "rent_ready": "Yes"
@@ -670,7 +709,7 @@
     "last_move_out": "2026-08-31",
     "next_move_in": null,
     "available_on": "2026-10-13",
-    "days_vacant": 119,
+    "days_vacant": 120,
     "schd_rent": "1132.00",
     "advertised_rent": "1089.00",
     "rent_ready": "Yes"
@@ -683,7 +722,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2027-01-20",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "No"
@@ -696,7 +735,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-11-08",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -709,7 +748,7 @@
     "last_move_out": "2026-11-30",
     "next_move_in": null,
     "available_on": "2026-12-08",
-    "days_vacant": 28,
+    "days_vacant": 29,
     "schd_rent": "931.00",
     "advertised_rent": "931.00",
     "rent_ready": "Yes"
@@ -722,7 +761,7 @@
     "last_move_out": "2026-12-16",
     "next_move_in": null,
     "available_on": "2027-01-01",
-    "days_vacant": 12,
+    "days_vacant": 13,
     "schd_rent": "931.00",
     "advertised_rent": "931.00",
     "rent_ready": "No"
@@ -735,7 +774,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-11-23",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -761,7 +800,7 @@
     "last_move_out": "2026-11-17",
     "next_move_in": null,
     "available_on": "2027-01-09",
-    "days_vacant": 41,
+    "days_vacant": 42,
     "schd_rent": "1358.00",
     "advertised_rent": "1358.00",
     "rent_ready": "No"
@@ -774,7 +813,7 @@
     "last_move_out": "2026-09-03",
     "next_move_in": null,
     "available_on": "2026-12-03",
-    "days_vacant": 116,
+    "days_vacant": 117,
     "schd_rent": "1358.00",
     "advertised_rent": "1358.00",
     "rent_ready": "Yes"
@@ -787,7 +826,7 @@
     "last_move_out": "2026-08-25",
     "next_move_in": null,
     "available_on": "2026-10-07",
-    "days_vacant": 125,
+    "days_vacant": 126,
     "schd_rent": "1132.00",
     "advertised_rent": "1089.00",
     "rent_ready": "Yes"
@@ -800,7 +839,7 @@
     "last_move_out": "2026-11-30",
     "next_move_in": null,
     "available_on": "2026-12-08",
-    "days_vacant": 28,
+    "days_vacant": 29,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -813,7 +852,7 @@
     "last_move_out": "2026-09-15",
     "next_move_in": null,
     "available_on": "2026-11-08",
-    "days_vacant": 104,
+    "days_vacant": 105,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -826,7 +865,7 @@
     "last_move_out": "2026-08-27",
     "next_move_in": null,
     "available_on": "2026-11-30",
-    "days_vacant": 123,
+    "days_vacant": 124,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -852,7 +891,7 @@
     "last_move_out": "2026-08-25",
     "next_move_in": null,
     "available_on": "2026-11-18",
-    "days_vacant": 125,
+    "days_vacant": 126,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -865,7 +904,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-11-14",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -904,10 +943,23 @@
     "last_move_out": "2026-11-20",
     "next_move_in": null,
     "available_on": "2026-12-03",
-    "days_vacant": 38,
+    "days_vacant": 39,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
+  },
+  {
+    "property_name": "kn47 K2",
+    "unit": "B207",
+    "unit_status": "Vacant-Unrented",
+    "last_move_in": "2025-12-10",
+    "last_move_out": "2026-12-22",
+    "next_move_in": null,
+    "available_on": null,
+    "days_vacant": 7,
+    "schd_rent": "1132.00",
+    "advertised_rent": "1132.00",
+    "rent_ready": "No"
   },
   {
     "property_name": "kn47 K2",
@@ -917,7 +969,7 @@
     "last_move_out": "2026-10-19",
     "next_move_in": null,
     "available_on": "2026-12-02",
-    "days_vacant": 70,
+    "days_vacant": 71,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -930,7 +982,7 @@
     "last_move_out": "2026-10-01",
     "next_move_in": null,
     "available_on": "2026-12-03",
-    "days_vacant": 88,
+    "days_vacant": 89,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -943,7 +995,7 @@
     "last_move_out": "2026-08-02",
     "next_move_in": null,
     "available_on": "2026-11-09",
-    "days_vacant": 148,
+    "days_vacant": 149,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -956,7 +1008,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-12-11",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -969,7 +1021,7 @@
     "last_move_out": "2026-10-27",
     "next_move_in": null,
     "available_on": "2026-12-02",
-    "days_vacant": 62,
+    "days_vacant": 63,
     "schd_rent": "1132.00",
     "advertised_rent": "1132.00",
     "rent_ready": "Yes"
@@ -982,7 +1034,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-10-23",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1430.00",
     "advertised_rent": "1287.00",
     "rent_ready": "Yes"
@@ -995,9 +1047,35 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-12-18",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "1095.00",
     "advertised_rent": "1095.00",
+    "rent_ready": "Yes"
+  },
+  {
+    "property_name": "m221",
+    "unit": "5",
+    "unit_status": "Notice-Unrented",
+    "last_move_in": "2026-02-18",
+    "last_move_out": "2027-02-23",
+    "next_move_in": null,
+    "available_on": "2025-07-25",
+    "days_vacant": null,
+    "schd_rent": "1370.00",
+    "advertised_rent": "1120.00",
+    "rent_ready": "Yes"
+  },
+  {
+    "property_name": "m221",
+    "unit": "21",
+    "unit_status": "Notice-Unrented",
+    "last_move_in": "2024-06-27",
+    "last_move_out": "2026-12-31",
+    "next_move_in": null,
+    "available_on": "2024-05-10",
+    "days_vacant": null,
+    "schd_rent": "1252.00",
+    "advertised_rent": "1252.00",
     "rent_ready": "Yes"
   },
   {
@@ -1008,7 +1086,7 @@
     "last_move_out": "2026-09-06",
     "next_move_in": null,
     "available_on": "2026-11-30",
-    "days_vacant": 113,
+    "days_vacant": 114,
     "schd_rent": "1107.00",
     "advertised_rent": "1107.00",
     "rent_ready": "Yes"
@@ -1034,7 +1112,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-12-04",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "950.00",
     "advertised_rent": "950.00",
     "rent_ready": "Yes"
@@ -1047,7 +1125,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-12-04",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "942.00",
     "advertised_rent": "942.00",
     "rent_ready": "Yes"
@@ -1086,7 +1164,7 @@
     "last_move_out": "2026-07-31",
     "next_move_in": null,
     "available_on": "2026-11-08",
-    "days_vacant": 150,
+    "days_vacant": 151,
     "schd_rent": "1075.00",
     "advertised_rent": "1075.00",
     "rent_ready": "Yes"
@@ -1099,7 +1177,7 @@
     "last_move_out": "2026-08-31",
     "next_move_in": null,
     "available_on": "2026-10-12",
-    "days_vacant": 119,
+    "days_vacant": 120,
     "schd_rent": "995.00",
     "advertised_rent": "799.00",
     "rent_ready": "Yes"
@@ -1112,7 +1190,7 @@
     "last_move_out": "2026-11-07",
     "next_move_in": null,
     "available_on": "2027-01-04",
-    "days_vacant": 51,
+    "days_vacant": 52,
     "schd_rent": "1225.00",
     "advertised_rent": "1225.00",
     "rent_ready": "No"
@@ -1125,7 +1203,7 @@
     "last_move_out": "2026-07-15",
     "next_move_in": null,
     "available_on": "2027-01-01",
-    "days_vacant": 166,
+    "days_vacant": 167,
     "schd_rent": "1225.00",
     "advertised_rent": "1095.00",
     "rent_ready": "No"
@@ -1138,7 +1216,7 @@
     "last_move_out": "2026-07-28",
     "next_move_in": null,
     "available_on": "2026-10-20",
-    "days_vacant": 153,
+    "days_vacant": 154,
     "schd_rent": "1075.00",
     "advertised_rent": "895.00",
     "rent_ready": "Yes"
@@ -1151,10 +1229,10 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-11-08",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1225.00",
     "advertised_rent": "1225.00",
-    "rent_ready": "Yes"
+    "rent_ready": "No"
   },
   {
     "property_name": "o155-Oak",
@@ -1164,7 +1242,7 @@
     "last_move_out": "2026-07-17",
     "next_move_in": null,
     "available_on": "2026-11-10",
-    "days_vacant": 164,
+    "days_vacant": 165,
     "schd_rent": "895.00",
     "advertised_rent": "850.00",
     "rent_ready": "Yes"
@@ -1177,7 +1255,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-11-24",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "1340.00",
     "advertised_rent": "1245.00",
     "rent_ready": "Yes"
@@ -1190,7 +1268,7 @@
     "last_move_out": "2026-10-14",
     "next_move_in": null,
     "available_on": "2026-12-04",
-    "days_vacant": 75,
+    "days_vacant": 76,
     "schd_rent": "1340.00",
     "advertised_rent": "1245.00",
     "rent_ready": "Yes"
@@ -1202,21 +1280,21 @@
     "last_move_in": "2023-10-20",
     "last_move_out": "2026-09-30",
     "next_move_in": null,
-    "available_on": "2026-12-31",
-    "days_vacant": 89,
+    "available_on": "2026-12-28",
+    "days_vacant": 90,
     "schd_rent": "1315.00",
     "advertised_rent": "1315.00",
-    "rent_ready": "No"
+    "rent_ready": "Yes"
   },
   {
     "property_name": "p705",
     "unit": "11",
-    "unit_status": "Vacant-Unrented",
+    "unit_status": "Vacant-Rented",
     "last_move_in": "2025-11-07",
     "last_move_out": "2026-08-31",
-    "next_move_in": null,
+    "next_move_in": "2027-01-10",
     "available_on": "2026-10-09",
-    "days_vacant": 119,
+    "days_vacant": 120,
     "schd_rent": "1295.00",
     "advertised_rent": "1076.00",
     "rent_ready": "Yes"
@@ -1242,7 +1320,7 @@
     "last_move_out": "2026-06-01",
     "next_move_in": null,
     "available_on": "2026-12-11",
-    "days_vacant": 210,
+    "days_vacant": 211,
     "schd_rent": "1295.00",
     "advertised_rent": "1295.00",
     "rent_ready": "Yes"
@@ -1255,7 +1333,7 @@
     "last_move_out": "2026-07-31",
     "next_move_in": null,
     "available_on": "2026-10-15",
-    "days_vacant": 150,
+    "days_vacant": 151,
     "schd_rent": "1340.00",
     "advertised_rent": "1206.00",
     "rent_ready": "Yes"
@@ -1268,7 +1346,7 @@
     "last_move_out": "2026-12-11",
     "next_move_in": null,
     "available_on": "2026-12-16",
-    "days_vacant": 17,
+    "days_vacant": 18,
     "schd_rent": "956.00",
     "advertised_rent": "700.00",
     "rent_ready": "Yes"
@@ -1281,7 +1359,7 @@
     "last_move_out": "2026-07-27",
     "next_move_in": null,
     "available_on": "2026-12-08",
-    "days_vacant": 154,
+    "days_vacant": 155,
     "schd_rent": "956.00",
     "advertised_rent": "956.00",
     "rent_ready": "Yes"
@@ -1294,7 +1372,7 @@
     "last_move_out": "2026-10-07",
     "next_move_in": null,
     "available_on": "2026-12-17",
-    "days_vacant": 82,
+    "days_vacant": 83,
     "schd_rent": "956.00",
     "advertised_rent": "956.00",
     "rent_ready": "Yes"
@@ -1307,7 +1385,7 @@
     "last_move_out": "2026-10-01",
     "next_move_in": null,
     "available_on": "2026-11-19",
-    "days_vacant": 88,
+    "days_vacant": 89,
     "schd_rent": "956.00",
     "advertised_rent": "956.00",
     "rent_ready": "Yes"
@@ -1320,7 +1398,7 @@
     "last_move_out": "2026-08-31",
     "next_move_in": null,
     "available_on": "2026-12-01",
-    "days_vacant": 119,
+    "days_vacant": 120,
     "schd_rent": "956.00",
     "advertised_rent": "956.00",
     "rent_ready": "Yes"
@@ -1333,7 +1411,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-11-24",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "956.00",
     "advertised_rent": "956.00",
     "rent_ready": "Yes"
@@ -1346,7 +1424,7 @@
     "last_move_out": "2026-12-21",
     "next_move_in": null,
     "available_on": null,
-    "days_vacant": 7,
+    "days_vacant": 8,
     "schd_rent": "956.00",
     "advertised_rent": "956.00",
     "rent_ready": "No"
@@ -1372,7 +1450,7 @@
     "last_move_out": "2026-08-31",
     "next_move_in": null,
     "available_on": "2026-11-16",
-    "days_vacant": 119,
+    "days_vacant": 120,
     "schd_rent": "1635.00",
     "advertised_rent": "1635.00",
     "rent_ready": "Yes"
@@ -1385,7 +1463,7 @@
     "last_move_out": "2026-11-13",
     "next_move_in": null,
     "available_on": "2026-12-22",
-    "days_vacant": 45,
+    "days_vacant": 46,
     "schd_rent": "1162.00",
     "advertised_rent": "1162.00",
     "rent_ready": "Yes"
@@ -1398,7 +1476,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-12-29",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "1635.00",
     "advertised_rent": "1635.00",
     "rent_ready": "No"
@@ -1411,7 +1489,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-12-16",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "1395.00",
     "advertised_rent": "1395.00",
     "rent_ready": "Yes"
@@ -1424,7 +1502,7 @@
     "last_move_out": "2026-08-06",
     "next_move_in": null,
     "available_on": "2026-12-22",
-    "days_vacant": 144,
+    "days_vacant": 145,
     "schd_rent": "1175.00",
     "advertised_rent": "995.00",
     "rent_ready": "Yes"
@@ -1437,7 +1515,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2027-01-08",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1360.00",
     "advertised_rent": "1224.00",
     "rent_ready": "No"
@@ -1450,7 +1528,7 @@
     "last_move_out": "2026-03-31",
     "next_move_in": null,
     "available_on": "2026-04-29",
-    "days_vacant": 272,
+    "days_vacant": 273,
     "schd_rent": "1129.00",
     "advertised_rent": "799.00",
     "rent_ready": "Yes"
@@ -1476,7 +1554,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2027-01-20",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1627.00",
     "advertised_rent": "1627.00",
     "rent_ready": "No"
@@ -1502,7 +1580,7 @@
     "last_move_out": "2026-11-30",
     "next_move_in": null,
     "available_on": "2026-12-16",
-    "days_vacant": 28,
+    "days_vacant": 29,
     "schd_rent": "1627.00",
     "advertised_rent": "1627.00",
     "rent_ready": "Yes"
@@ -1515,7 +1593,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-10-28",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1195.00",
     "advertised_rent": "1195.00",
     "rent_ready": "Yes"
@@ -1528,7 +1606,7 @@
     "last_move_out": "2026-10-01",
     "next_move_in": null,
     "available_on": "2026-11-02",
-    "days_vacant": 88,
+    "days_vacant": 89,
     "schd_rent": "1423.00",
     "advertised_rent": "1423.00",
     "rent_ready": "Yes"
@@ -1541,7 +1619,7 @@
     "last_move_out": "2026-11-07",
     "next_move_in": null,
     "available_on": "2026-12-17",
-    "days_vacant": 51,
+    "days_vacant": 52,
     "schd_rent": "1627.00",
     "advertised_rent": "1495.00",
     "rent_ready": "Yes"
@@ -1554,7 +1632,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-11-23",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "1443.00",
     "advertised_rent": "1443.00",
     "rent_ready": "Yes"
@@ -1567,7 +1645,7 @@
     "last_move_out": "2026-09-16",
     "next_move_in": null,
     "available_on": "2027-01-01",
-    "days_vacant": 103,
+    "days_vacant": 104,
     "schd_rent": "850.00",
     "advertised_rent": "850.00",
     "rent_ready": "No"
@@ -1580,7 +1658,7 @@
     "last_move_out": "2026-06-10",
     "next_move_in": null,
     "available_on": "2027-01-20",
-    "days_vacant": 201,
+    "days_vacant": 202,
     "schd_rent": "850.00",
     "advertised_rent": "850.00",
     "rent_ready": "No"
@@ -1593,7 +1671,7 @@
     "last_move_out": "2026-05-31",
     "next_move_in": null,
     "available_on": "2026-12-22",
-    "days_vacant": 211,
+    "days_vacant": 212,
     "schd_rent": "850.00",
     "advertised_rent": "850.00",
     "rent_ready": "Yes"
@@ -1601,10 +1679,10 @@
   {
     "property_name": "rl21",
     "unit": "20",
-    "unit_status": "Notice-Unrented",
+    "unit_status": "Notice-Rented",
     "last_move_in": "2026-02-01",
     "last_move_out": "2027-01-31",
-    "next_move_in": null,
+    "next_move_in": "2027-03-01",
     "available_on": "2027-02-20",
     "days_vacant": null,
     "schd_rent": "850.00",
@@ -1632,7 +1710,7 @@
     "last_move_out": "2026-10-05",
     "next_move_in": null,
     "available_on": "2026-12-08",
-    "days_vacant": 84,
+    "days_vacant": 85,
     "schd_rent": "1365.00",
     "advertised_rent": "1365.00",
     "rent_ready": "Yes"
@@ -1645,7 +1723,7 @@
     "last_move_out": "2026-10-31",
     "next_move_in": null,
     "available_on": "2026-12-21",
-    "days_vacant": 58,
+    "days_vacant": 59,
     "schd_rent": "979.00",
     "advertised_rent": "979.00",
     "rent_ready": "Yes"
@@ -1671,7 +1749,7 @@
     "last_move_out": "2026-12-16",
     "next_move_in": null,
     "available_on": "2027-01-04",
-    "days_vacant": 12,
+    "days_vacant": 13,
     "schd_rent": "1295.00",
     "advertised_rent": "1295.00",
     "rent_ready": "No"
@@ -1697,7 +1775,7 @@
     "last_move_out": "2026-12-15",
     "next_move_in": null,
     "available_on": "2027-01-15",
-    "days_vacant": 13,
+    "days_vacant": 14,
     "schd_rent": "1595.00",
     "advertised_rent": "1595.00",
     "rent_ready": "No"
@@ -1710,7 +1788,7 @@
     "last_move_out": "2026-12-15",
     "next_move_in": null,
     "available_on": "2027-01-20",
-    "days_vacant": 13,
+    "days_vacant": 14,
     "schd_rent": "1775.00",
     "advertised_rent": "1775.00",
     "rent_ready": "No"
@@ -1723,7 +1801,7 @@
     "last_move_out": "2026-12-04",
     "next_move_in": null,
     "available_on": "2027-01-15",
-    "days_vacant": 24,
+    "days_vacant": 25,
     "schd_rent": "1595.00",
     "advertised_rent": "1595.00",
     "rent_ready": "No"
@@ -1736,7 +1814,7 @@
     "last_move_out": "2026-12-07",
     "next_move_in": null,
     "available_on": "2027-01-01",
-    "days_vacant": 21,
+    "days_vacant": 22,
     "schd_rent": "1795.00",
     "advertised_rent": "1795.00",
     "rent_ready": "No"
@@ -1749,7 +1827,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-11-01",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1775.00",
     "advertised_rent": "1595.00",
     "rent_ready": "Yes"
@@ -1762,7 +1840,7 @@
     "last_move_out": "2026-12-05",
     "next_move_in": "2027-01-21",
     "available_on": "2027-01-04",
-    "days_vacant": 23,
+    "days_vacant": 24,
     "schd_rent": "1475.00",
     "advertised_rent": "1475.00",
     "rent_ready": "No"
@@ -1775,7 +1853,7 @@
     "last_move_out": "2026-12-20",
     "next_move_in": null,
     "available_on": "2026-12-22",
-    "days_vacant": 8,
+    "days_vacant": 9,
     "schd_rent": "1475.00",
     "advertised_rent": "1475.00",
     "rent_ready": "Yes"
@@ -1788,7 +1866,7 @@
     "last_move_out": "2026-11-30",
     "next_move_in": null,
     "available_on": "2026-12-16",
-    "days_vacant": 28,
+    "days_vacant": 29,
     "schd_rent": "1475.00",
     "advertised_rent": "1475.00",
     "rent_ready": "Yes"
@@ -1814,7 +1892,7 @@
     "last_move_out": "2026-08-17",
     "next_move_in": null,
     "available_on": "2026-12-08",
-    "days_vacant": 133,
+    "days_vacant": 134,
     "schd_rent": "925.00",
     "advertised_rent": "799.00",
     "rent_ready": "Yes"
@@ -1826,11 +1904,11 @@
     "last_move_in": "2026-02-20",
     "last_move_out": "2026-09-18",
     "next_move_in": null,
-    "available_on": "2026-12-30",
-    "days_vacant": 101,
+    "available_on": "2026-12-28",
+    "days_vacant": 102,
     "schd_rent": "925.00",
     "advertised_rent": "799.00",
-    "rent_ready": "No"
+    "rent_ready": "Yes"
   },
   {
     "property_name": "w117",
@@ -1840,7 +1918,7 @@
     "last_move_out": "2026-06-30",
     "next_move_in": null,
     "available_on": "2026-12-08",
-    "days_vacant": 181,
+    "days_vacant": 182,
     "schd_rent": "895.00",
     "advertised_rent": "799.00",
     "rent_ready": "Yes"
@@ -1853,7 +1931,7 @@
     "last_move_out": "2026-09-14",
     "next_move_in": null,
     "available_on": "2026-12-08",
-    "days_vacant": 105,
+    "days_vacant": 106,
     "schd_rent": "895.00",
     "advertised_rent": "799.00",
     "rent_ready": "Yes"
@@ -1879,7 +1957,7 @@
     "last_move_out": "2026-09-30",
     "next_move_in": null,
     "available_on": "2026-11-08",
-    "days_vacant": 89,
+    "days_vacant": 90,
     "schd_rent": "1095.00",
     "advertised_rent": "1095.00",
     "rent_ready": "Yes"

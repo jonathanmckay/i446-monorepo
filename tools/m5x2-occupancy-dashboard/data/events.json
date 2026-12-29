@@ -10788,5 +10788,45 @@
     "unit": "3134",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-29",
+    "effective": "2027-03-01",
+    "kind": "leased",
+    "unit_id": "774",
+    "prop": "rl21",
+    "unit": "20",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-29",
+    "effective": "2027-01-10",
+    "kind": "leased",
+    "unit_id": "227",
+    "prop": "p705",
+    "unit": "11",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-29",
+    "effective": "2027-01-07",
+    "kind": "ntv",
+    "unit_id": "1362",
+    "prop": "c702",
+    "unit": "E306",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2026-12-29",
+    "effective": "2027-02-23",
+    "kind": "ntv",
+    "unit_id": "425",
+    "prop": "m221",
+    "unit": "5",
+    "tenant": null,
+    "baseline": false
   }
 ]
