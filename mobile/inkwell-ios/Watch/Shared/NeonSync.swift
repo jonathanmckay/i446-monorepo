@@ -6,7 +6,18 @@ import NeonWatchCore
 /// One fetch path for the app and the complication extension: GET /api/watch
 /// over the Funnel into the App Group store, or a short reason it failed.
 enum NeonSync {
-    static let api = DirectApi(token: WatchSecrets.token)
+    static let api: DirectApi = {
+        #if DEBUG && targetEnvironment(simulator)
+        // UI test hook (UITests/Watch, 2026-12-29): NEON_E2E_BASE points the
+        // app at UITests/fake_neg1n.py with a dummy token and an empty cache.
+        // Loopback only; compiled out of device and Release builds.
+        if let s = ProcessInfo.processInfo.environment["NEON_E2E_BASE"], let base = URL(string: s), base.host == "127.0.0.1" {
+            UserDefaults(suiteName: NeonConfig.appGroup)?.removePersistentDomain(forName: NeonConfig.appGroup)
+            return DirectApi(token: "e2e", base: base)
+        }
+        #endif
+        return DirectApi(token: WatchSecrets.token)
+    }()
     static var store: SharedStore { .shared }
 
     /// Four complications each ask for a timeline at once: one fetch serves all.

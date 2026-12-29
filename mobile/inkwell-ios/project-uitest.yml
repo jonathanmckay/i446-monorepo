@@ -6,6 +6,10 @@
 #   xcodegen generate --spec project-uitest.yml
 #   xcodebuild test -project InkwellUITest.xcodeproj -scheme janusUITests \
 #     -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath /private/tmp/janus-uitest-dd
+# Neon Watch one-swipe test (needs a watchOS Simulator runtime; fake on 5598):
+#   python3 UITests/fake_neg1n.py 5598 &
+#   xcodebuild test -project InkwellUITest.xcodeproj -scheme neonwatchUITests \
+#     -destination 'platform=watchOS Simulator,name=Apple Watch Series 11 (46mm)' -derivedDataPath /private/tmp/neonwatch-uitest-dd
 include:
   - path: project.yml
 name: InkwellUITest
@@ -16,6 +20,7 @@ targets:
     sources:
       - path: UITests
         includes: ["*.swift"]
+        excludes: ["Watch"]
     dependencies:
       - target: janus
     settings:
@@ -23,6 +28,20 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.mckay.janusUITests
         TEST_TARGET_NAME: janus
+  neonwatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: UITests/Watch
+    dependencies:
+      - target: neonwatch
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.neonwatchUITests
+        TEST_TARGET_NAME: neonwatch
+        TARGETED_DEVICE_FAMILY: "4"
 schemes:
   janusUITests:
     build:
@@ -32,3 +51,11 @@ schemes:
     test:
       targets:
         - janusUITests
+  neonwatchUITests:
+    build:
+      targets:
+        neonwatch: all
+        neonwatchUITests: [test]
+    test:
+      targets:
+        - neonwatchUITests
