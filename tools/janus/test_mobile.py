@@ -928,6 +928,50 @@ def test_edit_entry_without_tags_key_leaves_tags_alone(jm, monkeypatch):
     assert "tags" not in calls[0]
 
 
+def test_edit_entry_empty_tags_clears_the_last_tag(jm, monkeypatch):
+    """2026-12-29 (iOS edit sheet tags section): removing the last chip sends
+    an empty list, which must reach Toggl as [] rather than "leave alone"."""
+    e = _raw_entry(jm, 3, 0, 3, 30, eid=1, tags=["-2"])
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])
+    calls = []
+    monkeypatch.setattr(jm.toggl_api, "update_entry", lambda eid, **f: calls.append(f))
+    assert jm.edit_entry("1", "work", "", "", "", tags=[])["ok"]
+    assert calls[0]["tags"] == []
+
+
+def test_api_edit_tags_key_absent_keeps_present_replaces(jm, monkeypatch):
+    """The /api/edit contract the clients rely on: no "tags" key = tags not
+    sent to Toggl at all; a list (or the web's string) = the full new set."""
+    e = _raw_entry(jm, 3, 0, 3, 30, eid=1, tags=["-2", "deep"])
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])
+    calls = []
+    monkeypatch.setattr(jm.toggl_api, "update_entry", lambda eid, **f: calls.append(f))
+    c = jm.app.test_client()
+    base = {"id": "1", "desc": "work", "start": "", "end": "", "project": ""}
+    assert c.post("/api/edit", json=base).get_json()["ok"]
+    assert "tags" not in calls[-1]
+    assert c.post("/api/edit", json={**base, "tags": ["-2", "#xk20"]}).get_json()["ok"]
+    assert calls[-1]["tags"] == ["-2", "xk20"]
+    assert c.post("/api/edit", json={**base, "tags": []}).get_json()["ok"]
+    assert calls[-1]["tags"] == []
+    assert c.post("/api/edit", json={**base, "tags": ""}).get_json()["ok"]
+    assert calls[-1]["tags"] == []
+
+
+def test_edit_entry_kid_project_keeps_its_tag(jm, monkeypatch):
+    """A kid sub-project (@xk20 = xk87 + tag xk20) puts its tag back even
+    when the sheet sends none, and adds it to the kept tags when the tags
+    key is absent: the project field, not the chip, is what drops it."""
+    e = _raw_entry(jm, 3, 0, 3, 30, eid=1, tags=["-1"])
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])
+    calls = []
+    monkeypatch.setattr(jm.toggl_api, "update_entry", lambda eid, **f: calls.append(f))
+    assert jm.edit_entry("1", "math", "", "", "xk20", tags=[])["ok"]
+    assert calls[-1]["tags"] == ["xk20"]
+    assert jm.edit_entry("1", "math", "", "", "xk20")["ok"]
+    assert calls[-1]["tags"] == ["-1", "xk20"]
+
+
 def test_edit_entry_rejects_unknown_project(jm, monkeypatch):
     e = _raw_entry(jm, 3, 0, 3, 30, eid=1)
     monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])

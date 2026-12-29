@@ -89,8 +89,40 @@ Every agent brief must say: its files and what other lanes own; re-read a
 shared file right before each edit and use small exact replacements; compile
 with its OWN `-derivedDataPath /private/tmp/claude-501/dd-<lane>`; run
 CoreCheck / pytest for what it touched; never write real Excel/Neon/Todoist/
-Toggl in tests; **do not commit, deploy or restart services**; mark each
-finished task with `agent_claims.py done <todoist id>`; report per task.
+Toggl in tests; **do not commit, deploy or restart services**; run the 3b
+end-to-end check until it passes and write the proof note; report per task.
+The lead marks ✅ (`agent_claims.py done <todoist id>`) after step 4, once the
+proof line is in the description.
+
+## 3b. Validate end to end, and leave a proof note (2026-12-29)
+JM: "figure out a way to validate that the fix is in (ideally via CUA or some
+other end to end test), run that test, and keep looping until it's done", and
+the finished card must link "something I can validate at low cost". Unit tests
+passing is not validation. Every lane brief carries this section, and no task
+goes ✅ without it.
+
+| Surface | The end-to-end check |
+|---|---|
+| Web UI (`tools/janus/mobile.py`, dtd web, jmdash) | A throwaway server on a spare port with Toggl / Neon / Todoist stubbed; drive the page in headless Chrome (playwright or CDP); assert the request sent and the re-rendered page; screenshot |
+| iOS apps | Simulator build, install and launch with `xcrun simctl`, pointed at the throwaway server; reach the changed screen (XCUITest, or a launch argument that opens it on a fixture); `simctl io booted screenshot` |
+| Apple Watch | watchOS Simulator the same way; on the wrist only after `watchtf` |
+| CLI / TUI (dtd.sh, janus.py) | Run the real entry point in tmux against stubs; `tmux capture-pane` before and after |
+| A self-reported error line | Reproduce the failure in a sandbox first; the same command passes after the fix. No code cause found: the evidence (logs, timestamps) is the proof |
+
+- The check runs against the built change and observes the behaviour JM asked
+  for. It fails: fix, rerun, repeat. Report what was observed, never what
+  should happen.
+- After step 4 deploys, rerun the cheap part against the live service (a GET,
+  a screenshot of the real page) so the proof shows the shipped build.
+- A check that cannot be automated (a haptic, a notification on the wrist)
+  is named in the note as the one thing JM must try, with the exact taps.
+- **Proof note:** `~/vault/i447/proofs/YYYY-MM-DD-<slug>.md` (frontmatter, no
+  H1; screenshots in `z_asts/` as `i447--<app>--<what>-YYYY-MM-DD.png`): what
+  was asked, what changed in three lines, the steps run with observed
+  results, the screenshots, and a "check it yourself in 30s" line. Its
+  `obsidian://open?vault=vault&file=i447/proofs/<name>` link is the task's
+  proof line (`**MM-DD done:** [proof](...)`, top of the description, per
+  `g245/task-style-guide.md`), written before `agent_claims.py done`.
 
 ## 4. Integrate, commit, deploy (after ALL lanes report)
 1. Build all three apps once with one derived-data dir; run

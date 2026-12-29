@@ -217,8 +217,8 @@ struct JanusView: View {
         // Keep-top split: the new (later) piece's sheet opens after reload.
         .modifier(OpenRowSheet(store: store, target: $editTarget))
         .sheet(item: $editTarget) { r in
-            EditSheet(row: r, loadCodes: { await store.projectCodes() },
-                      onSave: { d, s, e, p in store.edit(r, desc: d, start: s, end: e, project: p) },
+            EditSheet(row: r, dayRows: store.rows, loadCodes: { await store.projectCodes() },
+                      onSave: { d, s, e, p, t in store.edit(r, desc: d, start: s, end: e, project: p, tags: t) },
                       onSplit: { mode in store.split(r, mode: mode) })
         }
         // Same question the CLI asks (lib/janus_done.py): a total or a rate.
@@ -485,8 +485,12 @@ struct OpenRowSheet: ViewModifier {
 /// Edit desc / times / project, or split the entry top / bottom.
 struct EditSheet: View {
     let row: TimelineRow
+    /// The day's rows: where the tag suggestions and server chip colours come from.
+    var dayRows: [TimelineRow] = []
     var loadCodes: () async -> [String]
-    var onSave: (String, String, String, String) -> Void
+    /// desc, start, end, project, tags (nil = tags untouched, so the request
+    /// leaves them out and the server keeps what the entry has).
+    var onSave: (String, String, String, String, [String]?) -> Void
     var onSplit: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var desc = ""
@@ -494,6 +498,67 @@ struct EditSheet: View {
     @State private var end = ""
     @State private var project = ""
     @State private var codes: [String] = []
+    @State private var tags: [String] = []
+    @State private var newTag = ""
+
+    private func addTag(_ raw: String) {
+        tags = TagEdit.adding(raw, to: tags)
+        newTag = ""
+    }
+
+    /// Current tags as chips (tap one to remove it), a field to add one, and
+    /// one-tap adds: the value and kid tags, then the day's other tags.
+    @ViewBuilder private var tagsSection: some View {
+        let known = TagEdit.knownChips(dayRows)
+        Section("tags") {
+            if tags.isEmpty {
+                Text("no tags").foregroundStyle(Theme.dim)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(tags, id: \.self) { t in
+                            let c = TagEdit.chip(t, known: known)
+                            Button { tags.removeAll { $0 == t } } label: {
+                                Text(c.text + " ✕").font(Theme.monoSmall).fontWeight(.bold)
+                                    .foregroundStyle(c.bg.isEmpty ? Theme.fg : Color(hex: c.ink, fallback: .white))
+                                    .padding(.horizontal, 7).padding(.vertical, 3)
+                                    .background(c.bg.isEmpty ? Color(white: 0.27) : Color(hex: c.bg))
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("tag-chip-" + t)
+                            .accessibilityLabel("remove tag " + t)
+                        }
+                    }
+                }
+            }
+            HStack {
+                TextField("add tag (# optional)", text: $newTag)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                    .onSubmit { addTag(newTag) }
+                    .accessibilityIdentifier("tag-add-field")
+                Button("add") { addTag(newTag) }
+                    .buttonStyle(.bordered).font(Theme.monoSmall)
+                    .disabled(TagEdit.clean(newTag).isEmpty)
+                    .accessibilityIdentifier("tag-add-button")
+            }
+            let picks = TagEdit.suggestions(current: tags, rows: dayRows)
+            if !picks.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(picks, id: \.self) { t in
+                            Button("+ " + t) { addTag(t) }
+                                .font(Theme.monoSmall).buttonStyle(.bordered).tint(Theme.dim)
+                                .accessibilityIdentifier("tag-pick-" + t)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -517,6 +582,7 @@ struct EditSheet: View {
                         }
                     }
                 }
+                tagsSection
                 Section {
                     Button("split ▲ (keep top)") { onSplit("top"); dismiss() }
                     Button("split ▼ (keep bottom)") { onSplit("bottom"); dismiss() }
@@ -529,8 +595,11 @@ struct EditSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("save") {
+                        // A tag still sitting in the field counts as added.
+                        let final = TagEdit.adding(newTag, to: tags)
                         onSave(desc.trimmingCharacters(in: .whitespaces), start.trimmingCharacters(in: .whitespaces),
-                               end.trimmingCharacters(in: .whitespaces), project)
+                               end.trimmingCharacters(in: .whitespaces), project,
+                               final == row.tags ? nil : final)
                         dismiss()
                     }
                 }
@@ -538,7 +607,7 @@ struct EditSheet: View {
         }
         .onAppear {
             desc = row.desc; start = row.start; end = row.running ? "" : row.end; project = row.project
-            codes = [row.project]
+            codes = [row.project]; tags = row.tags
         }
         .task {
             var all = await loadCodes()

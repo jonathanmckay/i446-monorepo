@@ -41,8 +41,15 @@ public enum Bodies {
         if !project.isEmpty { b["project"] = project }
         return b
     }
-    public static func edit(id: String, desc: String, start: String, end: String, project: String) -> [String: Any] {
-        ["id": id, "desc": desc, "start": start, "end": end, "project": project]
+    /// `tags` nil = the key is left out and the server keeps the entry's tags
+    /// (mobile.py edit_entry: `"tags" in b`); a list, even an empty one, is
+    /// the full new set, so [] clears them (2026-12-29, the edit sheet's
+    /// tags section).
+    public static func edit(id: String, desc: String, start: String, end: String, project: String,
+                            tags: [String]? = nil) -> [String: Any] {
+        var b: [String: Any] = ["id": id, "desc": desc, "start": start, "end": end, "project": project]
+        if let tags { b["tags"] = tags }
+        return b
     }
     public static func split(id: String, mode: String) -> [String: Any] { ["id": id, "mode": mode] }
     /// /api/delete-event. `hide_only: true` (2026-11-12: JM "swipe left should

@@ -253,6 +253,19 @@ do {
     var shortRow = tl.rows[4]; shortRow.title = "LX/JM short"; shortRow.rawTitle = "LX / JM weekly real-estate sync [in-person]"
     eq(Bodies.convertEvent(shortRow)["title"] as? String, "LX / JM weekly real-estate sync [in-person]", "convert-event sends raw_title over the displayed short")
     eq(Bodies.split(id: "1", mode: "bottom")["mode"] as? String, "bottom", "split mode")
+    // Edit tags (2026-12-29): no tags argument = no key, so the server keeps
+    // the entry's tags; a list is the full new set and [] clears them.
+    check(Bodies.edit(id: "1", desc: "a", start: "", end: "", project: "i9")["tags"] == nil, "edit omits tags when untouched")
+    eq(Bodies.edit(id: "1", desc: "a", start: "", end: "", project: "i9", tags: ["-2", "deep"])["tags"] as? [String], ["-2", "deep"], "edit carries the new tag set")
+    eq(Bodies.edit(id: "1", desc: "a", start: "", end: "", project: "i9", tags: [])["tags"] as? [String], [], "edit sends [] to clear the last tag")
+    eq(TagEdit.clean(" #-1, deep  #deep，xk20 "), ["-1", "deep", "xk20"], "typed tags: # dropped, split, deduped")
+    eq(TagEdit.clean("  # "), [], "a bare # is no tag")
+    eq(TagEdit.adding("#-2 deep", to: ["-2"]), ["-2", "deep"], "adding keeps order and skips what is there")
+    eq(TagEdit.chip("-2"), TagChip(text: "-2", bg: "#2979ff", ink: "#ffffff"), "value tag chip before the server resolves it")
+    eq(TagEdit.chip("deep"), TagChip(text: "#deep", bg: "", ink: ""), "unknown tag is dim #tag")
+    eq(TagEdit.chip("auto", known: ["auto": TagChip(text: "😈", bg: "", ink: "")]).text, "😈", "a server chip wins")
+    eq(TagEdit.knownChips(tl.rows)["-2"], TagChip(text: "-2", bg: "#2979ff", ink: "#ffffff"), "known chips read off the rows")
+    eq(Array(TagEdit.suggestions(current: ["-2"], rows: tl.rows).prefix(3)), ["-1", "-3", "xk20"], "suggestions drop the entry's own tags")
     eq(Bodies.fill(desc: "nap", start: "13:00", end: "")["end"] as? String, "", "fill open end")
     check(Bodies.fill(desc: "nap", start: "13:00", end: "")["project"] == nil, "fill omits empty project")
     eq(Bodies.fill(desc: "nap", start: "13:00", end: "", project: "hcb")["project"] as? String, "hcb", "fill carries project")
@@ -725,6 +738,18 @@ do {
     check(OptimisticEdit.removed(key: "e:1").settlesOnLite, "an entry edit is proven by the lite pass")
     check(!OptimisticEdit.removed(key: "v:ev1").settlesOnLite, "an event edit waits for the full pass")
     check(lg.settlesOnLite && st.settlesOnLite, "log / stop settle on lite")
+
+    // retagged: the entry's chips change at once; other rows are untouched.
+    let rt = OptimisticEdit.retagged(id: "1", tags: ["-2", "deep"], chips: [TagEdit.chip("-2"), TagEdit.chip("deep")])
+    let r1 = rt.apply(rows)
+    eq(r1[1].tags, ["-2", "deep"], "retagged sets the tags")
+    eq(r1[1].chips.map(\.text), ["-2", "#deep"], "…and the chips show at once")
+    eq(r1[3].tags, [], "retagged leaves other entries alone")
+    eq(rt.apply(r1), r1, "retagged is idempotent")
+    var served = r1; served[1].tagChips = [TagChip(text: "-2", bg: "#2979ff", ink: "#ffffff"), TagChip(text: "#deep", bg: "#123456", ink: "#ffffff")]
+    eq(rt.apply(served), served, "retagged keeps the server's chips once the tags match")
+    eq(OptimisticEdit.retagged(id: "1", tags: [], chips: []).apply(r1)[1].chips, [], "removing the last tag clears the chips")
+    check(rt.settlesOnLite, "a retag settles on lite")
 
     // started: the running row closes at `at`, a pending row runs.
     let sd = OptimisticEdit.started(pendingId: "pending-x", desc: "lunch", project: "xk87", at: "13:05", replacing: "2")

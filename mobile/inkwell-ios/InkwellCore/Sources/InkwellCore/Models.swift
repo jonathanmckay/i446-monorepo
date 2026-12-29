@@ -469,6 +469,62 @@ public struct TagChip: Equatable, Hashable {
     public init(text: String, bg: String, ink: String) { self.text = text; self.bg = bg; self.ink = ink }
 }
 
+/// The edit sheet's tags section (2026-12-29, JM: "add a section in time
+/// entries detail to add tags (and show current tags)"). The cleaning mirrors
+/// tools/janus/mobile.py _parse_tags, which the server applies again.
+public enum TagEdit {
+    /// Value tags, then the kid tags: the quick picks offered before any
+    /// tag seen on the day's other entries.
+    public static let quickPicks = ["-1", "-2", "-3", "xk20", "xk22", "xk26"]
+    /// mobile.py VALUE_TAG_COLORS / KID_TAG_COLORS, for a chip drawn before
+    /// the server has resolved it. Anything else is dim "#tag" until reload.
+    static let localColors: [String: (bg: String, ink: String)] = [
+        "-1": ("#00bfa5", "#ffffff"), "-2": ("#2979ff", "#ffffff"), "-3": ("#0d3b66", "#ffffff"),
+        "xk20": ("#ff9100", "#000000"), "xk22": ("#ffab40", "#000000"), "xk26": ("#ffcc80", "#000000"),
+    ]
+
+    /// Free-typed text → tags: split on commas / whitespace, a leading "#"
+    /// dropped ("#-1" is the value tag "-1"), order kept, duplicates dropped.
+    public static func clean(_ raw: String) -> [String] {
+        var out: [String] = []
+        for part in raw.split(whereSeparator: { $0 == "," || $0 == "，" || $0.isWhitespace }) {
+            var t = part.trimmingCharacters(in: .whitespaces)
+            while t.hasPrefix("#") { t.removeFirst() }
+            t = t.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty && !out.contains(t) { out.append(t) }
+        }
+        return out
+    }
+    /// `tags` with whatever `raw` names appended (once each).
+    public static func adding(_ raw: String, to tags: [String]) -> [String] {
+        var out = tags
+        for t in clean(raw) where !out.contains(t) { out.append(t) }
+        return out
+    }
+    /// The chip for one tag: the server's (from any row that carries the
+    /// tag), else the local value / kid colour, else dim "#tag".
+    public static func chip(_ tag: String, known: [String: TagChip] = [:]) -> TagChip {
+        if let c = known[tag] { return c }
+        if let c = localColors[tag.lowercased()] { return TagChip(text: tag, bg: c.bg, ink: c.ink) }
+        return TagChip(text: "#" + tag, bg: "", ink: "")
+    }
+    /// tag → server chip, read off every row whose chips line up with its tags.
+    public static func knownChips(_ rows: [TimelineRow]) -> [String: TagChip] {
+        var out: [String: TagChip] = [:]
+        for r in rows where r.isEntry && r.tags.count == r.tagChips.count {
+            for (t, c) in zip(r.tags, r.tagChips) where out[t] == nil { out[t] = c }
+        }
+        return out
+    }
+    /// Tags offered as one-tap adds: the quick picks, then the day's other
+    /// tags in order of first appearance, minus what the entry already has.
+    public static func suggestions(current: [String], rows: [TimelineRow]) -> [String] {
+        var out = quickPicks
+        for r in rows where r.isEntry { for t in r.tags where !out.contains(t) { out.append(t) } }
+        return out.filter { !current.contains($0) }
+    }
+}
+
 public struct Timeline: Equatable {
     public let rows: [TimelineRow]
     public let trackedMin: Int
@@ -646,6 +702,8 @@ public enum OptimisticEdit: Equatable {
     case stopped(id: String, at: String)
     /// Delete / hide: the row with this `listKey` leaves.
     case removed(key: String)
+    /// /api/edit with a new tag set: the entry's chips change at once.
+    case retagged(id: String, tags: [String], chips: [TagChip])
 
     /// A lite payload can prove an edit to a Toggl entry, never one to a
     /// calendar event (the lite pass has no events; the client carries the
@@ -686,6 +744,12 @@ public enum OptimisticEdit: Equatable {
             }
         case .removed(let key):
             return rows.filter { $0.listKey != key }
+        case .retagged(let id, let tags, let chips):
+            // A row already carrying this set keeps the server's own chips.
+            return rows.map { r in
+                guard r.isEntry, r.id == id, r.tags != tags else { return r }
+                var y = r; y.tags = tags; y.tagChips = chips; return y
+            }
         case .started(let pendingId, let desc, let project, let at, let replacing):
             // Already there: the placeholder itself, or the real Toggl entry
             // (a running entry that is not the one this start replaced; no

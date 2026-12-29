@@ -539,10 +539,16 @@ final class JanusStore: ObservableObject {
             offline: end.isEmpty ? nil : "fill \(desc)", edit: started) { d in
             d.bool("running") ? "▶ started" + (d.string("project").isEmpty ? "" : " → " + d.string("project")) + " ✓" : "saved ✓" }
     }
-    func edit(_ r: TimelineRow, desc: String, start: String, end: String, project: String) {
+    /// `tags` nil = the sheet left them alone (the body carries no tags key
+    /// and the server keeps them); a list is the full new set, drawn on the
+    /// row at once (2026-12-29).
+    func edit(_ r: TimelineRow, desc: String, start: String, end: String, project: String,
+              tags: [String]? = nil) {
         if start != r.start || end != (r.running ? "" : r.end) { requestDefaultScroll() }
-        act("/api/edit", dated(Bodies.edit(id: r.id, desc: desc, start: start, end: end, project: project)),
-            offline: "edit \(desc)") { _ in "edited ✓" }
+        let known = TagEdit.knownChips(rows)
+        act("/api/edit", dated(Bodies.edit(id: r.id, desc: desc, start: start, end: end, project: project, tags: tags)),
+            offline: "edit \(desc)",
+            edit: tags.map { t in .retagged(id: r.id, tags: t, chips: t.map { TagEdit.chip($0, known: known) }) }) { _ in "edited ✓" }
     }
     /// Resume an entry (janus full left-swipe): start a fresh ongoing Toggl
     /// timer carrying the same description + project. There is no dedicated
