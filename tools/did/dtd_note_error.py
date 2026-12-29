@@ -23,7 +23,10 @@ inbox (dtd-events.tsv held 22 failed completions on 12-17).
 Not errors, never noted: a cancel, a mistyped defer target, an unreachable
 host (the claim is kept and retried), a completion did-fast will auto-retry
 (only the give-up is an error), a form closed with ctrl-c, and /1hcme's 0l
-gate (it exits 1 on purpose).
+gate (it exits 1 on purpose). Nor is a defer whose first read of the task
+never reached Todoist (DNS, no route, connection refused): defer-fast had
+already retried, nothing was written, the task is back on the list, the header
+says why and the record log keeps it.
 
 DTD_ERROR_NOTES points the write at another file (tests).
 """
@@ -49,6 +52,18 @@ NOT_A_BUG = re.compile(
     r"✗ cancel|invalid defer target|\(cancelled\)|Ix unreachable, claim kept"
     r"|\(did-fast exit \d+, no output\)|did-fast exit \d+; will retry"   # auto-retried
     r"|exited 130\b|1hcme\.py exited 1\b", re.I)
+# The network was away, not a dtd bug (12-29 11:03: Straylight's tailscale
+# watchdog was restarting Tailscale, which owns the system resolver, for 100s
+# after a wake; one defer in that window became a bug report and an agent run).
+# Same causes janus stopped noting for its polls on 12-24 (_NET_TRANSIENT in
+# tools/tg/janus.py). Only the opening GET ("task id X fetch failed") and only
+# urllib's connect-phase wrapper ("<urlopen error"): a status from Todoist, or
+# a failure after the reschedule started, is still noted.
+NET_BLIP = re.compile(
+    r"\? defer failed.*\bfetch failed: <urlopen error [^>]*(?:"
+    r"nodename nor servname|Name or service not known"
+    r"|Temporary failure in name resolution|Network is (?:unreachable|down)"
+    r"|No route to host|Connection refused|timed out)", re.I)
 # (pattern, class). First hit wins; group 1, when present, joins the context.
 CLASSES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"✗ gave up (?:on (.*?) )?after \d+ retries(?:: (.*))?"), "✗ completion gave up after retries"),
@@ -74,7 +89,7 @@ def clean(text: str) -> str:
 
 def is_error(text: str) -> bool:
     t = clean(text)
-    return bool(FAIL.search(t)) and not NOT_A_BUG.search(t)
+    return bool(FAIL.search(t)) and not NOT_A_BUG.search(t) and not NET_BLIP.search(t)
 
 
 def classify(text: str) -> tuple[str, str]:

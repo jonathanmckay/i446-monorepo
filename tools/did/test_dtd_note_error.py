@@ -58,3 +58,41 @@ def test_cli_writes_one_line_to_the_given_notes_file(tmp_path):
     lines = notes.read_text().splitlines()
     assert len(lines) == 2, lines
     assert lines[1].startswith("dtd error ") and lines[1].endswith(": ✗ completion gave up after retries  (call mom)")
+
+
+_DNS = ("? defer failed: xk26 (restored to list) — task id 6h7FMGjMGMRXXrmw fetch failed: "
+        "<urlopen error [Errno 8] nodename nor servname provided, or not known>")
+
+
+def test_a_defer_that_never_reached_todoist_is_not_a_bug():
+    """12-29 11:03: Tailscale (the system resolver) was mid-restart; the defer
+    failed on DNS after its retries, the task went back on the list, and the
+    line dtd filed in new-notes cost an agent run to find no bug."""
+    for cause in ["[Errno 8] nodename nor servname provided, or not known",
+                  "[Errno -2] Name or service not known", "[Errno 51] Network is unreachable",
+                  "[Errno 65] No route to host", "[Errno 61] Connection refused", "timed out"]:
+        t = f"? defer failed: xk26 (restored to list) — task id 6h7F fetch failed: <urlopen error {cause}>"
+        assert not ne.is_error(t), t
+    assert not ne.is_error("\x1b[33m" + _DNS + "\x1b[0m")
+    # Todoist answered, or the failure came after the reschedule began: still a report.
+    for t in ["? defer failed: xk26 (restored to list) — task id 6h7F fetch failed: HTTP Error 500: Internal Server Error",
+              "? defer failed: xk26 (restored to list) — task id 6h7F not found",
+              "? defer failed: xk26 (restored to list) — <urlopen error [Errno 8] nodename nor servname provided, or not known>",
+              "? defer failed: xk26 (restored to list) — The read operation timed out",
+              "? defer failed: xk26 (restored to list)",
+              "? delete failed (<urlopen error [Errno 8] nodename nor servname provided, or not known>)"]:
+        assert ne.is_error(t), t
+
+
+def test_cli_writes_nothing_for_a_dns_failed_defer(tmp_path):
+    notes = tmp_path / "new-notes.md"
+    notes.write_text("note: header\n")
+    env = dict(os.environ, DTD_ERROR_NOTES=str(notes), XDG_STATE_HOME=str(tmp_path / "state"),
+               DTD_EVENTS=str(tmp_path / "none.tsv"))
+    run = lambda *a: subprocess.run([sys.executable, str(HERE / "dtd_note_error.py"), *a], env=env, timeout=20)  # noqa: E731
+    assert run("--dtd-id", "T1", _DNS).returncode == 0
+    assert notes.read_text() == "note: header\n"
+    run("--dtd-id", "T1", _DNS.replace("<urlopen error [Errno 8] nodename nor servname provided, or not known>",
+                                       "HTTP Error 500: Internal Server Error"))
+    lines = notes.read_text().splitlines()
+    assert len(lines) == 2 and ": ? defer failed  (" in lines[1], lines
