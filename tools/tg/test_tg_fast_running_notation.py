@@ -152,16 +152,67 @@ def test_tag_after_the_time_keeps_the_time(monkeypatch, text, want):
     assert calls == [want], (text, calls)
 
 
-# ── 中文 names its kid or nothing is created (6jGjVHcR6cf4fP36, 2026-12-29) ──
+# ── 中文 with no kid: created, then a warning (6jGjVHcR6cf4fP36, 2026-12-29) ──
+# A refusal for one day. JM 2026-12-29: "make this a warning that comes into
+# new-notes rather than a blocking error, and wherever I input it there
+# should be a dismissable dialog".
+
+def _zh(monkeypatch, tmp_path, out="Started: 中文 → xk87 [id:55]"):
+    import error_notes
+    mod, calls = _mod(monkeypatch)
+    for fn in ("cmd_backdated", "cmd_start", "cmd_create_range"):
+        monkeypatch.setattr(mod, fn, lambda *a, _fn=fn: calls.append(_fn) or out)
+    notes = tmp_path / "new-notes.md"
+    monkeypatch.setattr(error_notes, "NEW_NOTES", notes)
+    monkeypatch.setattr(error_notes, "STATE", tmp_path / "error-notes.json")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    monkeypatch.delenv("JM_KID_DIALOG", raising=False)
+    return mod, calls, notes
+
 
 @pytest.mark.parametrize("text", [
-    "中文", "中文 835-", "835- 中文", "中文 0900-0930", "中文 20", "中文 @xk87", "中文 #xk26", "中文 #-1",
+    "中文", "中文 835-", "835- 中文", "中文 0900-0930", "中文 @xk87", "中文 #xk26", "中文 #-1",
 ])
-def test_zhongwen_without_theo_or_ren_is_refused(monkeypatch, text):
-    mod, calls = _mod(monkeypatch)
+def test_zhongwen_without_a_kid_is_created_and_noted(monkeypatch, tmp_path, text):
+    mod, calls, notes = _zh(monkeypatch, tmp_path)
     out = mod._process_entry(text)
-    assert out == "err: 中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)", (text, out)
-    assert calls == []
+    assert len(calls) == 1, (text, calls)                       # created, not refused
+    assert out.startswith("Started: 中文") and "no kid tag" in out and "new-notes" in out
+    line, = notes.read_text().splitlines()
+    assert line.startswith("janus needs you ") and "中文" in line and "#xk20 (Theo) or #xk22 (Ren)" in line
+    assert not (tmp_path / "jm" / "zhongwen-pending.json").exists()
+
+
+def test_zhongwen_for_a_caller_with_a_dialog_marks_the_line_and_holds_the_note(monkeypatch, tmp_path):
+    import json
+    import janus_done
+    mod, calls, notes = _zh(monkeypatch, tmp_path)
+    monkeypatch.setenv("JM_KID_DIALOG", "1")
+    out = mod._process_entry("中文")
+    assert janus_done.ZHONGWEN_MARK_RE.search(out).group(1) == "55"
+    assert out.endswith("[kid:55]") and not notes.exists()
+    assert list(json.loads((tmp_path / "jm" / "zhongwen-pending.json").read_text())) == ["55"]
+    # Nobody answers: the next tg-fast run after the grace writes the note.
+    assert janus_done.zhongwen_sweep() == 0 and not notes.exists()
+    monkeypatch.setattr(janus_done, "ZHONGWEN_GRACE", 0.0)
+    mod._process_entry("lego")
+    assert "中文" in notes.read_text() and len(notes.read_text().splitlines()) == 1
+
+
+def test_zhongwen_that_was_not_created_says_nothing(monkeypatch, tmp_path):
+    mod, calls, notes = _zh(monkeypatch, tmp_path, out="err: AM overwrite")
+    assert mod._process_entry("中文 0900-0930") == "err: AM overwrite"
+    assert not notes.exists()
+
+
+def test_two_untagged_zhongwen_are_two_notes(monkeypatch, tmp_path):
+    """error_notes folds digits, so a second 中文 used to be 'the same line'."""
+    import janus_done
+    mod, calls, notes = _zh(monkeypatch, tmp_path)
+    stamps = iter(["12-29 16:35 (中文)", "12-29 17:40 (中文)"])
+    monkeypatch.setattr(janus_done, "zhongwen_stamp", lambda what="": next(stamps))
+    mod._process_entry("中文"); mod._process_entry("中文")
+    assert len(notes.read_text().splitlines()) == 2
 
 
 @pytest.mark.parametrize("text,want", [

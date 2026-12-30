@@ -61,7 +61,7 @@ DID_FAST = str(Path.home() / "i446-monorepo/tools/did/did-fast.py")
 import sys as _sys; _sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib")); import state_paths as _sp
 TASK_QUEUE = str(_sp.TASK_QUEUE)
 import time_shorthand  # noqa: E402  (lib/: the "835-" running-entry grammar)
-import janus_done  # noqa: E402  (lib/: 中文 needs a kid tag, shared with mobile.py)
+import janus_done  # noqa: E402  (lib/: the 中文 kid-tag warning, shared with mobile.py)
 JANUS_PID = Path.home() / ".cache" / "janus.pid"
 
 # ── Shortcode table ──────────────────────────────────────────────────────────
@@ -285,6 +285,7 @@ def _strip_tag_tokens(s: str) -> str:
 
 
 _INFERRED = ""  # project the last infer=True resolve() guessed (for the output line)
+_KID_WARN = False  # the last infer=True resolve() saw a 中文 with no kid (lib/janus_done)
 
 
 class EntryRefused(Exception):
@@ -306,7 +307,7 @@ def _infer_project(desc: str) -> str:
 def resolve(raw: str, infer: bool = False):
     """Return (description, project, tags). infer=True (new entries only, via
     _process_entry) asks project_infer when nothing else gave a project."""
-    global _INFERRED
+    global _INFERRED, _KID_WARN
     desc = raw.strip()
     project = ""
     tags = []
@@ -364,9 +365,10 @@ def resolve(raw: str, infer: bool = False):
 
     if inferred:
         _INFERRED = project
-    # New entries only: 中文 names its kid or nothing is created (2026-12-29).
+    # New entries only: 中文 with no kid is created all the same, and
+    # _process_entry warns about it (a refusal for one day, 2026-12-29).
     if infer and janus_done.zhongwen_missing_kid(desc, project, tags):
-        raise EntryRefused(janus_done.ZHONGWEN_KID_ERROR)
+        _KID_WARN = True
     return desc, project, tags
 
 
@@ -706,15 +708,34 @@ def _process_entry(raw: str) -> str:
     """_process_entry_inner plus an "→ code (inferred)" note on the last
     output line when the project was inferred (the CLI and the phone toast
     both show the last line)."""
-    global _INFERRED
+    global _INFERRED, _KID_WARN
     _INFERRED = ""
+    _KID_WARN = False
+    janus_done.zhongwen_sweep()
     try:
         out = _process_entry_inner(raw)
     except EntryRefused as e:
         return f"err: {e}"
     if _INFERRED and out and not out.startswith("err"):
         out = f"{out} → {_INFERRED} (inferred)"
+    if _KID_WARN:
+        out = _kid_warning(raw, out)
     return out
+
+
+def _kid_warning(raw: str, out: str) -> str:
+    """An untagged 中文 was created (its id is in the output; no id, nothing
+    was created and nothing is said). A caller that will ask "which kid?"
+    ($JM_KID_DIALOG=1: desktop janus, mobile.py) gets the marker and the note
+    waits for its answer; anyone else gets the new-notes line now."""
+    ids = re.findall(r"\[id:(\d+)\]", out or "")
+    if not ids or (out or "").startswith("err"):
+        return out
+    if os.environ.get("JM_KID_DIALOG") == "1":
+        janus_done.zhongwen_pending_add(ids[-1], raw)
+        return f"{out} {janus_done.ZHONGWEN_MARK} [kid:{ids[-1]}]"
+    janus_done.zhongwen_note(janus_done.zhongwen_stamp(raw))
+    return f"{out} ⚠ 中文 has no kid tag: add #xk20 (Theo) or #xk22 (Ren) · noted in new-notes"
 
 
 def _process_entry_inner(raw: str) -> str:

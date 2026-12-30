@@ -1,3 +1,4 @@
+import pytest
 """2026-11-05 (JM): xk20 / xk22 / xk26 are sub-projects of xk87. The Toggl
 entry stays xk87 (+ a kid tag); logging it credits the kid's own 0n column
 ("@xk20" to did-fast), never the general xk87 0分!X, and never both.
@@ -105,34 +106,102 @@ def test_nickname_gap_fill_files_under_xk87_with_kid_tag(jm, monkeypatch):
     assert calls == {"desc": "熙熙", "pid": jm.PROJECT_MAP["xk87"], "tags": ["xk26"]}
 
 
-def test_fill_gap_refuses_zhongwen_without_theo_or_ren(jm, monkeypatch):
-    """JM 2026-12-28: "we should make it so that 中文 requires a tag of xk20,
-    xk22". The add dialog creates nothing until a kid is named, as a tag or
-    as the project code (lib/janus_done.zhongwen_missing_kid, same as tg-fast)."""
+@pytest.fixture
+def zh(jm, monkeypatch, tmp_path):
+    """new-notes, its gate and the pending file in a tmp dir; fake creates."""
+    import error_notes
+    notes = tmp_path / "new-notes.md"
+    monkeypatch.setattr(error_notes, "NEW_NOTES", notes)
+    monkeypatch.setattr(error_notes, "STATE", tmp_path / "error-notes.json")
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
     made = []
-    monkeypatch.setattr(jm.toggl_api, "create_entry", lambda *a, **k: made.append((a, k)) or {"id": 1})
-    monkeypatch.setattr(jm.toggl_api, "start_timer", lambda *a, **k: made.append((a, k)) or {"id": 2})
-    for kw in ({}, {"tags": ["-1"]}, {"project": "xk87"}, {"tags": ["xk26"]}):
-        r = jm.fill_gap("中文", "16:00", "16:30", **kw)
-        assert r == {"ok": False, "error": "中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)"}, kw
-    assert not jm.fill_gap("中文", "", "")["ok"]          # start-now form
-    assert made == []
-    assert jm.fill_gap("中文", "16:00", "16:30", tags="#xk22")["ok"]
-    assert made[-1][1]["tags"] == ["xk22"]
-    assert jm.fill_gap("中文", "16:00", "16:30", project="xk20")["ok"]
-    assert made[-1][1]["tags"] == ["xk20"]
-    assert jm.fill_gap("math", "16:00", "16:30")["ok"]   # the rule is 中文 only
+    monkeypatch.setattr(jm.toggl_api, "create_entry", lambda *a, **k: made.append((a, k)) or {"id": 71})
+    monkeypatch.setattr(jm.toggl_api, "start_timer", lambda *a, **k: made.append((a, k)) or {"id": 72})
+    return made, notes
+
+
+def test_fill_gap_creates_zhongwen_without_a_kid_and_notes_it(jm, zh):
+    """JM 2026-12-29: "make this a warning that comes into new-notes rather
+    than a blocking error". A caller with no dialog (an older iOS build, a
+    queued offline write) gets the entry and the new-notes line."""
+    made, notes = zh
+    r = jm.fill_gap("中文", "16:00", "16:30")
+    assert r["ok"] and "kid_warn" not in r and "new-notes" in r["warning"]
+    assert len(made) == 1
+    line, = notes.read_text().splitlines()
+    assert line.startswith("janus needs you ") and "16:00-16:30" in line and "#xk20 (Theo)" in line
+    assert jm.fill_gap("中文", "", "")["ok"] and len(made) == 2          # start-now form
+    # A kid named: no warning at all.
+    for kw in ({"tags": "#xk22"}, {"project": "xk20"}):
+        r = jm.fill_gap("中文", "17:00", "17:30", **kw)
+        assert r["ok"] and "warning" not in r and "kid_warn" not in r
+    assert "warning" not in jm.fill_gap("math", "16:00", "16:30")      # 中文 only
+    assert len(notes.read_text().splitlines()) == 2
+
+
+def test_fill_gap_for_a_client_with_a_dialog_asks_and_holds_the_note(jm, zh, monkeypatch):
+    made, notes = zh
+    r = jm.fill_gap("中文", "16:00", "16:30", tags=["xk26"], kid_ask=True)   # Rori is not a 中文 kid
+    assert r["ok"] and r["kid_warn"]["id"] == "71" and "Theo" in r["kid_warn"]["prompt"]
+    assert [k["code"] for k in r["kid_warn"]["kids"]] == ["xk20", "xk22"]
+    assert not notes.exists()
+    # Theo: the tag is added to what the entry has, and no note is ever written.
+    updates = []
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **k: [{"id": 71, "description": "中文", "tags": ["xk26"]}])
+    monkeypatch.setattr(jm.toggl_api, "update_entry", lambda eid, **f: updates.append((eid, f)))
+    assert jm.kid_tag("71", "xk20") == {"ok": True, "msg": "中文 → #xk20 (Theo)"}
+    assert updates == [(71, {"tags": ["xk26", "xk20"]})]
+    monkeypatch.setattr(jm.janus_done, "ZHONGWEN_GRACE", 0.0)
+    assert jm.janus_done.zhongwen_sweep() == 0 and not notes.exists()
+
+
+def test_dismissing_the_dialog_writes_the_note_and_so_does_silence(jm, zh, monkeypatch):
+    made, notes = zh
+    jm.fill_gap("中文", "16:00", "16:30", kid_ask=True)
+    assert jm.kid_tag("71", None)["ok"]
+    assert len(notes.read_text().splitlines()) == 1
+    assert jm.kid_tag("71", None)["ok"] and len(notes.read_text().splitlines()) == 1   # once
+    # Page closed before any answer: the grace runs out, the note is written.
+    jm.fill_gap("中文", "", "", kid_ask=True)
+    assert jm.janus_done.zhongwen_sweep() == 0
+    monkeypatch.setattr(jm.janus_done, "ZHONGWEN_GRACE", 0.0)
+    assert jm.janus_done.zhongwen_sweep() == 1 and len(notes.read_text().splitlines()) == 2
+
+
+def test_a_pick_that_cannot_be_applied_says_so_and_notes(jm, zh, monkeypatch):
+    made, notes = zh
+    jm.fill_gap("中文", "16:00", "16:30", kid_ask=True)
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **k: [])     # replaced since
+    r = jm.kid_tag("71", "xk22")
+    assert not r["ok"] and "not tagged" in r["error"]
+    assert len(notes.read_text().splitlines()) == 1
+    assert not jm.kid_tag("71", "xk26")["ok"]                           # Rori is not offered
+
+
+def test_command_bar_passes_the_marker_on_as_kid_warn(jm, monkeypatch):
+    seen = {}
+
+    class P:
+        returncode = 0
+        stdout = "Started: 中文 → xk87 [id:9] ⚠ 中文: no kid tag [kid:9]\n"
+        stderr = ""
+    monkeypatch.setattr(jm.subprocess, "run", lambda *a, **k: seen.update(env=k.get("env")) or P())
+    r = jm._run_tg_cmd("中文", kid_ask=True)
+    assert seen["env"]["JM_KID_DIALOG"] == "1"
+    assert r["ok"] and r["msg"] == "Started: 中文 → xk87 [id:9]" and r["kid_warn"]["id"] == "9"
+    jm._run_tg_cmd("中文")
+    assert seen["env"] is None                                           # tg-fast notes it itself
 
 
 def test_run_command_reports_a_tg_fast_refusal_as_an_error(jm, monkeypatch):
     """tg-fast prints "err: ..." and exits 0. The command bar used to show
-    that as success ("err: 中文 needs a kid tag ... ✓", headless Chrome
-    2026-12-29) and clear the typed text."""
+    that as success ("err: ... ✓", headless Chrome 2026-12-29) and clear the
+    typed text."""
     class P:
         returncode = 0
-        stdout = "err: 中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)\n"
+        stdout = "err: tg-fast could not reach Toggl\n"
         stderr = ""
     monkeypatch.setattr(jm.subprocess, "run", lambda *a, **k: P())
-    assert jm._run_tg_cmd("中文") == {"ok": False, "error": "中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)"}
+    assert jm._run_tg_cmd("lego") == {"ok": False, "error": "tg-fast could not reach Toggl"}
     P.stdout = "Started: lego → xk87 [id:1]\n"
     assert jm._run_tg_cmd("lego") == {"ok": True, "msg": "Started: lego → xk87 [id:1]"}

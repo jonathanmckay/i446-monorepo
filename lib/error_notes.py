@@ -50,15 +50,18 @@ def _one(text, cap: int) -> str:
 
 
 def note(label: str, msg: str, context: str = "", *, notes: Path | None = None,
-         state: Path | None = None, now: float | None = None) -> bool:
-    """Append the failure. True when a line was written."""
+         state: Path | None = None, now: float | None = None, exact: bool = False) -> bool:
+    """Append the failure. True when a line was written. `exact` (2026-12-29):
+    the message is about one thing (it names an entry and a time), so only a
+    byte-identical message is a repeat; digits are not folded."""
     try:
         notes, state = notes or NEW_NOTES, state or STATE
         now = time.time() if now is None else now
         msg = _one(msg, MSG_CAP)
         if not msg:
             return False
-        k = label + "|" + key(msg)
+        same = (lambda t: t) if exact else key
+        k = label + "|" + same(msg)
         # Several dtds run at once: one writer at a time through both gates.
         state.parent.mkdir(parents=True, exist_ok=True)
         lock = open(state.with_suffix(".lock"), "w")
@@ -73,7 +76,7 @@ def note(label: str, msg: str, context: str = "", *, notes: Path | None = None,
         rx = _line_re(label)
         for ln in old.splitlines():
             m = rx.match(ln)
-            if m and key(m.group(1)) == key(msg):
+            if m and same(m.group(1)) == same(msg):
                 return False
         seen = {a: b for a, b in seen.items() if now - float(b or 0) < 7 * 86400}
         seen[k] = now

@@ -125,14 +125,27 @@ def kid_from_answer(text) -> str | None:
     return next((k for k, alts in _KID_ANSWERS.items() if t in alts), None)
 
 
-# 中文 is a lesson with Theo or Ren and is never logged without saying which
-# (JM 2026-12-28: "we should make it so that 中文 requires a tag of xk20,
-# xk22"). Checked where an entry is created: tg-fast (desktop janus's typed
-# line, /tg, the phone's command bar) and mobile.py fill_gap (the add
-# dialog). needs_kid() above still asks at /done for an entry that got its
-# name some other way (an edit, a calendar event).
+# 中文 is a lesson with Theo or Ren (JM 2026-12-28: "we should make it so that
+# 中文 requires a tag of xk20, xk22"). It was a refusal for a day; JM
+# 2026-12-29: "make this a warning that comes into new-notes rather than a
+# blocking error, and wherever I input it there should be a dismissable
+# dialog". So the entry is always created. Where it is created (tg-fast:
+# desktop janus's typed line, /tg, the phone's command bar; mobile.py
+# fill_gap: the add dialog) the untagged one is either noted in new-notes at
+# once (a caller with no dialog) or parked as pending while the client asks
+# "which kid?". A pick tags the entry; a dismissal, or ZHONGWEN_GRACE seconds
+# with no answer (page closed, janus restarted, marker lost in a multi-part
+# command), writes the note. needs_kid() above still asks at /done.
 ZHONGWEN_KIDS = ("xk20", "xk22")
-ZHONGWEN_KID_ERROR = "中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)"
+ZHONGWEN_KID_PROMPT = "中文 has no kid tag. Which kid? 20 Theo · 22 Ren"
+# Ends a tg-fast output line for a client that said it will ask
+# ($JM_KID_DIALOG=1), followed by " [kid:<entry id>]".
+ZHONGWEN_MARK = "⚠ 中文: no kid tag"
+ZHONGWEN_MARK_RE = re.compile(r"\s*" + re.escape(ZHONGWEN_MARK) + r" \[kid:(\d+)\]")
+# /notes leaves a "janus needs you" line for JM; "janus error" would be filed
+# as a bug for an agent to fix (skills/claude-skills/notes, Step 1a).
+ZHONGWEN_NOTE_LABEL = "janus needs you"
+ZHONGWEN_GRACE = 600.0
 
 
 def zhongwen_missing_kid(desc: str | None, code: str | None, tags) -> bool:
@@ -143,6 +156,129 @@ def zhongwen_missing_kid(desc: str | None, code: str | None, tags) -> bool:
         return False
     named = {str(t).lower().lstrip("#") for t in (tags or [])} | {(code or "").lower().lstrip("@")}
     return not (named & set(ZHONGWEN_KIDS))
+
+
+def zhongwen_kid_from_answer(text) -> str | None:
+    """"20" / "theo" / "xk22" ... → the kid, Theo or Ren only; else None."""
+    kid = kid_from_answer(text)
+    return kid if kid in ZHONGWEN_KIDS else None
+
+
+def _zh_pending_path():
+    from pathlib import Path
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "jm" / "zhongwen-pending.json"
+
+
+def _zh_pending(change: Callable[[dict], object]):
+    """Run change(pending) under a lock and save. pending: {entry id: {"what", "at"}}."""
+    import fcntl
+    import json
+    path = _zh_pending_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_suffix(".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            data = json.loads(path.read_text())
+        except (OSError, ValueError):
+            data = {}
+        before = json.dumps(data, sort_keys=True)
+        out = change(data)
+        if json.dumps(data, sort_keys=True) != before:
+            tmp = path.with_suffix(".tmp%d" % os.getpid())
+            tmp.write_text(json.dumps(data, ensure_ascii=False))
+            tmp.replace(path)
+        return out
+
+
+def zhongwen_stamp(what: str = "") -> str:
+    """What the note says about one untagged entry: when it was logged and,
+    if known, what was typed."""
+    import datetime as _dt
+    what = " ".join(str(what or "").split())
+    return f"{_dt.datetime.now():%m-%d %H:%M}" + (f" ({what})" if what else "")
+
+
+def zhongwen_note(stamp: str) -> bool:
+    """The new-notes line for one untagged 中文. Never raises."""
+    try:
+        import error_notes
+        return error_notes.note(
+            ZHONGWEN_NOTE_LABEL,
+            f"中文 logged {stamp} has no kid tag: add #xk20 (Theo) or #xk22 (Ren) to the entry",
+            exact=True)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def zhongwen_pending_add(entry_id, what: str = "") -> None:
+    """A client is about to ask which kid: hold the note until it answers."""
+    import time
+    try:
+        _zh_pending(lambda d: d.__setitem__(str(entry_id), {"stamp": zhongwen_stamp(what), "at": time.time()}))
+    except Exception:  # noqa: BLE001 - the hold failed: say it now
+        zhongwen_note(zhongwen_stamp(what))
+
+
+def zhongwen_dismiss(entry_id) -> bool:
+    """The dialog was dismissed: write the note now. False if nothing was pending."""
+    try:
+        rec = _zh_pending(lambda d: d.pop(str(entry_id), None))
+    except Exception:  # noqa: BLE001
+        rec = None
+    if not rec:
+        return False
+    zhongwen_note(rec.get("stamp") or zhongwen_stamp())
+    return True
+
+
+def zhongwen_sweep(now: float | None = None) -> int:
+    """Note every question nobody answered within ZHONGWEN_GRACE. Cheap when
+    nothing is pending (one stat); called by tg-fast, mobile.py and janus."""
+    import time
+    try:
+        if not _zh_pending_path().exists():
+            return 0
+        now = time.time() if now is None else now
+
+        def take(d):
+            old = [k for k, v in d.items() if now - float((v or {}).get("at") or 0) >= ZHONGWEN_GRACE]
+            return [d.pop(k) for k in old]
+        due = _zh_pending(take)
+    except Exception:  # noqa: BLE001
+        return 0
+    for rec in due:
+        zhongwen_note((rec or {}).get("stamp") or zhongwen_stamp())
+    return len(due)
+
+
+def zhongwen_tag(entry_id, kid: str, api=None) -> tuple[bool, str]:
+    """Add the kid tag to the entry the dialog was about → (ok, line to show).
+    By id only: an entry that was since replaced is left alone, and its note
+    is written, since the question can no longer be answered here."""
+    kid = zhongwen_kid_from_answer(kid)
+    if not kid or not entry_id:
+        return False, "not a 中文 kid (20 Theo / 22 Ren)"
+    try:
+        if api is None:
+            from mcp.toggl_server import toggl_api as api  # type: ignore
+        import datetime as _dt
+        today = _dt.date.today()
+        entries = api.get_entries(start_date=(today - _dt.timedelta(days=2)).isoformat(),
+                                  end_date=(today + _dt.timedelta(days=2)).isoformat()) or []
+        e = next((x for x in entries if str(x.get("id")) == str(entry_id)), None)
+        if e is None:
+            raise LookupError("entry not found (changed elsewhere)")
+        tags = [str(t) for t in (e.get("tags") or [])]
+        if kid not in [t.lower() for t in tags]:
+            api.update_entry(e["id"], tags=tags + [kid])
+    except Exception as exc:  # noqa: BLE001
+        zhongwen_dismiss(entry_id)
+        return False, f"err: 中文 not tagged ({str(exc)[:120]}) · noted in new-notes"
+    try:
+        _zh_pending(lambda d: d.pop(str(entry_id), None))
+    except Exception:  # noqa: BLE001
+        pass
+    return True, f"中文 → #{kid} ({'Theo' if kid == 'xk20' else 'Ren'})"
 
 # did-fast's own watchdog (default 120s, sized for dtd's worker) exits it mid-run,
 # whatever the caller's timeout says. Janus runs it off the UI, so a slow Excel

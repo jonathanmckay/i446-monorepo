@@ -1597,9 +1597,10 @@ def _hhmm_parts(s: str) -> tuple[int, int]:
 
 def fill_gap(desc: str, start_hhmm: str, end_hhmm: str,
              tags: list[str] | None = None, project: str = "",
-             day: _dt.date | None = None) -> dict:
+             day: _dt.date | None = None, kid_ask: bool = False) -> dict:
     """`day` (2026-10-26): a gap on a past-day view fills that day; only a
-    closed range — a running timer can't start in the past."""
+    closed range — a running timer can't start in the past. `kid_ask`: the
+    client shows the 中文 "which kid?" dialog (see _zhongwen_warn)."""
     m = _AT.search(desc)
     code = project or (m.group(1) if m else "")
     desc_clean = _AT.sub("", desc).strip()
@@ -1612,9 +1613,9 @@ def fill_gap(desc: str, start_hhmm: str, end_hhmm: str,
         if pid is None:
             return {"ok": False, "error": f"unknown project @{project or m.group(1)}"}
     tags = with_subproject_tag(raw_code, _parse_tags(tags or [])) or []
-    # 中文 names its kid or nothing is created (2026-12-29, same rule as tg-fast).
-    if janus_done.zhongwen_missing_kid(desc_clean, raw_code, tags):
-        return {"ok": False, "error": janus_done.ZHONGWEN_KID_ERROR}
+    # 中文 with no kid is created all the same, then warned about
+    # (2026-12-29, same rule as tg-fast).
+    no_kid = janus_done.zhongwen_missing_kid(desc_clean, raw_code, tags)
     today = day or _dt.datetime.now(_tz()).date()
 
     # No end time -> start a live, still-running Toggl timer instead of a
@@ -1635,7 +1636,8 @@ def fill_gap(desc: str, start_hhmm: str, end_hhmm: str,
         try:
             r = toggl_api.start_timer(desc_clean, project_id=pid, tags=tags or None,
                                      start_time=start_iso)
-            return {"ok": bool(r), "project": code, "running": True}
+            return {"ok": bool(r), "project": code, "running": True,
+                    **(_zhongwen_warn(r, kid_ask, f"中文 {start_hhmm or 'now'}-") if no_kid else {})}
         except Exception as e:
             return {"ok": False, "error": str(e)[:200]}
 
@@ -1650,9 +1652,41 @@ def fill_gap(desc: str, start_hhmm: str, end_hhmm: str,
     try:
         r = toggl_api.create_entry(desc_clean, _toggl_iso(st), _toggl_iso(en), dur,
                                    project_id=pid, tags=tags or None)
-        return {"ok": bool(r), "project": code}
+        return {"ok": bool(r), "project": code,
+                **(_zhongwen_warn(r, kid_ask, f"中文 {start_hhmm}-{end_hhmm}") if no_kid else {})}
     except Exception as e:
         return {"ok": False, "error": str(e)[:200]}
+
+
+def _kid_warn(entry_id) -> dict:
+    """What a client needs to ask "which kid?" about one untagged 中文."""
+    return {"kid_warn": {"id": str(entry_id), "prompt": janus_done.ZHONGWEN_KID_PROMPT,
+                         "kids": [{"code": "xk20", "name": "Theo"}, {"code": "xk22", "name": "Ren"}]}}
+
+
+def _zhongwen_warn(entry, kid_ask: bool, what: str) -> dict:
+    """An untagged 中文 was just created (JM 2026-12-29: a warning, not a
+    refusal). A client that asks (kid_ask) gets `kid_warn` and the new-notes
+    line waits for its answer (/api/kid-tag) or the grace; any other caller
+    (an older iOS build, a queued offline write) gets the line now."""
+    eid = entry.get("id") if isinstance(entry, dict) else None
+    if not eid:
+        return {}
+    if kid_ask:
+        janus_done.zhongwen_pending_add(eid, what)
+        return _kid_warn(eid)
+    janus_done.zhongwen_note(janus_done.zhongwen_stamp(what))
+    return {"warning": "中文 has no kid tag · noted in new-notes"}
+
+
+def kid_tag(entry_id: str, kid: str | None) -> dict:
+    """The dialog's answer: a kid tags the entry; none (dismissed) writes the
+    new-notes line."""
+    if not kid:
+        janus_done.zhongwen_dismiss(entry_id)
+        return {"ok": True, "msg": "中文 left untagged · noted in new-notes"}
+    ok, line = janus_done.zhongwen_tag(entry_id, kid, api=toggl_api)
+    return {"ok": True, "msg": line} if ok else {"ok": False, "error": line.removeprefix("err:").strip()}
 
 
 def _toggl_iso(d: _dt.datetime) -> str:
@@ -2535,17 +2569,21 @@ def api_timeline():
             day = _dt.datetime.now(_tz()).date() + _dt.timedelta(days=off)
         # ?lite=1: Toggl-only fast pass for first paint (no calendar, no Neon).
         lite = request.args.get("lite") == "1"
+        janus_done.zhongwen_sweep()  # an unanswered 中文 "which kid?" becomes its new-notes line
         return jsonify({"ok": True, **_timeline_cached(day, lite)})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)}), 500
 
 
-def _run_tg_cmd(text: str) -> dict:
+def _run_tg_cmd(text: str, kid_ask: bool = False) -> dict:
     """One tg-fast.py call → {"ok", "msg"} / {"ok": False, "error"} (the
-    web command bar's result shape; the last output line is the flash)."""
+    web command bar's result shape; the last output line is the flash).
+    `kid_ask`: the client shows the 中文 "which kid?" dialog, so tg-fast marks
+    its line instead of writing the new-notes warning ($JM_KID_DIALOG)."""
+    env = {**os.environ, "JM_KID_DIALOG": "1"} if kid_ask else None
     try:
         proc = subprocess.run(["/usr/bin/python3", str(TG_FAST), text],
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, text=True, timeout=30, env=env)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "tg-fast timed out"}
     lines = (proc.stdout or proc.stderr or "").strip().splitlines()
@@ -2553,10 +2591,13 @@ def _run_tg_cmd(text: str) -> dict:
     if proc.returncode != 0:
         return {"ok": False, "error": msg or f"tg-fast exit {proc.returncode}"}
     if msg.startswith("err:"):
-        # tg-fast prints a refusal ("err: 中文 needs a kid tag ...") and exits
-        # 0. Seen in headless Chrome 2026-12-29: the bar showed it as a green
+        # tg-fast prints a failure as "err: ..." and exits 0. Seen in
+        # headless Chrome 2026-12-29: the bar showed it as a green
         # "err: ... ✓" and cleared the typed text. Same test as /ate below.
         return {"ok": False, "error": msg[4:].strip()}
+    m = janus_done.ZHONGWEN_MARK_RE.search(msg)
+    if m:
+        return {"ok": True, "msg": janus_done.ZHONGWEN_MARK_RE.sub("", msg).strip(), **_kid_warn(m.group(1))}
     return {"ok": True, "msg": msg}
 
 
@@ -2822,7 +2863,7 @@ def run_value_cmd(name: str, arg: str) -> dict:
     return {"ok": True, "msg": msg or f"{name} ✓"}
 
 
-def run_command(text: str) -> dict:
+def run_command(text: str, kid_ask: bool = False) -> dict:
     """The CLI's typed-command path, for the web command bar (2026-10-05),
     routed like desktop janus's Enter handler (2026-10-17): `/d <task>`
     creates the todo and starts its timer; each comma-separated part then
@@ -2856,7 +2897,7 @@ def run_command(text: str) -> dict:
     pairs = [resolve_part(p) for p in split_parts(text)]
     results = []
     for cmd, use_did in pairs:
-        r = _run_did_cmd(cmd) if use_did else _run_tg_cmd(cmd)
+        r = _run_did_cmd(cmd) if use_did else _run_tg_cmd(cmd, kid_ask)
         if r.get("ok") and not use_did and _is_plain_switch(cmd):
             clear_dtd_running_hint()  # the timer moved off any /d task
         results.append(r)
@@ -2864,18 +2905,31 @@ def run_command(text: str) -> dict:
         return results[0]
     msgs = [r.get("msg") or r.get("error") or "" for r in results]
     joined = " | ".join(msgs)
+    # One dialog at most; a second untagged 中文 in the same line is noted
+    # in new-notes when its grace runs out.
+    warn = next(({"kid_warn": r["kid_warn"]} for r in results if r.get("kid_warn")), {})
     if all(r.get("ok") for r in results):
-        return {"ok": True, "msg": joined}
-    return {"ok": False, "error": joined}
+        return {"ok": True, "msg": joined, **warn}
+    return {"ok": False, "error": joined, **warn}
 
 
 @app.route("/api/run", methods=["POST"])
 def api_run():
-    text = fen_split.fullwidth_points(
-        ((request.get_json(force=True, silent=True) or {}).get("text") or "").strip())
+    b = request.get_json(force=True, silent=True) or {}
+    text = fen_split.fullwidth_points((b.get("text") or "").strip())
     if not text:
         return jsonify({"ok": False, "error": "nothing to run"}), 400
-    return jsonify(run_command(text))
+    return jsonify(run_command(text, kid_ask=bool(b.get("kid_ask"))))
+
+
+@app.route("/api/kid-tag", methods=["POST"])
+def api_kid_tag():
+    """Answer to the 中文 "which kid?" dialog: {"id", "kid": "xk20"|"xk22"},
+    or {"id", "dismiss": true}."""
+    b = request.get_json(force=True, silent=True) or {}
+    if not b.get("id"):
+        return jsonify({"ok": False, "error": "id required"}), 400
+    return jsonify(kid_tag(str(b["id"]), None if b.get("dismiss") else str(b.get("kid") or "")))
 
 
 @app.route("/api/fill", methods=["POST"])
@@ -2886,7 +2940,7 @@ def api_fill():
         return jsonify({"ok": False, "error": "no description"}), 400
     return jsonify(fill_gap(desc, b.get("start") or "", b.get("end") or "",
                             tags=b.get("tags") or [], project=(b.get("project") or "").strip(),
-                            day=_parse_day(b.get("date"))))
+                            day=_parse_day(b.get("date")), kid_ask=bool(b.get("kid_ask"))))
 
 
 @app.route("/api/log", methods=["POST"])
@@ -3138,6 +3192,19 @@ PAGE = r"""<!doctype html>
   #dlg .save, #editDlg .save { background:var(--go); color:#003; }
   #dlg .cancel, #editDlg .cancel { background:#333; color:#aaa; }
   #editDlg .split { background:#2979ff; color:#001a3d; }
+  /* 中文 "which kid?" (2026-12-29): a sheet over the timeline. A tap on the
+     dim backdrop or "not now" dismisses it; the entry already exists. */
+  #kidDlg { position:fixed; inset:0; background:#000a; z-index:12; display:none; align-items:flex-end; }
+  #kidDlg.show { display:flex; }
+  #kidDlg .card { background:#232323; width:100%; padding:16px 16px
+    calc(env(safe-area-inset-bottom) + 16px); border-radius:14px 14px 0 0; }
+  #kidDlg h3 { margin:0 0 4px; font-size:15px; color:#ffb300; font-weight:700; }
+  #kidDlg p { margin:0 0 12px; font-size:13px; color:#999; }
+  #kidDlg .btns { display:flex; gap:10px; }
+  #kidDlg button { flex:1; font:700 15px ui-monospace,Menlo,monospace; border:none;
+    border-radius:8px; padding:12px; }
+  #kidDlg .kid { background:var(--go); color:#003; }
+  #kidDlg .cancel { background:#333; color:#aaa; }
   #editDlg input:disabled { opacity:.4; }
   .fab { position:fixed; right:16px; bottom:calc(env(safe-area-inset-bottom) + 16px);
     width:52px; height:52px; border-radius:50%; border:none; background:var(--go);
@@ -3203,6 +3270,17 @@ PAGE = r"""<!doctype html>
     <div class="btns" style="margin-top:8px">
       <button class="split" onclick="doSplit('top')">split top</button>
       <button class="split" onclick="doSplit('bottom')">split bottom</button>
+    </div>
+  </div>
+</div>
+<div id="kidDlg" onclick="if(event.target===this) answerKid(null)">
+  <div class="card">
+    <h3>⚠ 中文 has no kid tag</h3>
+    <p>It is logged. Whose lesson was it?</p>
+    <div class="btns">
+      <button class="kid" id="kid-xk20" onclick="answerKid('xk20')">Theo</button>
+      <button class="kid" id="kid-xk22" onclick="answerKid('xk22')">Ren</button>
+      <button class="cancel" id="kid-none" onclick="answerKid(null)">not now</button>
     </div>
   </div>
 </div>
@@ -3622,6 +3700,26 @@ function openAddDlg(){
 }
 
 function closeDlg(){ dlg.classList.remove('show'); gapCtx=null; }
+
+// 中文 with no kid tag (JM 2026-12-29): the entry is already created; the
+// server's kid_warn opens this sheet. A kid tags the entry (/api/kid-tag);
+// "not now" or a tap outside leaves it and the warning goes to new-notes.
+const kidDlg = document.getElementById('kidDlg');
+let kidWarn = null;
+function askZhongwenKid(w){ kidWarn = w; kidDlg.classList.add('show'); }
+async function answerKid(kid){
+  const w = kidWarn; kidWarn = null;
+  kidDlg.classList.remove('show');
+  if(!w) return;
+  try {
+    const r = await fetch('/api/kid-tag', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(kid ? {id:w.id, kid} : {id:w.id, dismiss:true})});
+    const d = await r.json();
+    if(!d.ok){ toast(d.error||'tag failed', true); return; }
+    toast(d.msg||'ok');
+    if(kid) load();
+  } catch(e){ toast('offline · 中文 left untagged', true); }
+}
 async function saveDlg(){
   const desc = document.getElementById('d-desc').value.trim();
   const start = document.getElementById('d-start').value.trim();
@@ -3633,11 +3731,12 @@ async function saveDlg(){
   try {
     const r = await fetch('/api/fill', {method:'POST',
       headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({desc, start, end, tags})});
+      body: JSON.stringify({desc, start, end, tags, kid_ask:true})});
     const d = await r.json();
     if(!d.ok){ toast(d.error||'create failed', true); return; }
     toast(d.running ? 'started ✓'+(d.project?' → '+d.project:'') : 'tracked ✓'+(d.project?' → '+d.project:''));
     load();
+    if(d.kid_warn) askZhongwenKid(d.kid_warn);
   } catch(e){ toast('offline', true); }
 }
 
@@ -3678,8 +3777,9 @@ async function runCmd(ev){
   el.value = ''; el.blur();
   try {
     const r = await fetch('/api/run', {method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({text})});
+      body: JSON.stringify({text, kid_ask:true})});
     const d = await r.json();
+    if(d.kid_warn) askZhongwenKid(d.kid_warn);   // even when another part of the line failed
     if(!d.ok){ toast(d.error||'failed', true); el.value = text; return; }
     toast((d.msg||'done')+' ✓');
     load();
