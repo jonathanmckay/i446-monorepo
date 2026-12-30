@@ -44,6 +44,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 LIB = Path.home() / "i446-monorepo" / "lib"
@@ -128,7 +129,7 @@ def _append_on_ix(block: str, goals: list[str], daily: bool = False) -> list[str
     ssh; if ix is unreachable raise -- NEVER fall back to a local write: ix's
     goal-less copy would sync back over it the moment --ritual's own ssh stamp
     succeeds (the 2026-08-11 clobber). The caller dumps the goals to
-    RECOVERY_DIR instead."""
+    RECOVERY_DIR instead, and the detached child retries (_append_or_wait)."""
     call = (f"nb.append_daily_goals({goals!r})" if daily
             else f"nb.append_block_goals({block!r}, {goals!r})")
     if _on_ix():
@@ -138,12 +139,112 @@ def _append_on_ix(block: str, goals: list[str], daily: bool = False) -> list[str
         "import neon_blocks as nb\n"
         f"print(json.dumps({call}))\n"
     )
-    r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
-                        "ix", "python3", "-"], input=py, capture_output=True,
-                       text=True, timeout=20)
+    try:
+        r = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+                            "ix", "python3", "-"], input=py, capture_output=True,
+                           text=True, timeout=20)
+    except subprocess.TimeoutExpired:
+        raise IxUnreachable("ssh ix failed: no answer in 20s") from None
     if r.returncode != 0:
-        raise RuntimeError(f"ssh ix failed: {(r.stderr or '').strip()[-200:]}")
+        # 255 is ssh's own exit (no route, no DNS, refused, auth): the write
+        # never started. Anything else is the remote python's verdict.
+        kind = IxUnreachable if r.returncode == 255 else RuntimeError
+        raise kind(f"ssh ix failed: {(r.stderr or '').strip()[-200:]}")
     return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+class IxUnreachable(RuntimeError):
+    """ssh never reached ix, so nothing was written there: safe to try again."""
+
+
+# 2026-12-29 12:27: Straylight's hotspot had dropped for six minutes. Both
+# forms failed on their one ssh attempt, the goals went to RECOVERY_DIR, and
+# nothing ever read that directory: the 0g goal was never written, the -1g
+# goal was retyped by hand 24 minutes later. The detached child now keeps
+# trying while ix is unreachable. Only the child waits (a foreground caller
+# still fails at once), only for an unreachable ix (a refusal from ix's own
+# python would repeat), and never past the block or the day the goals were
+# for. JM_1G_RETRY_S / JM_1G_RETRY_EVERY_S override (tests, 0 = no retry).
+RETRY_FOR = 30 * 60
+RETRY_EVERY = 20
+
+
+def _retry_window() -> float:
+    if not os.environ.get(form_detach.ENV_PARENT):
+        return 0.0
+    try:
+        return max(0.0, float(os.environ.get("JM_1G_RETRY_S", RETRY_FOR)))
+    except ValueError:
+        return float(RETRY_FOR)
+
+
+def _local_day():
+    try:
+        import daytime
+        return daytime.local_now().date()
+    except Exception:  # noqa: BLE001
+        import datetime as dt
+        return dt.date.today()
+
+
+def _append_or_wait(block: str, goals: list[str], lines: list[str], *,
+                    daily: bool = False, out=sys.stdout) -> list[str]:
+    """_append_on_ix, retried while ix is unreachable (see RETRY_FOR). The
+    goals sit in a RECOVERY_DIR file for as long as they are unwritten; the
+    file is removed once they land. An exception raised after the wait
+    carries that file as `.recovery`."""
+    def attempt() -> list[str]:
+        return _append_on_ix("", goals, daily=True) if daily else _append_on_ix(block, goals)
+    try:
+        return attempt()
+    except IxUnreachable as e:
+        wait = _retry_window()
+        if wait <= 0:
+            raise
+        last = e
+    label = "0g" if daily else f"-1g → {block}"
+    rec = _dump_recovery("0₲" if daily else block, lines)
+    try:
+        every = float(os.environ.get("JM_1G_RETRY_EVERY_S", RETRY_EVERY))
+    except ValueError:
+        every = float(RETRY_EVERY)
+    day, mins = _local_day(), max(1, round(wait / 60))
+    # No ✗ and no "failed": this is a wait, not yet an error (dtd_note_error).
+    msg = (f"⏳ {label}: Ix unreachable, {len(goals)} goal(s) not written yet; "
+           f"retrying for {mins} min, kept in {rec}")
+    print(msg, file=out, flush=True)
+    _hdr(msg)
+    # Wall clock on purpose: a laptop asleep through the window wakes past the
+    # deadline, makes the one attempt below, and stops.
+    deadline = time.time() + wait
+    while True:
+        time.sleep(max(0.0, min(every, deadline - time.time())))
+        why = None
+        if daily and _local_day() != day:
+            why = "the day ended"
+        elif not daily and nb.current_block(_local_hour()) != block:
+            why = f"block {block} ended"
+        if why is None:
+            try:
+                added = attempt()
+            except IxUnreachable as e:
+                last = e
+            except Exception as e:  # noqa: BLE001 -- ix answered and refused
+                e.recovery = rec
+                raise
+            else:
+                try:
+                    rec.unlink()
+                except OSError:
+                    pass
+                print(f"{label}: Ix back, goals written", file=out, flush=True)
+                return added
+            if time.time() < deadline:
+                continue
+            why = f"still unreachable after {mins} min"
+        err = IxUnreachable(f"{last}; {why}")
+        err.recovery = rec
+        raise err
 
 
 def _dump_recovery(block: str, lines: list[str]) -> Path:
@@ -237,10 +338,10 @@ def save(lines: list[str], *, block: str | None = None, dry_run: bool = False,
     added: list[str] = []
     if p["goals"]:
         try:
-            added = _append_on_ix(block, [g["text"] for g in p["goals"]])
+            added = _append_or_wait(block, [g["text"] for g in p["goals"]], lines, out=out)
             msgs.append(f"build-order {block}: +{len(added)}")
         except Exception as e:  # noqa: BLE001 -- ssh down, block header missing, ...
-            rec = _dump_recovery(block, lines)
+            rec = getattr(e, "recovery", None) or _dump_recovery(block, lines)
             msg = f"✗ -1g FAILED: build-order write ({e}); goals saved to {rec}"
             print(msg, file=out)
             _hdr(msg)
@@ -305,10 +406,10 @@ def save_daily(lines: list[str], *, dry_run: bool = False, out=sys.stdout) -> in
         return 0
     msgs = []
     try:
-        added = _append_on_ix("", goals, daily=True)
+        added = _append_or_wait("", goals, lines, daily=True, out=out)
         msgs.append(f"build-order 0₲: +{len(added)}")
     except Exception as e:  # noqa: BLE001 -- ssh down, section missing, ...
-        rec = _dump_recovery("0₲", lines)
+        rec = getattr(e, "recovery", None) or _dump_recovery("0₲", lines)
         msg = f"✗ 0g FAILED: build-order write ({e}); goals saved to {rec}"
         print(msg, file=out)
         _hdr(msg)

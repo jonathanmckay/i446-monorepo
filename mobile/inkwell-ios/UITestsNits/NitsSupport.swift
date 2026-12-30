@@ -37,6 +37,19 @@ enum Nits {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: shots + "/" + name + ".png"))
     }
 
+    /// The colour drawn at a point of an element (fractions of its frame), 0...1.
+    static func pixel(_ el: XCUIElement, dx: CGFloat, dy: CGFloat) -> (r: Double, g: Double, b: Double) {
+        guard let cg = el.screenshot().image.cgImage else { return (0, 0, 0) }
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let x = CGFloat(cg.width) * dx, y = CGFloat(cg.height) * dy
+        // Draw the image shifted so the wanted pixel lands on the 1x1 context (CG's y runs up).
+        ctx.draw(cg, in: CGRect(x: -x, y: -(CGFloat(cg.height) - 1 - y), width: CGFloat(cg.width), height: CGFloat(cg.height)))
+        return (Double(px[0]) / 255, Double(px[1]) / 255, Double(px[2]) / 255)
+    }
+
     /// Wait until `cond` holds (polling the fake), up to `timeout` seconds.
     static func wait(_ timeout: TimeInterval = 10, _ cond: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)

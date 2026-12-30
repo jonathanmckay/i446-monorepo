@@ -96,3 +96,38 @@ def test_cli_writes_nothing_for_a_dns_failed_defer(tmp_path):
                                        "HTTP Error 500: Internal Server Error"))
     lines = notes.read_text().splitlines()
     assert len(lines) == 2 and ": ? defer failed  (" in lines[1], lines
+
+
+_CARD = '😈 dtd: fix "? defer failed"'
+
+
+def test_a_task_named_after_an_error_is_not_that_error():
+    """12-29 12:12: JM pressed done on the card 😈 dtd: fix "? defer failed".
+    The header "⏳ completing: <name>" was filed as `dtd error 12-29 12:12:
+    ? defer failed  ("; last action: done 6jH37r7fW7mvjGW6)`: no defer had
+    run, and the detail was the name's closing quote."""
+    for t in [f"⏳ completing: {_CARD}", f"✓ {_CARD} → done ✓", f"▶ Started: {_CARD} → i447",
+              f"⏭ {_CARD} → 01-02", f"⏳ deferring (3d): {_CARD}", f"🗑 deleting: {_CARD}",
+              "⏳ completing: fix ✗ gave up after 3 retries", "🤖 agent → fix the Traceback in dtd (cmux)",
+              "\x1b[33m⏳ completing: " + _CARD + "\x1b[0m"]:
+        assert not ne.is_error(t), t
+    # dtd's own verdicts on that same card are still errors, and say which task.
+    for t in [f"? defer failed: {_CARD} (restored to list) — task id 6jH3 not found",
+              f"✗ gave up on {_CARD} after 3 retries", f"? delete failed (HTTP 502): {_CARD} (restored to list)"]:
+        assert ne.is_error(t), t
+    assert ne.classify(f"? defer failed: {_CARD} (restored to list) — task id 6jH3 not found") == (
+        "? defer failed", f"{_CARD} (restored to list) — task id 6jH3 not found")
+
+
+def test_cli_writes_nothing_when_done_is_pressed_on_that_card(tmp_path):
+    notes, ev = tmp_path / "new-notes.md", tmp_path / "ev.tsv"
+    notes.write_text("note: header\n")
+    ev.write_text(f"{time.time() - 0.1}\tT1\taction\tdone\t6jH37r7fW7mvjGW6\t\n")
+    env = dict(os.environ, DTD_ERROR_NOTES=str(notes), XDG_STATE_HOME=str(tmp_path / "state"), DTD_EVENTS=str(ev))
+    run = lambda *a: subprocess.run([sys.executable, str(HERE / "dtd_note_error.py"), *a], env=env, timeout=20)  # noqa: E731
+    run("--dtd-id", "T1", f"⏳ completing: {_CARD}")
+    run("--dtd-id", "T1", f"✓ {_CARD} → done ✓")
+    assert notes.read_text() == "note: header\n"
+    run("--dtd-id", "T1", f"? defer failed: {_CARD} (restored to list) — task id 6jH3 not found")
+    lines = notes.read_text().splitlines()
+    assert len(lines) == 2 and f": ? defer failed  ({_CARD} (restored to list) — task id 6jH3 not found; last action: done" in lines[1], lines

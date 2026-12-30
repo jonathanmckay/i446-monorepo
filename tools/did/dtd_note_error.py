@@ -26,7 +26,9 @@ host (the claim is kept and retried), a completion did-fast will auto-retry
 gate (it exits 1 on purpose). Nor is a defer whose first read of the task
 never reached Todoist (DNS, no route, connection refused): defer-fast had
 already retried, nothing was written, the task is back on the list, the header
-says why and the record log keeps it.
+says why and the record log keeps it. Nor is a header that only announces an
+action on a task ("⏳ completing: …", "▶ Started: …"), or a "? … failed" that
+is not at the head of the header: those words are then the task's own name.
 
 DTD_ERROR_NOTES points the write at another file (tests).
 """
@@ -46,7 +48,15 @@ EVENTS = Path(os.environ.get("DTD_EVENTS") or STATE / "dtd-events.tsv")
 LABEL = "dtd error"
 ACTION_WITHIN = 120.0
 STDERR_WITHIN = 60.0
-FAIL = re.compile(r"✗|\bTraceback\b|NOT logged|\? (?:defer|delete|undo) failed")
+# "? … failed" is a verdict only where dtd writes it, at the head of the header.
+# Anywhere else it is a task's own name (12-29 12:12: done on the card
+# 😈 dtd: fix "? defer failed" painted "⏳ completing: 😈 dtd: fix "? defer
+# failed"", which was filed as a defer failure whose whole detail was `"`).
+FAIL = re.compile(r"✗|\bTraceback\b|NOT logged|^\? (?:defer|delete|undo) failed")
+# Headers that only announce an action and echo the task's name: nothing in
+# them is dtd's own verdict, whatever the name says. (✓ is not here: a ✓
+# summary can carry a real ✗ part.)
+ANNOUNCE = re.compile(r"^(?:⏳|▶|⏭|↻|🗑|🤖|＋|⬆) ")
 # Expected states and JM's own slips, not bugs.
 NOT_A_BUG = re.compile(
     r"✗ cancel|invalid defer target|\(cancelled\)|Ix unreachable, claim kept"
@@ -73,9 +83,9 @@ CLASSES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"✗ todo failed:?\s*(.*)"), "✗ todo failed"),
     (re.compile(r"✗ p1 failed for (\d+ task\(s\))"), "✗ p1 failed"),
     (re.compile(r"⚠ split:?\s*(.*NOT logged.*)"), "⚠ split NOT logged"),
-    (re.compile(r"\? defer failed\s*(.*)"), "? defer failed"),
-    (re.compile(r"\? delete failed\s*(.*)"), "? delete failed"),
-    (re.compile(r"\? undo failed\s*(.*)"), "? undo failed"),
+    (re.compile(r"^\? defer failed[:\s]*(.*)"), "? defer failed"),
+    (re.compile(r"^\? delete failed[:\s]*(.*)"), "? delete failed"),
+    (re.compile(r"^\? undo failed[:\s]*(.*)"), "? undo failed"),
     (re.compile(r"✗ block delay failed\s*(.*)"), "✗ block delay failed"),
     (re.compile(r"✗ edit failed\s*(.*)"), "✗ edit failed"),
 ]
@@ -89,6 +99,8 @@ def clean(text: str) -> str:
 
 def is_error(text: str) -> bool:
     t = clean(text)
+    if ANNOUNCE.match(t):
+        return False
     return bool(FAIL.search(t)) and not NOT_A_BUG.search(t) and not NET_BLIP.search(t)
 
 

@@ -89,12 +89,36 @@ final class DtdNitsUITests: XCTestCase {
         let from = r.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
         from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: -200, dy: 0)),
                    withVelocity: .slow, thenHoldForDuration: 0.3)
-        XCTAssertTrue(app.buttons["start"].waitForExistence(timeout: 5), "start revealed")
+        let start = app.buttons["start now"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "the edge button reads \"start now\"")
+        XCTAssertFalse(app.buttons["start"].exists, "the old bare \"start\" label is gone")
         Nits.shot("dtd-start-3-partial")
+        // Task 6jH9VXpHjGJ8ppXc: it is green (Theme.done, 0.13 / 0.62 / 0.33), not the old blue.
+        let px = Nits.pixel(start, dx: 0.15, dy: 0.3)
+        XCTAssertTrue(px.g > px.r + 0.25 && px.g > px.b + 0.15, "start now is green, got \(px)")
         XCTAssertEqual(Nits.list("starts").count, 0, "a partial swipe sends nothing")
-        app.buttons["start"].tap()
+        start.tap()
         XCTAssertTrue(Nits.wait { Nits.list("starts").count == 1 }, "tapping start sends /api/start")
         XCTAssertEqual(Nits.list("starts")[0]["id"] as? String, "fx2")
+    }
+
+    /// Task 6jH9VXpHjGJ8ppXc: a slow full left swipe, the finger held at the
+    /// far edge for 3 s before it lifts so the host can photograph the row
+    /// (`simctl io screenshot`; XCUITest cannot look while it is dragging).
+    /// Asserts that nothing is sent while held and one start after the lift.
+    func testFullSwipeHoldShowsStartNow() {
+        let r = row("review rent roll")
+        XCTAssertTrue(r.waitForExistence(timeout: 20), "fixture row")
+        sleep(1)
+        let width = app.windows.firstMatch.frame.width
+        let o = r.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: -r.frame.minX, dy: 0))
+        let from = o.withOffset(CGVector(dx: width - 10, dy: 0))
+        from.press(forDuration: 0.1, thenDragTo: from.withOffset(CGVector(dx: -(width - 30), dy: 0)),
+                   withVelocity: 200, thenHoldForDuration: 3)
+        XCTAssertTrue(Nits.wait { Nits.list("starts").count == 1 }, "one /api/start after the lift")
+        XCTAssertEqual(Nits.list("starts")[0]["id"] as? String, "fx3")
+        XCTAssertTrue(app.staticTexts["🧮"].waitForExistence(timeout: 5), "the started row shows the running abacus")
+        sleep(2)
     }
 
     /// Task 6hq3wp45gw9vPM5c: slow full swipes both ways, for the screen

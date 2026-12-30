@@ -399,6 +399,61 @@ enum TagChips {
         }
         return out
     }
+
+    /// Black or white, whichever reads on a fill of this "#rrggbb" (project
+    /// chips on the edit sheet: the palette runs from navy to yellow).
+    static func ink(on hex: String) -> Color {
+        var h = hex; if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return .white }
+        let r = Double((v >> 16) & 0xff), g = Double((v >> 8) & 0xff), b = Double(v & 0xff)
+        return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? .black : .white
+    }
+}
+
+/// The edit sheet's tag box: chips wrap like words and the last subview (the
+/// add field) takes what is left of its line, or a line of its own when less
+/// than `fieldMin` is left.
+struct TagFlow: Layout {
+    var spacing: CGFloat = 6
+    var fieldMin: CGFloat = 120
+
+    private func arrange(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], height: CGFloat) {
+        var sizes: [CGSize] = [], lines: [Int] = [], xs: [CGFloat] = [], heights: [CGFloat] = [0]
+        var x: CGFloat = 0
+        for (i, v) in subviews.enumerated() {
+            var s = v.sizeThatFits(.unspecified)
+            let isField = i == subviews.count - 1
+            let need = isField ? fieldMin : min(s.width, width)
+            if x > 0 && x + need > width { x = 0; heights.append(0) }
+            if isField {
+                s = v.sizeThatFits(ProposedViewSize(width: width - x, height: nil))
+                s.width = width - x
+            } else { s.width = min(s.width, width) }
+            sizes.append(s); lines.append(heights.count - 1); xs.append(x)
+            heights[heights.count - 1] = max(heights[heights.count - 1], s.height)
+            x += s.width + spacing
+        }
+        var tops: [CGFloat] = [], y: CGFloat = 0
+        for h in heights { tops.append(y); y += h + spacing }
+        let frames = sizes.indices.map { i in
+            CGRect(x: xs[i], y: tops[lines[i]] + (heights[lines[i]] - sizes[i].height) / 2,
+                   width: sizes[i].width, height: sizes[i].height)
+        }
+        return (frames, max(0, y - spacing))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? 320
+        return CGSize(width: w, height: arrange(subviews, width: w).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = arrange(subviews, width: bounds.width).frames
+        for (v, f) in zip(subviews, frames) {
+            v.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY),
+                    proposal: ProposedViewSize(width: f.width, height: f.height))
+        }
+    }
 }
 
 struct TimelineRowView: View {
@@ -515,57 +570,89 @@ struct EditSheet: View {
         newTag = ""
     }
 
-    /// Current tags as chips (tap one to remove it), a field to add one, and
-    /// one-tap adds: the value and kid tags, then the day's other tags.
+    /// One solid chip, the way the timeline draws a tag: the tag's own fill
+    /// and ink, or grey for a tag that stands for nothing with a colour.
+    private func chipLabel(_ text: String, _ c: TagChip) -> some View {
+        Text(text).font(Theme.monoSmall).fontWeight(.bold)
+            .foregroundStyle(c.bg.isEmpty ? Theme.fg : Color(hex: c.ink, fallback: .white))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(c.bg.isEmpty ? Color(white: 0.27) : Color(hex: c.bg))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+    }
+
+    /// One box (JM 2026-12-30: "have the add tag be the same textbox as
+    /// no-tags"): the current tags as chips (tap one to remove it) with the
+    /// add field after the last chip, on the same line while it fits. Empty,
+    /// the field's placeholder is what says "no tags". Return, a space or a
+    /// comma turns what was typed into a chip; save takes whatever is left.
+    /// Below it the one-tap adds: the value and kid tags, then the day's
+    /// other tags. Every chip wears the colour of what it stands for (value
+    /// tier, kid, or the project whose code it is), as on the timeline.
     @ViewBuilder private var tagsSection: some View {
         let known = TagEdit.knownChips(dayRows)
         Section("tags") {
-            if tags.isEmpty {
-                Text("no tags").foregroundStyle(Theme.dim)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(tags, id: \.self) { t in
-                            let c = TagEdit.chip(t, known: known)
-                            Button { tags.removeAll { $0 == t } } label: {
-                                Text(c.text + " ✕").font(Theme.monoSmall).fontWeight(.bold)
-                                    .foregroundStyle(c.bg.isEmpty ? Theme.fg : Color(hex: c.ink, fallback: .white))
-                                    .padding(.horizontal, 7).padding(.vertical, 3)
-                                    .background(c.bg.isEmpty ? Color(white: 0.27) : Color(hex: c.bg))
-                                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("tag-chip-" + t)
-                            .accessibilityLabel("remove tag " + t)
-                        }
+            TagFlow {
+                ForEach(tags, id: \.self) { t in
+                    Button { tags.removeAll { $0 == t } } label: {
+                        chipLabel(TagEdit.chip(t, known: known).text + " ✕", TagEdit.chip(t, known: known))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("tag-chip-" + t)
+                    .accessibilityLabel("remove tag " + t)
                 }
-            }
-            HStack {
-                TextField("add tag (# optional)", text: $newTag)
+                TextField(tags.isEmpty ? "no tags · add tag (# optional)" : "add tag", text: $newTag)
                     .autocorrectionDisabled()
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
                     .onSubmit { addTag(newTag) }
+                    .onChange(of: newTag) { _, v in
+                        if let last = v.last, last == " " || last == "," || last == "，" { addTag(v) }
+                    }
                     .accessibilityIdentifier("tag-add-field")
-                Button("add") { addTag(newTag) }
-                    .buttonStyle(.bordered).font(Theme.monoSmall)
-                    .disabled(TagEdit.clean(newTag).isEmpty)
-                    .accessibilityIdentifier("tag-add-button")
             }
             let picks = TagEdit.suggestions(current: tags, rows: dayRows)
             if !picks.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(picks, id: \.self) { t in
-                            Button("+ " + t) { addTag(t) }
-                                .font(Theme.monoSmall).buttonStyle(.bordered).tint(Theme.dim)
-                                .accessibilityIdentifier("tag-pick-" + t)
+                            Button { addTag(t) } label: {
+                                chipLabel("+ " + TagEdit.chip(t, known: known).text, TagEdit.chip(t, known: known))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("tag-pick-" + t)
+                            .accessibilityLabel("add tag " + t)
                         }
                     }
                 }
             }
+        }
+    }
+
+    /// The project codes as chips in their project colours (2026-12-30: "right
+    /// now everything on the edit page is black and white"); the entry's own
+    /// code is ringed.
+    private var codeChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(codes.filter { !$0.isEmpty }, id: \.self) { c in
+                    let hex = ProjectColors.hex(for: c)
+                    Button { project = c } label: {
+                        Text(c).font(Theme.monoSmall).fontWeight(.bold)
+                            .foregroundStyle(TagChips.ink(on: hex))
+                            .padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(Color(hex: hex))
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                            .padding(2)
+                            .overlay(RoundedRectangle(cornerRadius: 6)
+                                .stroke(Theme.fg, lineWidth: c == project ? 2 : 0))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("code-pick-" + c)
+                    .accessibilityLabel("project " + c)
+                }
+            }
+            .padding(.vertical, 1)
         }
     }
 
@@ -580,17 +667,10 @@ struct EditSheet: View {
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     #endif
-                if codes.count > 1 {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(codes.filter { !$0.isEmpty }, id: \.self) { c in
-                                Button(c) { project = c }
-                                    .font(Theme.monoSmall).buttonStyle(.bordered)
-                                    .tint(c == project ? Theme.accent : Theme.dim)
-                            }
-                        }
-                    }
-                }
+                    // The code in its project colour, like its timeline row.
+                    .foregroundStyle(Color(hex: ProjectColors.hex(for: project)))
+                    .accessibilityIdentifier("project-field")
+                if codes.count > 1 { codeChips }
                 tagsSection
                 Section {
                     Button("split ▲ (keep top)") { onSplit("top"); dismiss() }

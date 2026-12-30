@@ -3167,9 +3167,23 @@ def _peer_ip() -> str:
     return ip
 
 
+# The edit dialog's one-tap tags (2026-12-30), the same list as the iOS sheet
+# (InkwellCore TagEdit.quickPicks): value tiers, then the kids.
+TAG_QUICK_PICKS = ["-1", "-2", "-3", "xk20", "xk22", "xk26"]
+
+
 @app.route("/api/projects")
 def api_projects():
-    return jsonify({"ok": True, "codes": sorted(PROJECT_MAP.keys())})
+    """Project codes, plus what the web edit dialog needs to draw in colour
+    (2026-12-30): each code's colour, the quick-pick tags, and the chip for
+    every tag that stands for something (tag_chip), so the page only draws."""
+    codes = sorted(PROJECT_MAP.keys())
+    named = set(codes) | set(COLORS) | set(TAG_QUICK_PICKS) | set(DISPLAY_TAG_COLORS) | set(SUBPROJECTS)
+    chips = {t: tag_chip(t) for t in sorted(named)}
+    return jsonify({"ok": True, "codes": codes,
+                    "colors": {c: COLORS.get(c, DEFAULT_COLOR) for c in codes},
+                    "tag_picks": TAG_QUICK_PICKS,
+                    "tag_chips": {t: c for t, c in chips.items() if c["bg"]}})
 
 
 # Neon tabs (2026-12-12): the TUI's ^T sheets, laid out by tools/tg/neon_tabs
@@ -3304,6 +3318,19 @@ PAGE = r"""<!doctype html>
   #dlg .save, #editDlg .save { background:var(--go); color:#003; }
   #dlg .cancel, #editDlg .cancel { background:#333; color:#aaa; }
   #editDlg .split { background:#2979ff; color:#001a3d; }
+  /* Tags box (2026-12-30): the current tags as chips and the add field in
+     one box; the placeholder says "no tags" when there are none. Chips are
+     spans, not buttons, so the dialog's button rule leaves them alone. */
+  #editDlg .tagbox { display:flex; flex-wrap:wrap; gap:6px; align-items:center; background:#1b1b1b;
+    border:1px solid #333; border-radius:8px; padding:6px 8px; margin-bottom:10px; }
+  #editDlg .tagbox input { flex:1; min-width:120px; width:auto; border:none; margin:0;
+    padding:4px; background:transparent; outline:none; }
+  #editDlg #e-chips { display:contents; }
+  #editDlg .tchip { font:700 12px ui-monospace,Menlo,monospace; padding:3px 7px; border-radius:4px;
+    background:#444; color:#cfcfcf; white-space:nowrap; cursor:pointer; border:2px solid transparent; }
+  #editDlg .tchip.sel { border-color:#e6e6e0; }
+  #editDlg .chiprow { display:flex; gap:6px; overflow-x:auto; margin-bottom:10px; scrollbar-width:none; }
+  #editDlg .chiprow:empty { display:none; }
   /* 中文 "which kid?" (2026-12-29): a sheet over the timeline. A tap on the
      dim backdrop or "not now" dismisses it; the entry already exists. */
   #kidDlg { position:fixed; inset:0; background:#000a; z-index:12; display:none; align-items:flex-end; }
@@ -3374,7 +3401,12 @@ PAGE = r"""<!doctype html>
     </div>
     <input id="e-project" list="projlist" placeholder="project (free text)" autocomplete="off" autocapitalize="off">
     <datalist id="projlist"></datalist>
-    <input id="e-tags" placeholder="tags (comma or space separated)" autocomplete="off" autocapitalize="off">
+    <div id="e-codes" class="chiprow"></div>
+    <div class="tagbox" onclick="if(event.target===this) document.getElementById('e-tags').focus()">
+      <span id="e-chips"></span>
+      <input id="e-tags" placeholder="no tags · add tag (# optional)" autocomplete="off" autocapitalize="off">
+    </div>
+    <div id="e-picks" class="chiprow"></div>
     <div class="btns">
       <button class="cancel" onclick="closeEditDlg()">cancel</button>
       <button class="save" onclick="saveEdit()">save</button>
@@ -3515,7 +3547,9 @@ async function load(){
   }
 }
 
+let dayRows = [];
 function render(rows){
+  dayRows = rows;
   if(!rows.length){ list.innerHTML = '<div class="empty">no entries yet</div>'; return; }
   list.innerHTML = '';
   for(const r of rows){
@@ -3899,12 +3933,16 @@ async function runCmd(ev){
   } catch(e){ toast('offline', true); el.value = text; }
 }
 
-let projectCodes = [];
+let projectCodes = [], projColors = {}, tagChips = {};
+let tagPicks = ['-1','-2','-3','xk20','xk22','xk26'];
 async function loadProjects(){
   try {
     const r = await fetch('/api/projects');
     const d = await r.json();
-    if(d.ok) projectCodes = d.codes;
+    if(d.ok){
+      projectCodes = d.codes; projColors = d.colors || {};
+      tagChips = d.tag_chips || {}; tagPicks = d.tag_picks || tagPicks;
+    }
     document.getElementById('projlist').innerHTML =
       projectCodes.map(c=>'<option value="'+c+'">').join('');
   } catch(e){ /* suggestions just stay empty — free text still works */ }
@@ -3923,9 +3961,87 @@ function openEdit(r){
   endEl.value = r.running ? '' : r.end;
   endEl.disabled = false;
   document.getElementById('e-project').value = r.project || '';
-  document.getElementById('e-tags').value = (r.tags||[]).join(' ');
+  editTags = (r.tags||[]).slice();
+  document.getElementById('e-tags').value = '';
+  renderEditTags(); renderEditCodes();
   editDlg.classList.add('show');
 }
+
+// ── Edit dialog colour (2026-12-30, JM: "have the add tag be the same textbox
+// as no-tags ... they should be the color of the project they are associated
+// with (right now everything on the edit page is black and white)"). Same
+// behaviour as the iOS sheet (EditSheet.tagsSection / codeChips).
+let editTags = [];
+// mobile.py _parse_tags, client side: split on commas / whitespace, drop "#".
+function cleanTags(raw){
+  const out = [];
+  (raw||'').split(/[\s,，]+/).forEach(p=>{
+    const t = p.replace(/^#+/, '').trim();
+    if(t && !out.includes(t)) out.push(t);
+  });
+  return out;
+}
+// The chip for a tag: the server's own (off any row that carries it), else
+// the palette /api/projects sent, else a grey "#tag".
+function chipFor(t){
+  for(const r of dayRows){
+    const i = (r.tags||[]).indexOf(t);
+    if(i >= 0 && r.tag_chips && r.tag_chips.length === r.tags.length) return r.tag_chips[i];
+  }
+  return tagChips[t] || {text:'#'+t, bg:'', ink:''};
+}
+// Black or white, whichever reads on this fill (project chips: navy to yellow).
+function inkOn(hex){
+  const v = parseInt((hex||'').slice(1), 16);
+  if(isNaN(v)) return '#fff';
+  return (0.299*(v>>16&255) + 0.587*(v>>8&255) + 0.114*(v&255)) > 150 ? '#000' : '#fff';
+}
+function tagChipEl(t, label, onTap){
+  const c = chipFor(t), s = document.createElement('span');
+  s.className = 'tchip'; s.dataset.tag = t;
+  s.textContent = label(c.text);
+  if(c.bg){ s.style.background = c.bg; s.style.color = c.ink || '#fff'; }
+  s.onclick = onTap;
+  return s;
+}
+function addEditTags(raw){
+  cleanTags(raw).forEach(t=>{ if(!editTags.includes(t)) editTags.push(t); });
+  document.getElementById('e-tags').value = '';
+  renderEditTags();
+}
+function renderEditTags(){
+  const chips = document.getElementById('e-chips'), picks = document.getElementById('e-picks');
+  chips.innerHTML = ''; picks.innerHTML = '';
+  editTags.forEach(t => chips.appendChild(tagChipEl(t, x => x+' ✕', ()=>{
+    editTags = editTags.filter(x => x !== t); renderEditTags();
+  })));
+  document.getElementById('e-tags').placeholder = editTags.length ? 'add tag' : 'no tags · add tag (# optional)';
+  const offer = tagPicks.slice();
+  dayRows.forEach(r => (r.type === 'entry' ? r.tags||[] : []).forEach(t => { if(!offer.includes(t)) offer.push(t); }));
+  offer.filter(t => !editTags.includes(t)).forEach(t =>
+    picks.appendChild(tagChipEl(t, x => '+ '+x, ()=> addEditTags(t))));
+}
+function renderEditCodes(){
+  const box = document.getElementById('e-codes'), inp = document.getElementById('e-project');
+  const cur = inp.value.trim();
+  inp.style.color = projColors[cur] || '';
+  box.innerHTML = '';
+  projectCodes.forEach(c=>{
+    const s = document.createElement('span'), hex = projColors[c] || '#bdbdbd';
+    s.className = 'tchip' + (c === cur ? ' sel' : ''); s.dataset.code = c;
+    s.textContent = c; s.style.background = hex; s.style.color = inkOn(hex);
+    s.onclick = ()=>{ inp.value = c; renderEditCodes(); };
+    box.appendChild(s);
+  });
+}
+document.getElementById('e-project').addEventListener('input', renderEditCodes);
+document.getElementById('e-tags').addEventListener('input', e=>{
+  if(/[\s,，]$/.test(e.target.value)) addEditTags(e.target.value);
+});
+document.getElementById('e-tags').addEventListener('keydown', e=>{
+  if(e.key === 'Enter'){ e.preventDefault(); addEditTags(e.target.value); }
+  else if(e.key === 'Backspace' && !e.target.value && editTags.length){ editTags.pop(); renderEditTags(); }
+});
 
 function closeEditDlg(){ editDlg.classList.remove('show'); editCtx = null; }
 
@@ -3936,7 +4052,9 @@ async function saveEdit(){
   const endEl = document.getElementById('e-end');
   const end = endEl.value.trim();
   const project = document.getElementById('e-project').value.trim();
-  const tags = document.getElementById('e-tags').value.trim();
+  // The chips, plus whatever is still sitting in the field.
+  const tags = editTags.concat(cleanTags(document.getElementById('e-tags').value)
+    .filter(t => !editTags.includes(t))).join(' ');
   if(!desc){ toast('need a description', true); return; }
   const id = editCtx.id;
   closeEditDlg();

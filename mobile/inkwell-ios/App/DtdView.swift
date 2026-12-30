@@ -219,9 +219,13 @@ struct DtdView: View {
     /// Trailing edge = left swipe. `start` is the primary action (declared
     /// first, so it sits at the edge) and a full left swipe fires it directly;
     /// +1d / delay remain as secondary buttons a partial swipe reveals.
+    ///
+    /// Green and worded "start now" (JM 2026-12-30: "so I know why it
+    /// disappeared to the top"): the swipe names what it did before the row
+    /// jumps. Same green as done, on the opposite edge.
     @ViewBuilder
     private func trailingButtons(_ t: DtdTask) -> some View {
-        Button { store.start(t) } label: { Label("start", systemImage: "play.fill") }.tint(.blue)
+        Button { store.start(t) } label: { Label("start now", systemImage: "play.fill") }.tint(Theme.done)
         Button { store.delayDay(t) } label: { Label("+1d", systemImage: "calendar") }.tint(.orange)
         Button { openDelay(t) } label: { Label("delay", systemImage: "alarm") }.tint(.gray)
         // Round 3 #5: edit (ctrl-g) and split / done-so-far (ctrl-p), as in the CLI.

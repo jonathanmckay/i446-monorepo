@@ -263,6 +263,8 @@ do {
     eq(TagEdit.adding("#-2 deep", to: ["-2"]), ["-2", "deep"], "adding keeps order and skips what is there")
     eq(TagEdit.chip("-2"), TagChip(text: "-2", bg: "#2979ff", ink: "#ffffff"), "value tag chip before the server resolves it")
     eq(TagEdit.chip("deep"), TagChip(text: "#deep", bg: "", ink: ""), "unknown tag is dim #tag")
+    eq(TagEdit.chip("m5x2"), TagChip(text: "m5x2", bg: "#d50032", ink: "#ffffff"), "a project-code tag wears its project's colour")
+    eq(TagEdit.chip("自然").bg, "#2e7d32", "display tag colour before the server resolves it")
     eq(TagEdit.chip("auto", known: ["auto": TagChip(text: "😈", bg: "", ink: "")]).text, "😈", "a server chip wins")
     eq(TagEdit.knownChips(tl.rows)["-2"], TagChip(text: "-2", bg: "#2979ff", ink: "#ffffff"), "known chips read off the rows")
     eq(Array(TagEdit.suggestions(current: ["-2"], rows: tl.rows).prefix(3)), ["-1", "-3", "xk20"], "suggestions drop the entry's own tags")

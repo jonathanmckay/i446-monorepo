@@ -481,6 +481,7 @@ public enum TagEdit {
     static let localColors: [String: (bg: String, ink: String)] = [
         "-1": ("#00bfa5", "#ffffff"), "-2": ("#2979ff", "#ffffff"), "-3": ("#0d3b66", "#ffffff"),
         "xk20": ("#ff9100", "#000000"), "xk22": ("#ffab40", "#000000"), "xk26": ("#ffcc80", "#000000"),
+        "自然": ("#2e7d32", "#ffffff"), "其他人": ("#673ab7", "#ffffff"),   // DISPLAY_TAG_COLORS
     ]
 
     /// Free-typed text → tags: split on commas / whitespace, a leading "#"
@@ -502,10 +503,16 @@ public enum TagEdit {
         return out
     }
     /// The chip for one tag: the server's (from any row that carries the
-    /// tag), else the local value / kid colour, else dim "#tag".
+    /// tag), else the local value / kid colour, else its project's colour
+    /// when the tag is a project code, else dim "#tag".
     public static func chip(_ tag: String, known: [String: TagChip] = [:]) -> TagChip {
         if let c = known[tag] { return c }
         if let c = localColors[tag.lowercased()] { return TagChip(text: tag, bg: c.bg, ink: c.ink) }
+        // A tag that is itself a project code wears that project's colour
+        // (mobile.py tag_chip: COLORS.get(tag), white ink), 2026-12-30.
+        if let hex = ProjectColors.learned[tag] ?? ProjectColors.builtin[tag] {
+            return TagChip(text: tag, bg: hex, ink: "#ffffff")
+        }
         return TagChip(text: "#" + tag, bg: "", ink: "")
     }
     /// tag → server chip, read off every row whose chips line up with its tags.
