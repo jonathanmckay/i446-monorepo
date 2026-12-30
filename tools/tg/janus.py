@@ -10606,7 +10606,10 @@ async def _sigusr1_refresh(quiet: bool = False, base: int | None = None):
     # 2026-12-29), so a refused command looked like nothing had happened.
     _err_showing = (time.monotonic() < STATE.flash_until
                     and bool(_FLASH_FAIL.search(STATE.flash or "")))
-    if not quiet and not _err_showing and (len(STATE.entries) != old_count or STATE.current is None):
+    # Nor does it cover the 中文 "which kid?" question: an Enter typed while
+    # the ☀️ hid it dismissed a question nobody could see (sandbox, 2026-12-29).
+    if (not quiet and not _err_showing and STATE.kid_tag_target is None
+            and (len(STATE.entries) != old_count or STATE.current is None)):
         flash("☀️", 6.0, style="bold fg:#aa00ff")
     app.invalidate()
     _bg_fetch(app, fetch_points)  # slowest, repaints itself when done

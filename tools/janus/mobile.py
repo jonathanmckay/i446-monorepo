@@ -3846,9 +3846,10 @@ async function saveDlg(){
       body: JSON.stringify({desc, start, end, tags, kid_ask:true})});
     const d = await r.json();
     if(!d.ok){ toast(d.error||'create failed', true); return; }
-    toast(d.running ? 'started ✓'+(d.project?' → '+d.project:'') : 'tracked ✓'+(d.project?' → '+d.project:''));
-    load();
+    // No toast under the kid sheet: it sat on the Theo / Ren buttons for 1.8s.
     if(d.kid_warn) askZhongwenKid(d.kid_warn);
+    else toast(d.running ? 'started ✓'+(d.project?' → '+d.project:'') : 'tracked ✓'+(d.project?' → '+d.project:''));
+    load();
   } catch(e){ toast('offline', true); }
 }
 
@@ -3893,7 +3894,7 @@ async function runCmd(ev){
     const d = await r.json();
     if(d.kid_warn) askZhongwenKid(d.kid_warn);   // even when another part of the line failed
     if(!d.ok){ toast(d.error||'failed', true); el.value = text; return; }
-    toast((d.msg||'done')+' ✓');
+    if(!d.kid_warn) toast((d.msg||'done')+' ✓');
     load();
   } catch(e){ toast('offline', true); el.value = text; }
 }
