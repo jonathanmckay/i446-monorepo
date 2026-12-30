@@ -320,11 +320,70 @@ def test_edit_running_entry_allows_start_change_only(jm, monkeypatch):
     assert eid == 1 and set(fields) == {"description", "start"}
 
 
-def test_edit_running_entry_rejects_end_change(jm, monkeypatch):
-    e = _raw_running(jm, 9, 0, eid=1)
+def _running_since(jm, minutes_ago, eid=1):
+    """A running entry that started `minutes_ago` back; skips the minutes
+    after midnight when that would be yesterday (cross-midnight is its own rule)."""
+    now = dt.datetime.now(jm.TZ).replace(second=0, microsecond=0)
+    st = now - dt.timedelta(minutes=minutes_ago)
+    if st.date() != now.date():
+        pytest.skip("too close to midnight for a same-day running entry")
+    return now, st, {"id": eid, "description": "work", "start": st.isoformat(),
+                     "stop": None, "duration": -1, "project_id": None, "tags": []}
+
+
+def test_edit_running_entry_end_time_stops_it(jm, monkeypatch):
+    """2026-12-29 (JM: "janus ios won't let me edit currently running
+    event"): the phone sent end=1600 on a running entry twice on 12-26 and
+    got "still running — stop it first". An end now stops the entry there,
+    with the description change kept, and without a trim."""
+    now, st, e = _running_since(jm, 60)
     monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])
-    r = jm.edit_entry("1", "work", "09:00", "10:00", "")
-    assert not r["ok"] and "running" in r["error"]
+    calls = []
+    monkeypatch.setattr(jm.toggl_api, "update_entry", lambda eid, **f: calls.append((eid, f)))
+    monkeypatch.setattr(jm.toggl_api, "trim_range",
+                        lambda *a, **kw: pytest.fail("must not trim when stopping the running entry"))
+    end = now - dt.timedelta(minutes=20)
+    r = jm.edit_entry("1", "lego", st.strftime("%H:%M"), end.strftime("%H%M"), "")
+    assert r["ok"], r
+    (eid, fields), = calls
+    assert eid == 1 and set(fields) == {"description", "stop", "duration"}
+    assert fields["description"] == "lego"
+    assert jm._parse_iso(fields["stop"]) == end and fields["duration"] == 40 * 60
+
+
+def test_edit_running_entry_end_and_start_together(jm, monkeypatch):
+    now, st, e = _running_since(jm, 60)
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])
+    calls = []
+    monkeypatch.setattr(jm.toggl_api, "update_entry", lambda eid, **f: calls.append((eid, f)))
+    new_st, end = st + dt.timedelta(minutes=10), now - dt.timedelta(minutes=20)
+    r = jm.edit_entry("1", "work", new_st.strftime("%H:%M"), end.strftime("%H:%M"), "")
+    assert r["ok"], r
+    fields = calls[0][1]
+    assert jm._parse_iso(fields["start"]) == new_st and jm._parse_iso(fields["stop"]) == end
+    assert fields["duration"] == 30 * 60
+
+
+def test_edit_running_entry_rejects_end_before_start_or_in_future(jm, monkeypatch):
+    now, st, e = _running_since(jm, 60)
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])
+    monkeypatch.setattr(jm.toggl_api, "update_entry",
+                        lambda *a, **kw: pytest.fail("a refused edit must not write"))
+    r = jm.edit_entry("1", "work", st.strftime("%H:%M"), (st - dt.timedelta(minutes=5)).strftime("%H:%M"), "")
+    assert not r["ok"] and "after start" in r["error"]
+    future = now + dt.timedelta(minutes=30)
+    if future.date() == now.date():
+        r = jm.edit_entry("1", "work", st.strftime("%H:%M"), future.strftime("%H:%M"), "")
+        assert not r["ok"] and "future" in r["error"]
+
+
+def test_edit_running_entry_blank_end_keeps_it_running(jm, monkeypatch):
+    now, st, e = _running_since(jm, 60)
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])
+    calls = []
+    monkeypatch.setattr(jm.toggl_api, "update_entry", lambda eid, **f: calls.append((eid, f)))
+    r = jm.edit_entry("1", "renamed", st.strftime("%H:%M"), "", "")
+    assert r["ok"] and calls == [(1, {"description": "renamed"})]
 
 
 def test_split_top_shrinks_original_to_earlier_chunk(jm, monkeypatch):

@@ -81,6 +81,7 @@ import janus_done  # noqa: E402  /done points paths, shared with mobile.py
 import stale_cuts  # noqa: E402  entries auto-sleep ended, not the user (2026-12-14)
 import meeting_autolog_ledger  # noqa: E402  auto-logged meetings (^X refunds)
 import fen_split  # noqa: E402  "[N] @code [N] @code" totals, shared with mobile.py
+import time_shorthand  # noqa: E402  "835-" running-entry grammar, shared with tg-fast
 import neon_hand_edit  # noqa: E402  "set SHEET!COL VALUE [M/D]", shared with mobile.py
 import outlook_client  # noqa: E402
 from blocks import is_future_block, BLOCK_SCHEDULE  # noqa: E402  shared future-block gate
@@ -1837,8 +1838,16 @@ def _parse_edit_text(text: str) -> tuple[str | None, str | None,
     # "desc @code HHMM-HHMM", which leaves @code mid-string — matching the
     # code first would swallow it into the description.
     time_range = None
-    m_time = _TIME_RANGE_RE.search(text)
-    if m_time:
+    # Three-digit and spaced forms first ("835-", "835 - ", "930-1000"), the
+    # same grammar tg-fast reads (lib/time_shorthand.py). Before 2026-12-29
+    # only four digits counted here, so retyping the running row's "0850-" as
+    # "835-" renamed the entry "deep work @i9 835-" and moved nothing.
+    found = time_shorthand.edit_range(text)
+    m_time = None if found else _TIME_RANGE_RE.search(text)
+    if found:
+        time_range = (found[0], found[1])  # end None → open-ended
+        text = found[2].strip()
+    elif m_time:
         time_range = (m_time.group(1), m_time.group(2))  # group(2) None → open-ended
         text = (text[:m_time.start()] + " " + text[m_time.end():]).strip()
     # "@i9" alone (no leading space) must still be a project code: it's how

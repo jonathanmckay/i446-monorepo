@@ -6,8 +6,9 @@ import Foundation
 public enum RitualLabels {
     public static let ibxTag = "-1ibx"
     public static let goalTag = "-1g"
-    /// -1l and -1t will take voice input; placeholder only (as on Wear).
-    public static let voicePlaceholderTags: Set<String> = ["-1l", "-1t"]
+    /// -1l and -1t take a spoken description of the last two hours
+    /// (VoiceInput, 2026-12-29; a placeholder until then, as on Wear).
+    public static let describeTags: Set<String> = ["-1l", "-1t"]
 
     public static func rowLabel(tag: String, label: String, ibxBadge: String) -> String {
         let badge = ibxBadge.trimmingCharacters(in: .whitespacesAndNewlines)

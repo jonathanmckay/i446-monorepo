@@ -10,6 +10,10 @@ flash threshold (5 whole minutes or more; placeholders count as holes) and print
 events. One line per event, sorted: neon ledger writes, Todoist cards closed through
 did-fast, and prompts typed into Claude sessions on this machine. Toggl and
 Todoist activity come from their MCP tools, see the skill.
+
+`voice` lines come first: what JM dictated into the Neon Watch about a window
+that still has a hole (lib/voice_log; the watch's -1t / -1l mic, 2026-12-29).
+They are his own account of that time and outrank every other source.
 """
 from __future__ import annotations
 
@@ -122,6 +126,17 @@ def prompt_events(ranges: list, day: dt.date, root: Path = PROJECTS) -> list:
     return out
 
 
+def voice_events(ranges: list, day: dt.date, path: Path | None = None) -> list:
+    """Dictated descriptions not yet turned into entries, for windows that
+    overlap a range. Their time is the window's start, not when JM spoke."""
+    sys.path.insert(0, str(REPO / "lib"))
+    try:
+        import voice_log
+        return [(t, "voice", text) for t, text in voice_log.pending(day, ranges, path)]
+    except Exception:  # noqa: BLE001 -- a bad store must not stop the sweep
+        return []
+
+
 def _naive(t: dt.datetime) -> dt.datetime:
     return t.astimezone().replace(tzinfo=None)
 
@@ -189,9 +204,10 @@ def main() -> int:
                   f"after:{h['after'] or '-'} before:{h['before'] or '-'}{ph}")
         ranges = [(h["lo"], h["hi"]) for h in holes]
     events = ledger_events(ranges, day) + completed_events(ranges, day) + prompt_events(ranges, day)
-    for t, kind, text in sorted(events, key=lambda e: e[0]):
+    voice = voice_events(ranges, day)
+    for t, kind, text in voice + sorted(events, key=lambda e: e[0]):
         print(f"{t:%H:%M} {kind:<6} {text}")
-    if not events:
+    if not events and not voice:
         print("no local evidence")
     return 0
 

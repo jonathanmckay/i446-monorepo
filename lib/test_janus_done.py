@@ -137,3 +137,19 @@ def test_did_points_prices_the_nvc_cell():
 def test_did_points_prices_the_ontime_cell():
     """ontime (2026-12-12): the 0n cell holds 分, 20 on time or 15 late."""
     assert jd.did_points({"step": "0n", "name": "ontime", "value": 20}) == 20
+
+
+def test_zhongwen_needs_theo_or_ren():
+    """JM 2026-12-28: "we should make it so that 中文 requires a tag of xk20,
+    xk22". Tag or project code, either kid; nothing else satisfies it."""
+    assert jd.zhongwen_missing_kid("中文", "xk87", [])
+    assert jd.zhongwen_missing_kid("中文", "", None)
+    assert jd.zhongwen_missing_kid("中文 (30) [5]", "xk87", ["-1"])
+    assert jd.zhongwen_missing_kid("中文", "xk87", ["xk26"])        # Rori is not a 中文 kid
+    assert not jd.zhongwen_missing_kid("中文", "xk87", ["xk20"])
+    assert not jd.zhongwen_missing_kid("中文", "xk87", ["#XK22", "-1"])
+    assert not jd.zhongwen_missing_kid("中文", "xk22", [])           # typed as @xk22
+    # Only the entry named exactly 中文.
+    assert not jd.zhongwen_missing_kid("中文课 prep", "i9", [])
+    assert not jd.zhongwen_missing_kid("math", "xk87", [])
+    assert not jd.zhongwen_missing_kid("轩轩中文", "xk87", [])

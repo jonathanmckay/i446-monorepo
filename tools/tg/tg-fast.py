@@ -61,6 +61,7 @@ DID_FAST = str(Path.home() / "i446-monorepo/tools/did/did-fast.py")
 import sys as _sys; _sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib")); import state_paths as _sp
 TASK_QUEUE = str(_sp.TASK_QUEUE)
 import time_shorthand  # noqa: E402  (lib/: the "835-" running-entry grammar)
+import janus_done  # noqa: E402  (lib/: 中文 needs a kid tag, shared with mobile.py)
 JANUS_PID = Path.home() / ".cache" / "janus.pid"
 
 # ── Shortcode table ──────────────────────────────────────────────────────────
@@ -286,6 +287,11 @@ def _strip_tag_tokens(s: str) -> str:
 _INFERRED = ""  # project the last infer=True resolve() guessed (for the output line)
 
 
+class EntryRefused(Exception):
+    """resolve(infer=True) will not create this entry; the message is the
+    "err: ..." line. Raised before any Toggl call."""
+
+
 def _infer_project(desc: str) -> str:
     """History map, then Haiku (tools/tg/project_infer.py). "" on any miss."""
     try:
@@ -358,6 +364,9 @@ def resolve(raw: str, infer: bool = False):
 
     if inferred:
         _INFERRED = project
+    # New entries only: 中文 names its kid or nothing is created (2026-12-29).
+    if infer and janus_done.zhongwen_missing_kid(desc, project, tags):
+        raise EntryRefused(janus_done.ZHONGWEN_KID_ERROR)
     return desc, project, tags
 
 
@@ -699,7 +708,10 @@ def _process_entry(raw: str) -> str:
     both show the last line)."""
     global _INFERRED
     _INFERRED = ""
-    out = _process_entry_inner(raw)
+    try:
+        out = _process_entry_inner(raw)
+    except EntryRefused as e:
+        return f"err: {e}"
     if _INFERRED and out and not out.startswith("err"):
         out = f"{out} → {_INFERRED} (inferred)"
     return out
@@ -715,7 +727,10 @@ def _process_entry_inner(raw: str) -> str:
     # anchor — and silently fell through to "start a timer with the whole
     # raw string as description". Since Toggl auto-stops the current running
     # entry on any new start, that corrupted an unrelated timer (2026-07-13).
-    at_override = re.search(r'\s@(\S+)\s*$', raw)
+    # Trailing #tags are peeled with it (2026-12-29): "lego 835-915 #xk22",
+    # "lego 0835-0915 @xk87 #xk22" and "lego 20 #xk22" each started a timer
+    # NOW with the time left in its name, because the tag sat after the time.
+    at_override = re.search(r'(?:\s+[@#]\S+)+\s*$', raw)
     project_suffix = ""
     if at_override:
         project_suffix = " " + at_override.group(0).strip()

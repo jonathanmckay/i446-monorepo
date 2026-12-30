@@ -413,7 +413,37 @@ def api_neg1n_goal():
         import threading
         threading.Thread(target=_finish, args=(block,), daemon=True).start()
     out["status"] = compute_status()
+    out["line"] = _goal_line(block, out)
     return jsonify(out)
+
+
+def _goal_line(block: str, out: dict) -> str:
+    """One line for the watch: what the goal call wrote."""
+    made = [t for t in out["todoist"] if t.get("id")]
+    todos = sum(1 for t in made if t.get("plain_todo"))
+    goals = max(len(out["written"]), len(made) - todos)
+    parts = [f"{n} {word}{'s' * (n != 1)}" for n, word in ((goals, "goal"), (todos, "todo")) if n]
+    line = f"{block}: {' + '.join(parts)} set" if parts else f"{block}: already set"
+    if out["warnings"]:
+        line += f" ({len(out['warnings'])} warning{'s' * (len(out['warnings']) != 1)})"
+    return line
+
+
+@app.route("/api/neg1n/describe", methods=["POST"])
+def api_neg1n_describe():
+    """The Apple Watch's -1t / -1l mic (2026-12-29, JM: "a way to describe
+    what I did for the last two hours"). Body: {"text": "...", "nonce":
+    "..."}. lib/voice_log stores the text where the next /-1t sweep reads it
+    (tools/auton156/evidence.py prints it as `voice` evidence) and, when the
+    text can be placed by rule, writes it as 😈 fills into the untracked
+    holes of the nearest 2-hour block. Reply: {"ok", "outcome": "logged" |
+    "saved" | "nothing", "window", "date", "entries", "reason", "line",
+    "repeat"}; `line` is what the watch shows. A resend with the same nonce
+    returns the first reply and writes nothing. 400 only for empty text."""
+    import voice_log   # lib/, on sys.path since the neon import above
+    body = request.get_json(silent=True) or {}
+    reply, code = voice_log.handle(body.get("text"), body.get("nonce") or "")
+    return jsonify(reply), code
 
 
 def _int(v):

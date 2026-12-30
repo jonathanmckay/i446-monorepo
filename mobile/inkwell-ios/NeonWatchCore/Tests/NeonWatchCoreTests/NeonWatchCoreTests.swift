@@ -336,3 +336,61 @@ func status(_ block: String?, done: [String], at: Date, badge: String = "") -> N
         #expect(!DirectApi(token: "").enabled)
     }
 }
+
+/// 2026-12-29: the -1t / -1l mics describe the last two hours, the -1g mic
+/// sets the block's goals; Ix's line is the confirmation.
+@Suite struct Voice {
+    @Test func eachMicKnowsWhatItIsFor() {
+        #expect(VoiceInput.kind(forRitual: "-1t") == .describe)
+        #expect(VoiceInput.kind(forRitual: "-1l") == .describe)
+        #expect(VoiceInput.kind(forRitual: "-1g") == .goal)
+        #expect(VoiceInput.kind(forRitual: "-1ibx") == nil)
+        #expect(VoiceInput.kind(forRitual: "سمش") == nil)
+    }
+    @Test func aDoneRitualLeavesItsMicAtTheFootOfTheList() {
+        #expect(VoiceInput.footKinds(notDone: ["سمش", "-1g", "-1ibx", "-1t", "-1l"]) == [])
+        #expect(VoiceInput.footKinds(notDone: ["سمش", "-1ibx", "-1t"]) == [.goal])
+        #expect(VoiceInput.footKinds(notDone: ["-1g", "-1l"]) == [])
+        #expect(VoiceInput.footKinds(notDone: ["-1g"]) == [.describe])
+        #expect(VoiceInput.footKinds(notDone: []) == [.describe, .goal])
+    }
+    @Test func emptyOrBlankTextIsNotSent() {
+        #expect(VoiceInput.clean("  \n ") == nil)
+        #expect(VoiceInput.clean("") == nil)
+        #expect(VoiceInput.clean("  reorg draft \n then  lunch ") == "reorg draft then lunch")
+    }
+    @Test func theToastIsIxsLineWhenItAnswered() {
+        let logged = DirectApi.Reply(outcome: .ok, line: "logged 2: reorg draft 60m, lunch 15m", status: 200)
+        #expect(VoiceInput.toast(.describe, text: "x", reply: logged) == "logged 2: reorg draft 60m, lunch 15m")
+        let saved = DirectApi.Reply(outcome: .ok, line: "saved for -1t: names a clock time", status: 200)
+        #expect(VoiceInput.toast(.describe, text: "x", reply: saved) == "saved for -1t: names a clock time")
+        #expect(VoiceInput.toast(.goal, text: "x", reply: .init(outcome: .failed, line: "outside the 04:00-22:00 block window", status: 400))
+                == "outside the 04:00-22:00 block window")
+        #expect(VoiceInput.toast(.goal, text: "ship it", reply: .init(outcome: .ok, status: 200)) == "goal: ship it")
+    }
+    @Test func noAnswerReadsLikeEveryOtherFailedWrite() {
+        #expect(VoiceInput.toast(.describe, text: "x", reply: .init(outcome: .failed)) == "Ix unreachable")
+        #expect(VoiceInput.toast(.goal, text: "x", reply: .init(outcome: .failed)) == "Ix unreachable")
+        #expect(VoiceInput.toast(.describe, text: "x", reply: .init(outcome: .unknown)) == "no answer: check -1t")
+        #expect(VoiceInput.toast(.goal, text: "x", reply: .init(outcome: .unknown)) == "goal: no answer")
+        #expect(VoiceInput.toast(.describe, text: "x", reply: .init(outcome: .failed, status: 502)) == "Ix refused (502)")
+    }
+    @Test func undeliveredTextIsKeptAndARefusalIsNot() {
+        #expect(VoiceInput.keepsForRetry(.init(outcome: .failed)))                  // unreachable
+        #expect(VoiceInput.keepsForRetry(.init(outcome: .unknown)))                 // timed out: may have landed
+        #expect(VoiceInput.keepsForRetry(.init(outcome: .failed, status: 502)))
+        #expect(!VoiceInput.keepsForRetry(.init(outcome: .failed, line: "empty description", status: 400)))
+        #expect(!VoiceInput.keepsForRetry(.init(outcome: .ok, line: "logged 1: x 5m", status: 200)))
+    }
+    @Test func aRetryCarriesTheSameNonce() {
+        let n = VoiceInput.nonce(at: la("2026-12-29 12:05"))
+        let u = VoiceInput.Unsent(kind: .describe, text: "worked on the reorg draft for about an hour", nonce: n)
+        #expect(u.nonce == n && n == String(Int64(la("2026-12-29 12:05").timeIntervalSince1970 * 1000)))
+        #expect(u.label == "retry: worked on the reorg d…")
+    }
+    @Test func replyLineComesFromLineThenError() {
+        #expect(DirectApi.line(from: Data(#"{"ok":true,"line":"午: 2 goals set"}"#.utf8)) == "午: 2 goals set")
+        #expect(DirectApi.line(from: Data(#"{"ok":false,"error":"empty goal text"}"#.utf8)) == "empty goal text")
+        #expect(DirectApi.line(from: Data("<html>".utf8)) == nil)
+    }
+}

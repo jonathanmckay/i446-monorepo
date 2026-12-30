@@ -101,8 +101,9 @@ struct RemindersView: View {
 }
 
 /// The current block's undone rituals (RitualListActivity.kt): swipe right
-/// to complete; tap -1g to dictate or scribble the block's goal; -1l/-1t
-/// carry the voice-input placeholder. The -1ibx row carries dtd's badge.
+/// to complete; tap -1g to dictate or scribble the block's goal; tap -1t or
+/// -1l to say what the last two hours were (VoiceLink, 2026-12-29). The
+/// -1ibx row carries dtd's badge.
 struct RitualListView: View {
     @EnvironmentObject var model: AppModel
 
@@ -111,6 +112,13 @@ struct RitualListView: View {
         List {
             if let s = model.view.staleNote {
                 Text(s).font(.footnote).foregroundStyle(.red)
+            }
+            if let u = model.unsent {
+                Button {
+                    Task { await model.voice(u.kind, u.text, nonce: u.nonce) }
+                } label: {
+                    Label(u.label, systemImage: "arrow.clockwise").foregroundStyle(.red)
+                }
             }
             if rows.isEmpty {
                 Text(model.view.block == nil ? "outside block hours" : "all done")
@@ -124,6 +132,10 @@ struct RitualListView: View {
                     .modifier(SwipeToComplete { Task { await model.complete(row.tag) } })
                     .listItemTint(Color(rgb: row.rgb))
             }
+            // A done ritual's row is gone, and its mic with it: keep one here.
+            ForEach(VoiceInput.footKinds(notDone: rows.map(\.tag)), id: \.self) { kind in
+                VoiceLink(kind: kind) { micRow(VoiceInput.footLabel(kind)) }
+            }
         }
         .navigationTitle("-1n \(model.view.block ?? "")")
         .task { await model.refresh() }
@@ -131,27 +143,48 @@ struct RitualListView: View {
 
     @ViewBuilder
     private func rowView(_ row: RitualRow) -> some View {
-        if row.tag == RitualLabels.goalTag {
-            TextFieldLink(prompt: Text("-1g goal")) {
-                HStack {
-                    Text(row.text)
-                    Spacer()
-                    Image(systemName: "pencil").foregroundStyle(.secondary)
-                }
-            } onSubmit: { text in
-                Task { await model.goal(text) }
-            }
-        } else if RitualLabels.voicePlaceholderTags.contains(row.tag) {
-            HStack {
-                Text(row.text)
-                Spacer()
-                Image(systemName: "mic").foregroundStyle(.secondary)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { model.say("\(row.tag) voice input: coming") }
+        if let kind = VoiceInput.kind(forRitual: row.tag) {
+            VoiceLink(kind: kind) { micRow(row.text) }
         } else {
             Text(row.text)
         }
+    }
+
+    private func micRow(_ text: String) -> some View {
+        HStack {
+            Text(text)
+            Spacer()
+            Image(systemName: "mic").foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// A row that opens the system text input (dictation, scribble, keyboard)
+/// and hands what was said to AppModel.voice. No audio is handled here.
+struct VoiceLink<Label: View>: View {
+    @EnvironmentObject var model: AppModel
+    let kind: VoiceInput.Kind
+    @ViewBuilder var label: () -> Label
+
+    private func submit(_ text: String) { Task { await model.voice(kind, text) } }
+
+    private var link: some View {
+        TextFieldLink(prompt: Text(VoiceInput.prompt(kind))) { label() } onSubmit: { submit($0) }
+    }
+
+    var body: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        // UI test hook (UITests/Watch): the simulator has no microphone, so
+        // NEON_E2E_VOICE is "what was said" and a tap submits it through the
+        // same handler. Compiled out of device and Release builds.
+        if let said = ProcessInfo.processInfo.environment["NEON_E2E_VOICE"] {
+            Button { submit(said) } label: { label() }
+        } else {
+            link
+        }
+        #else
+        link
+        #endif
     }
 }
 

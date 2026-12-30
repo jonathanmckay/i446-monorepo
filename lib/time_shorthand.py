@@ -34,9 +34,11 @@ def hhmm4(tok) -> str | None:
 _BARE_RE = re.compile(rf"^({_TOK})\s*-$")
 _LEAD_DASH_RE = re.compile(rf"^({_TOK})\s*-\s*(\D.*)$", re.S)
 _LEAD_SPACE_RE = re.compile(r"^(\d{4})\s+(.+)$", re.S)
-# Trailing: "desc 0835", "desc 0835-", "desc 835-", each optionally before a
-# final "@code". Three digits need the dash.
-_TRAIL_RE = re.compile(rf"\s(?:(\d{{4}})(?:\s*-)?|(\d{{3}})\s*-)(?=\s+@\S+\s*$|\s*$)")
+# Trailing: "desc 0835", "desc 0835-", "desc 835-", each optionally before
+# final "@code" / "#tag" tokens ("中文 835- #xk22", 2026-12-29: with only
+# "@code" allowed there, a tag after the time kept the time in the name).
+# Three digits need the dash.
+_TRAIL_RE = re.compile(rf"\s(?:(\d{{4}})(?:\s*-)?|(\d{{3}})\s*-)(?=(?:\s+[@#]\S+)*\s*$)")
 # Anywhere in an edit line: "0930-1000", "930-1000", "0930-", "930 - ".
 _EDIT_RE = re.compile(rf"(?<![\w:])({_TOK})\s*-\s*({_TOK})?(?=\s|$)")
 

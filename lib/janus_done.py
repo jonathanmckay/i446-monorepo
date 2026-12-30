@@ -124,6 +124,26 @@ def kid_from_answer(text) -> str | None:
     t = str(text or "").strip().lower().lstrip("#@")
     return next((k for k, alts in _KID_ANSWERS.items() if t in alts), None)
 
+
+# 中文 is a lesson with Theo or Ren and is never logged without saying which
+# (JM 2026-12-28: "we should make it so that 中文 requires a tag of xk20,
+# xk22"). Checked where an entry is created: tg-fast (desktop janus's typed
+# line, /tg, the phone's command bar) and mobile.py fill_gap (the add
+# dialog). needs_kid() above still asks at /done for an entry that got its
+# name some other way (an edit, a calendar event).
+ZHONGWEN_KIDS = ("xk20", "xk22")
+ZHONGWEN_KID_ERROR = "中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)"
+
+
+def zhongwen_missing_kid(desc: str | None, code: str | None, tags) -> bool:
+    """True for an entry named exactly 中文 that names neither kid, as a tag
+    (#xk20 / #xk22) or as the project code (@xk20 / @xk22)."""
+    name = " ".join(_ANNOT_RE.sub(" ", desc or "").split()).lower()
+    if name != "中文":
+        return False
+    named = {str(t).lower().lstrip("#") for t in (tags or [])} | {(code or "").lower().lstrip("@")}
+    return not (named & set(ZHONGWEN_KIDS))
+
 # did-fast's own watchdog (default 120s, sized for dtd's worker) exits it mid-run,
 # whatever the caller's timeout says. Janus runs it off the UI, so a slow Excel
 # may take longer: killing a run after the 分 land leaves the rest undone

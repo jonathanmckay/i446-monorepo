@@ -1612,6 +1612,9 @@ def fill_gap(desc: str, start_hhmm: str, end_hhmm: str,
         if pid is None:
             return {"ok": False, "error": f"unknown project @{project or m.group(1)}"}
     tags = with_subproject_tag(raw_code, _parse_tags(tags or [])) or []
+    # 中文 names its kid or nothing is created (2026-12-29, same rule as tg-fast).
+    if janus_done.zhongwen_missing_kid(desc_clean, raw_code, tags):
+        return {"ok": False, "error": janus_done.ZHONGWEN_KID_ERROR}
     today = day or _dt.datetime.now(_tz()).date()
 
     # No end time -> start a live, still-running Toggl timer instead of a
@@ -1774,9 +1777,6 @@ def edit_entry(entry_id: str, desc: str, start_hhmm: str, end_hhmm: str,
     start_changed = bool(start_hhmm) and start_hhmm != cur_start_hhmm
     end_changed = bool(end_hhmm) and end_hhmm not in ("", "now") and end_hhmm != cur_end_hhmm
 
-    if end_changed and running:
-        return {"ok": False, "error": "still running — stop it first to set an end time"}
-
     if start_changed or end_changed:
         if true_start.date() != today or (true_end is not None and true_end.date() != today):
             return {"ok": False, "error": "cross-midnight entry — retime from desktop"}
@@ -1787,10 +1787,30 @@ def edit_entry(entry_id: str, desc: str, start_hhmm: str, end_hhmm: str,
             return {"ok": False, "error": "bad start time (HH:MM)"}
 
         if running:
-            # No fixed end to reason about yet — just move the start.
-            if new_start >= _dt.datetime.now(_tz()):
+            now = _dt.datetime.now(_tz())
+            if new_start >= now:
                 return {"ok": False, "error": "start must be in the past"}
-            fields["start"] = _toggl_iso(new_start)
+            if start_changed:
+                fields["start"] = _toggl_iso(new_start)
+            if end_changed:
+                # An end typed on the running entry stops it at that time
+                # (2026-12-29: JM "janus ios won't let me edit currently
+                # running event"; the phone had sent end=1600 twice on 12-26
+                # and got "still running — stop it first"). Same as desktop
+                # janus's retime; toggl_api.update_entry treats a stop on the
+                # running entry as a stop. It only shrinks the entry, so no
+                # trim: nothing else can sit inside a running entry's span.
+                # 分 are not logged here; swipe the stopped row for that.
+                try:
+                    new_end = _dt.datetime.combine(today, _dt.time(*map(int, end_hhmm.split(":"))), _tz())
+                except Exception:
+                    return {"ok": False, "error": "bad end time (HH:MM)"}
+                if new_end <= new_start:
+                    return {"ok": False, "error": "end must be after start"}
+                if new_end > now:
+                    return {"ok": False, "error": "end is in the future — leave it blank to keep the timer running"}
+                fields["stop"] = _toggl_iso(new_end)
+                fields["duration"] = int((new_end - new_start).total_seconds())
         else:
             try:
                 new_end = (_dt.datetime.combine(today, _dt.time(*map(int, end_hhmm.split(":"))), _tz())
@@ -3680,8 +3700,10 @@ function openEdit(r){
   document.getElementById('e-desc').value = r.desc;
   document.getElementById('e-start').value = r.start;
   const endEl = document.getElementById('e-end');
-  endEl.value = r.end;
-  endEl.disabled = !!r.running;   // no fixed end yet — stop it first (desktop mirrors this)
+  // A running entry has no end yet: the field starts blank, and a time
+  // typed into it stops the timer there (2026-12-29, same as the iOS sheet).
+  endEl.value = r.running ? '' : r.end;
+  endEl.disabled = false;
   document.getElementById('e-project').value = r.project || '';
   document.getElementById('e-tags').value = (r.tags||[]).join(' ');
   editDlg.classList.add('show');
@@ -3694,7 +3716,7 @@ async function saveEdit(){
   const desc = document.getElementById('e-desc').value.trim();
   const start = document.getElementById('e-start').value.trim();
   const endEl = document.getElementById('e-end');
-  const end = endEl.disabled ? '' : endEl.value.trim();
+  const end = endEl.value.trim();
   const project = document.getElementById('e-project').value.trim();
   const tags = document.getElementById('e-tags').value.trim();
   if(!desc){ toast('need a description', true); return; }

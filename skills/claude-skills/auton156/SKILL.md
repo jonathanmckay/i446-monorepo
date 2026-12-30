@@ -47,6 +47,7 @@ today).
 
    | Evidence in the range | Entry |
    |---|---|
+   | A `voice` line from `evidence.py`: what JM dictated into his watch about that window (`[10:00-12:00, said 12:04] ...`) | What he said, in his order, placed in the window's holes: one entry per activity he names, named by the entry rules, a clock time or length he gives honoured where a hole allows, anything he names that the log already holds skipped. It outranks every source below; they only settle where in the window each activity falls. Time he names outside the window fills a hole there if one exists. Still tagged `😈`, never `dictated=true`: the words are his, the times are inferred |
    | Calendar event JM attended | The event's time clipped to the range, title as shorthand (`1:1 dana`, `kn47 standup`), project from the calendar account and attendees |
    | Completed tasks | Named for the task (its own name, minus `(N)` `[N]`). Work backward from each completion time by the task's `(N)` estimate, clipped to the range and to the previous evidence. Project from the task's label |
    | cc prompts or neon writes | The task they served: a task completed nearby, or the open dtd task JM names (often by its dtd code, e.g. `xh`; resolve it in `~/vault/z_ibx/dtd-codes-<host>.json`). Shorthand by the entry rules only when no task fits |

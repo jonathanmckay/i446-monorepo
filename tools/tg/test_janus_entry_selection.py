@@ -927,3 +927,19 @@ def test_open_ended_retime_on_gapped_merge_retimes_nearest_occurrence(monkeypatc
     assert not [c for c in calls if c[0] == "delete"], calls
     trims = [c for c in calls if c[0] == "trim"]
     assert trims and trims[0][3] == {12}, "the other occurrences stay subject to the MECE trim"
+
+
+def test_parse_edit_text_reads_three_digit_running_start():
+    """JM 2026-12-28: "notation for currently running events (ie 835- ) seems
+    to be misparsed". The running row prefills "deep work @i9 0850-"; retyped
+    as "835-" the whole line became the description (seen in tmux 2026-12-29:
+    Toggl got description "deep work @i9 835-" and no start). Same grammar as
+    tg-fast now (lib/time_shorthand.py)."""
+    mod = _load_tui()
+    assert mod._parse_edit_text("deep work @i9 835-") == ("deep work", "i9", ("0835", None), [])
+    assert mod._parse_edit_text("835-") == (None, None, ("0835", None), [])
+    assert mod._parse_edit_text("deep work @i9 835 - ") == ("deep work", "i9", ("0835", None), [])
+    assert mod._parse_edit_text("deep work @i9 835-915") == ("deep work", "i9", ("0835", "0915"), [])
+    # Not times: left in the description, as before.
+    assert mod._parse_edit_text("lego 860-")[2] is None
+    assert mod._parse_edit_text("covid-19 notes")[2] is None

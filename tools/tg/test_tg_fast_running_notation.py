@@ -129,3 +129,49 @@ def test_retime_running_refuses_a_future_start_and_no_timer(monkeypatch):
     mod, api2, _ = _real(monkeypatch, {})
     assert mod.cmd_retime_running("0835").startswith("err")
     assert api.updated == [] and api2.updated == []
+
+
+# ── a #tag typed after the time (2026-12-29) ────────────────────────────────
+
+@pytest.mark.parametrize("text,want", [
+    # Seen in tmux against a fake Toggl: "lego 835-915 #xk22" started a timer
+    # NOW named "lego 835-915". Only a trailing @code was peeled off before
+    # the time patterns ran, so a trailing #tag hid the time from all of them.
+    ("中文 835- #xk22", ("back", "0835", "中文", "xk87", ["xk22"])),
+    ("中文 0835 #xk22", ("back", "0835", "中文", "xk87", ["xk22"])),
+    ("lego 835- @xk87 #-1 #deep", ("back", "0835", "lego", "xk87", ["-1", "deep"])),
+    ("lego 835-915 #xk22", ("range", "lego", "xk87", ["xk22"], "08:35", "09:15")),
+    ("lego 0835-0915 @xk87 #xk22", ("range", "lego", "xk87", ["xk22"], "08:35", "09:15")),
+    ("0835-0915 lego #xk22", ("range", "lego", "xk87", ["xk22"], "08:35", "09:15")),
+    # No time: still a plain start, tag kept.
+    ("中文 #xk22", ("start", "中文", "xk87", ["xk22"])),
+])
+def test_tag_after_the_time_keeps_the_time(monkeypatch, text, want):
+    mod, calls = _mod(monkeypatch)
+    mod._process_entry(text)
+    assert calls == [want], (text, calls)
+
+
+# ── 中文 names its kid or nothing is created (6jGjVHcR6cf4fP36, 2026-12-29) ──
+
+@pytest.mark.parametrize("text", [
+    "中文", "中文 835-", "835- 中文", "中文 0900-0930", "中文 20", "中文 @xk87", "中文 #xk26", "中文 #-1",
+])
+def test_zhongwen_without_theo_or_ren_is_refused(monkeypatch, text):
+    mod, calls = _mod(monkeypatch)
+    out = mod._process_entry(text)
+    assert out == "err: 中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)", (text, out)
+    assert calls == []
+
+
+@pytest.mark.parametrize("text,want", [
+    ("中文 #xk22", ("start", "中文", "xk87", ["xk22"])),
+    ("中文 @xk20", ("start", "中文", "xk20", [])),
+    ("中文 835- #xk20", ("back", "0835", "中文", "xk87", ["xk20"])),
+    ("中文 0900-0930 #xk22", ("range", "中文", "xk87", ["xk22"], "09:00", "09:30")),
+    ("math", ("start", "math", "xk87", [])),            # the rule is 中文 only
+])
+def test_zhongwen_with_a_kid_goes_through(monkeypatch, text, want):
+    mod, calls = _mod(monkeypatch)
+    mod._process_entry(text)
+    assert calls == [want], (text, calls)

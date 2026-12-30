@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
     @Published var delay: NudgeLogic.Delay? = SharedStore.shared.activeDelay()
     /// Swiped rows hidden at once, before Ix answers (removed on failure).
     @Published var inFlight: Set<String> = []
+    /// A dictation Ix did not confirm: the ritual list shows it as a retry row.
+    @Published var unsent: VoiceInput.Unsent?
 
     private var store: SharedStore { .shared }
     private var api: DirectApi { NeonSync.api }
@@ -95,9 +97,9 @@ final class AppModel: ObservableObject {
         say(scheduled ? "Test in 15s; lower your wrist" : (nudgeDiagnostics?.lastError ?? "Test failed"))
     }
 
-    func say(_ text: String) {
+    func say(_ text: String, seconds: Double = 2.5) {
         toast = text
-        Task { try? await Task.sleep(nanoseconds: 2_500_000_000); if toast == text { toast = nil } }
+        Task { try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000)); if toast == text { toast = nil } }
     }
 
     private func buzz(_ ok: Bool) { WKInterfaceDevice.current().play(ok ? .success : .failure) }
@@ -125,16 +127,27 @@ final class AppModel: ObservableObject {
     }
 
     /// -1g goal text; Ix also closes -1g (Todoist + did-fast, 10-20 s).
-    func goal(_ text: String) async {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        inFlight.insert(RitualLabels.goalTag)
-        let out = await api.goal(text: t)
-        inFlight.remove(RitualLabels.goalTag)
-        if out == .ok { store.markCompleted(RitualLabels.goalTag); say("goal: \(t)") } else { say(out == .unknown ? "goal: no answer" : "Ix unreachable") }
-        buzz(out == .ok)
+    func goal(_ text: String) async { await voice(.goal, text) }
+
+    /// What was said into a mic (2026-12-29): the last two hours (-1t / -1l)
+    /// or the block's goals (-1g). The toast is Ix's own account of what it
+    /// did. Text that got no answer stays in `unsent` with its nonce, so the
+    /// retry row resends the same dictation and Ix applies it at most once.
+    func voice(_ kind: VoiceInput.Kind, _ said: String, nonce: String? = nil) async {
+        guard let t = VoiceInput.clean(said) else { return }
+        let n = nonce ?? VoiceInput.nonce(at: Date())
+        if kind == .goal { inFlight.insert(RitualLabels.goalTag) }
+        say("sending…", seconds: 30)
+        let reply = kind == .goal ? await api.goalReply(text: t) : await api.describe(text: t, nonce: n)
+        if kind == .goal {
+            inFlight.remove(RitualLabels.goalTag)
+            if reply.outcome == .ok { store.markCompleted(RitualLabels.goalTag) }
+        }
+        unsent = VoiceInput.keepsForRetry(reply) ? VoiceInput.Unsent(kind: kind, text: t, nonce: n) : nil
+        say(VoiceInput.toast(kind, text: t, reply: reply), seconds: 6)
+        buzz(reply.outcome == .ok)
         await settle()
-        reconcile(after: 12)
+        reconcile(after: kind == .goal ? 12 : 4)
     }
 
     /// +1 prayer. The tap's ms is its nonce; Ix applies it at most once.

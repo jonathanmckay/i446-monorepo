@@ -38,6 +38,48 @@ public struct DirectApi {
         await post("/api/neg1n/goal", ["text": text], timeout: timeout)
     }
 
+    /// What Ix said to a voice write: `line` is its own one-line account
+    /// ("logged 2: reorg draft 60m, lunch 15m"), `status` the HTTP code, nil
+    /// when no answer arrived.
+    public struct Reply: Equatable {
+        public let outcome: Outcome
+        public let line: String?
+        public let status: Int?
+        public init(outcome: Outcome, line: String? = nil, status: Int? = nil) {
+            self.outcome = outcome; self.line = line; self.status = status
+        }
+    }
+
+    /// The last two hours, as said (2026-12-29). Ix stores the text for the
+    /// next -1t sweep and, when it can place it, writes Toggl fills into the
+    /// block's holes; a resend with the same nonce is applied at most once.
+    public func describe(text: String, nonce: String, timeout: TimeInterval = 30) async -> Reply {
+        await postReply("/api/neg1n/describe", ["text": text, "nonce": nonce], timeout: timeout)
+    }
+
+    /// `goal(text:)` with Ix's line ("午: 2 goals set").
+    public func goalReply(text: String, timeout: TimeInterval = 25) async -> Reply {
+        await postReply("/api/neg1n/goal", ["text": text], timeout: timeout)
+    }
+
+    /// `line`, else `error`, from a JSON reply body.
+    public static func line(from data: Data) -> String? {
+        guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return (j["line"] as? String) ?? (j["error"] as? String)
+    }
+
+    func postReply(_ path: String, _ json: [String: Any], timeout: TimeInterval) async -> Reply {
+        guard enabled, let body = try? JSONSerialization.data(withJSONObject: json) else { return Reply(outcome: .failed) }
+        do {
+            let (code, data) = try await call("POST", path, body: body, timeout: timeout)
+            return Reply(outcome: (200..<300).contains(code) ? .ok : .failed, line: Self.line(from: data), status: code)
+        } catch let e as URLError where e.code == .timedOut || e.code == .networkConnectionLost {
+            return Reply(outcome: .unknown)   // may have landed: the nonce makes a resend safe
+        } catch {
+            return Reply(outcome: .failed)
+        }
+    }
+
     /// Reminder self-report (POST /api/watch/diag, 2026-12-12): Ix logs it so
     /// a silent wrist can be diagnosed without JM reading the Reminders screen.
     public func diag(_ fields: [String: Any], timeout: TimeInterval = 6) async -> Outcome {

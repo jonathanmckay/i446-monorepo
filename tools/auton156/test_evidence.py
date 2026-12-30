@@ -128,3 +128,24 @@ def test_min_gap_one_reports_the_short_seams_too(monkeypatch, capsys):
     monkeypatch.setattr(evidence.sys, "argv", ["evidence.py"])
     evidence.main()
     assert seen == [1, evidence.GAP_MIN]
+
+
+# ── voice (the Neon Watch's -1t / -1l mic, lib/voice_log) ─────────────────────
+
+def test_a_dictation_not_yet_logged_is_evidence_for_holes_in_its_window(tmp_path):
+    store = tmp_path / "voice-log.jsonl"
+    rec = {"at": "2026-11-05T12:04:00", "lo": "2026-11-05T10:00:00", "hi": "2026-11-05T12:00:00"}
+    rows = [
+        {**rec, "id": "a", "state": "saved", "text": "standup from 10 to 11 then taxes"},
+        {**rec, "id": "b", "state": "logged", "text": "reorg draft then lunch"},          # already entries
+        {**rec, "id": "c", "state": "writing", "text": "died part-way"},
+        {**rec, "id": "c", "state": "logged", "text": "died part-way"},                   # ...then finished
+        {**rec, "id": "d", "state": "saved", "text": "other window",
+         "lo": "2026-11-05T06:00:00", "hi": "2026-11-05T08:00:00"},
+    ]
+    store.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    got = evidence.voice_events(evidence.parse_ranges(["1030-1115"], DAY), DAY, store)
+    assert got == [(dt.datetime(2026, 11, 5, 10, 0), "voice",
+                    "[10:00-12:00, said 12:04] standup from 10 to 11 then taxes")]
+    assert evidence.voice_events(evidence.parse_ranges(["1300-1310"], DAY), DAY, store) == []
+    assert evidence.voice_events(evidence.parse_ranges(["1030-1115"], DAY), DAY, tmp_path / "none.jsonl") == []

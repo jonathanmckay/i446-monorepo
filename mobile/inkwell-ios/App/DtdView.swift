@@ -198,8 +198,15 @@ struct DtdView: View {
     /// (user request 2026-10-20: "can't swipe all the way to complete");
     /// /api/done is idempotent by id since 2026-10-19, so a double fire or a
     /// retry can never double-credit. A variable habit still asks its value.
+    ///
+    /// The destructive role is for its animation only (2026-12-29, "swipe
+    /// animation should travel all the way across"): a plain button's row
+    /// stopped about 60% of the way over, sprang back and vanished in place;
+    /// a destructive one rides off the far edge on a full swipe. Only when the
+    /// row leaves at once: a form or value-prompt card stays put until it is
+    /// answered, so it keeps the plain button. The tint keeps it green.
     private func doneButton(_ t: DtdTask) -> some View {
-        Button {
+        Button(role: t.form.isEmpty && !t.variablePrompt ? .destructive : nil) {
             if !t.form.isEmpty { openForm(t) }
             else if t.variablePrompt { valueText = t.prefillValue(); valuePrompt = t } else { store.complete(t, value: nil) }
         } label: {

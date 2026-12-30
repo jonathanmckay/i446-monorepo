@@ -103,3 +103,22 @@ def test_nickname_gap_fill_files_under_xk87_with_kid_tag(jm, monkeypatch):
     r = jm.fill_gap("熙熙", "16:42", "16:57")
     assert r["ok"], r
     assert calls == {"desc": "熙熙", "pid": jm.PROJECT_MAP["xk87"], "tags": ["xk26"]}
+
+
+def test_fill_gap_refuses_zhongwen_without_theo_or_ren(jm, monkeypatch):
+    """JM 2026-12-28: "we should make it so that 中文 requires a tag of xk20,
+    xk22". The add dialog creates nothing until a kid is named, as a tag or
+    as the project code (lib/janus_done.zhongwen_missing_kid, same as tg-fast)."""
+    made = []
+    monkeypatch.setattr(jm.toggl_api, "create_entry", lambda *a, **k: made.append((a, k)) or {"id": 1})
+    monkeypatch.setattr(jm.toggl_api, "start_timer", lambda *a, **k: made.append((a, k)) or {"id": 2})
+    for kw in ({}, {"tags": ["-1"]}, {"project": "xk87"}, {"tags": ["xk26"]}):
+        r = jm.fill_gap("中文", "16:00", "16:30", **kw)
+        assert r == {"ok": False, "error": "中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)"}, kw
+    assert not jm.fill_gap("中文", "", "")["ok"]          # start-now form
+    assert made == []
+    assert jm.fill_gap("中文", "16:00", "16:30", tags="#xk22")["ok"]
+    assert made[-1][1]["tags"] == ["xk22"]
+    assert jm.fill_gap("中文", "16:00", "16:30", project="xk20")["ok"]
+    assert made[-1][1]["tags"] == ["xk20"]
+    assert jm.fill_gap("math", "16:00", "16:30")["ok"]   # the rule is 中文 only
