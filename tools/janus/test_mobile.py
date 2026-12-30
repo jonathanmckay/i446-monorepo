@@ -307,13 +307,15 @@ def test_edit_rejects_retime_that_would_overlap_a_logged_entry(jm, monkeypatch):
 
 
 def test_edit_running_entry_allows_start_change_only(jm, monkeypatch):
-    e = _raw_running(jm, 9, 0, eid=1)
+    # 00:10 start moved to 00:05, not 09:00 to 08:45: a start later than the
+    # wall clock is refused, so the old times failed on any run before 09:00.
+    e = _raw_running(jm, 0, 10, eid=1)
     monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: [e])
     calls = []
     monkeypatch.setattr(jm.toggl_api, "update_entry", lambda eid, **f: calls.append((eid, f)))
     monkeypatch.setattr(jm.toggl_api, "trim_range",
                         lambda *a, **kw: pytest.fail("must not trim a running entry"))
-    r = jm.edit_entry("1", "work", "08:45", "now", "")
+    r = jm.edit_entry("1", "work", "00:05", "now", "")
     assert r["ok"]
     assert len(calls) == 1
     eid, fields = calls[0]
