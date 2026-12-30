@@ -74,6 +74,15 @@ NET_BLIP = re.compile(
     r"nodename nor servname|Name or service not known"
     r"|Temporary failure in name resolution|Network is (?:unreachable|down)"
     r"|No route to host|Connection refused|timed out)", re.I)
+# The -1g / 0g form could not reach Ix at all, even after its own retries
+# (tools/-1g/-1g-form.py _append_or_wait): the laptop was offline (12-29 12:27,
+# a hotspot down for six minutes, two notes). The header keeps the ✗ and the
+# path of the saved goals; only ssh's own no-network wordings, so a refusal
+# from Ix (block header missing, a traceback) is still noted.
+GOALS_OFFLINE = re.compile(
+    r"g FAILED: build-order write \(ssh ix failed: (?:no answer in \d+s|ssh: (?:"
+    r"Could not resolve hostname|connect to host \S+ port \d+: (?:"
+    r"Network is (?:unreachable|down)|No route to host|Operation timed out)))", re.I)
 # (pattern, class). First hit wins; group 1, when present, joins the context.
 CLASSES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"✗ gave up (?:on (.*?) )?after \d+ retries(?:: (.*))?"), "✗ completion gave up after retries"),
@@ -88,6 +97,9 @@ CLASSES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"^\? undo failed[:\s]*(.*)"), "? undo failed"),
     (re.compile(r"✗ block delay failed\s*(.*)"), "✗ block delay failed"),
     (re.compile(r"✗ edit failed\s*(.*)"), "✗ edit failed"),
+    # Keyed on the raw text, the 160-character key cut the saved-goals path
+    # off at "/Users/mc"; as a class, the path stays whole in the context.
+    (re.compile(r"✗ (-?\dg) FAILED: build-order write (.*)"), "✗ goals form: build-order write failed"),
 ]
 _EXC = re.compile(r"\b(\w+(?:Error|Exception))\b")
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -101,7 +113,8 @@ def is_error(text: str) -> bool:
     t = clean(text)
     if ANNOUNCE.match(t):
         return False
-    return bool(FAIL.search(t)) and not NOT_A_BUG.search(t) and not NET_BLIP.search(t)
+    return bool(FAIL.search(t)) and not (NOT_A_BUG.search(t) or NET_BLIP.search(t)
+                                         or GOALS_OFFLINE.search(t))
 
 
 def classify(text: str) -> tuple[str, str]:

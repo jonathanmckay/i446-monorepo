@@ -139,7 +139,7 @@ struct DtdView: View {
             let rows = store.visibleTasks
             List {
                 ForEach(rows) { t in
-                    TaskRow(task: t)
+                    TaskRow(task: t, startedNow: store.startedId == t.id)
                         .id(t.id)
                         // Tap a 📦 outcome to show or hide its inputs (terminal ctrl-o, 2026-12-08).
                         .contentShape(Rectangle())
@@ -148,7 +148,8 @@ struct DtdView: View {
                             if t.groupParent && t.groupSize > 0 { withAnimation(.snappy) { store.toggleGroup(t) } }
                             else if !t.link.isEmpty { openLink(t) }
                         }
-                        .listRowBackground(store.revealId == t.id ? Theme.accent.opacity(0.25) : Theme.bg)
+                        .listRowBackground(store.startedId == t.id ? Theme.done
+                                           : store.revealId == t.id ? Theme.accent.opacity(0.25) : Theme.bg)
                         .listRowSeparatorTint(Color(white: 0.15))
                         .swipeActions(edge: .leading, allowsFullSwipe: true) { doneButton(t) }
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) { trailingButtons(t) }
@@ -191,6 +192,7 @@ struct DtdView: View {
                 withAnimation { proxy.scrollTo(id, anchor: .center) }
             }
             .animation(.easeOut(duration: 0.4), value: store.revealId)
+            .animation(.easeOut(duration: 0.4), value: store.startedId)
         }
     }
 
@@ -221,8 +223,10 @@ struct DtdView: View {
     /// +1d / delay remain as secondary buttons a partial swipe reveals.
     ///
     /// Green and worded "start now" (JM 2026-12-30: "so I know why it
-    /// disappeared to the top"): the swipe names what it did before the row
-    /// jumps. Same green as done, on the opposite edge.
+    /// disappeared to the top"). iOS draws swipe actions as small pills and
+    /// a full left swipe never fills the row, so the pill alone does not
+    /// explain the jump: the started row itself then goes green and reads
+    /// "start now" for 2 s at the top (TaskRow.startedNow, DtdStore.startedId).
     @ViewBuilder
     private func trailingButtons(_ t: DtdTask) -> some View {
         Button { store.start(t) } label: { Label("start now", systemImage: "play.fill") }.tint(Theme.done)
@@ -367,7 +371,23 @@ private struct DelayDialog: ViewModifier {
 /// and the web.
 struct TaskRow: View {
     let task: DtdTask
+    /// Just started by a swipe or tap: for 2 s the row is a green "start now"
+    /// banner (its background is set by the list), then the usual ▶ row.
+    var startedNow = false
     var body: some View {
+        if startedNow {
+            HStack(spacing: 10) {
+                Text("▶ start now").font(Theme.mono).fontWeight(.bold).foregroundStyle(.white)
+                    .fixedSize().accessibilityIdentifier("start-now-banner")
+                Text(task.title).font(Theme.mono).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                Spacer(minLength: 8)
+                Abacus()
+            }
+            .padding(.vertical, 4)
+        } else { row }
+    }
+
+    @ViewBuilder private var row: some View {
         // Agent-claimed rows go grey with 😈 (web: .row.agent); the task whose
         // timer is live gets ▶ and a brighter bar (2026-10-20 phone request).
         // An input an agent owns (🤖) is dimmed too, as in terminal dtd.

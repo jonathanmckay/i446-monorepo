@@ -58,3 +58,28 @@ def test_without_the_baked_paths_the_hook_is_inert(tmp_path):
     now = time.time()
     out = H._run_hdrgen(tmp_path, self_mtime=now, live_mtime=now, dtd_hdr="✗ boom\n")
     assert "✗ boom" in out and not (tmp_path / "noted").exists()
+
+
+def test_done_on_a_card_named_after_an_error_files_nothing_end_to_end(tmp_path):
+    """12-29 12:12, the real HDRGEN with the real dtd_note_error.py: done on
+    the card 😈 dtd: fix "? defer failed" painted "⏳ completing: <name>", the
+    zsh gate saw " failed", and the note read `? defer failed  ("; last
+    action: done 6jH37r7fW7mvjGW6)`. A real defer failure still files."""
+    notes, ev = tmp_path / "new-notes.md", tmp_path / "ev.tsv"
+    notes.write_text("note: header\n")
+    ev.write_text(f"{time.time()}\tT1\taction\tdone\t6jH37r7fW7mvjGW6\t\n")
+    env = {"DTD_NOTED": str(tmp_path / "noted"), "DTD_NOTE_ERR": str(HERE / "dtd_note_error.py"), "DTD_ID": "T1",
+           "DTD_ERROR_NOTES": str(notes), "DTD_EVENTS": str(ev), "XDG_STATE_HOME": str(tmp_path / "state")}
+    card = '😈 dtd: fix "? defer failed"'
+    out = _paint(tmp_path, env, f"⏳ completing: {card}\n")
+    assert f"⏳ completing: {card}" in out
+    _paint(tmp_path, env, f"✓ {card} → done ✓\n")
+    time.sleep(1.0)                       # the helper is detached
+    assert notes.read_text() == "note: header\n"
+    _paint(tmp_path, env, f"? defer failed: {card} (restored to list) — task id 6jH3 not found\n")
+    for _ in range(60):
+        if len(notes.read_text().splitlines()) > 1:
+            break
+        time.sleep(0.05)
+    lines = notes.read_text().splitlines()
+    assert len(lines) == 2 and f": ? defer failed  ({card} (restored to list) — task id 6jH3 not found; last action: done" in lines[1], lines

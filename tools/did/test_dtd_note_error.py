@@ -131,3 +131,23 @@ def test_cli_writes_nothing_when_done_is_pressed_on_that_card(tmp_path):
     run("--dtd-id", "T1", f"? defer failed: {_CARD} (restored to list) — task id 6jH3 not found")
     lines = notes.read_text().splitlines()
     assert len(lines) == 2 and f": ? defer failed  ({_CARD} (restored to list) — task id 6jH3 not found; last action: done" in lines[1], lines
+
+
+_GOALS = ("✗ 0g FAILED: build-order write (ssh ix failed: ssh: Could not resolve hostname ix.local: "
+          "nodename nor servname provided, or not known; still unreachable after 30 min); "
+          "goals saved to /Users/mckay/.cache/1g-form-recovery/2026-12-29T12:27:55.json")
+
+
+def test_goals_form_offline_is_not_a_bug_and_a_refusal_keeps_its_path():
+    """12-29 12:27/12:28: the hotspot was down, both goal forms could not ssh
+    to Ix, and two notes were filed with the recovery path cut at /Users/mc."""
+    assert not ne.is_error(_GOALS) and not ne.is_error(_GOALS.replace("0g", "-1g"))
+    assert not ne.is_error("⏳ 0g: Ix unreachable, 1 goal(s) not written yet; retrying for 30 min, kept in /x/y.json")
+    assert not ne.is_error("✗ -1g FAILED: build-order write (ssh ix failed: ssh: connect to host ix.local port 22: "
+                           "No route to host); goals saved to /x/y.json")
+    refused = "✗ -1g FAILED: build-order write (no '未' block header in build-order.md); goals saved to /Users/mckay/.cache/1g-form-recovery/a.json"
+    assert ne.is_error(refused)
+    assert ne.is_error("✗ 0g FAILED: build-order write (ssh ix failed: Permission denied (publickey)); goals saved to /x/y.json")
+    cls, detail = ne.classify(refused)
+    assert cls == "✗ goals form: build-order write failed"
+    assert detail.endswith("goals saved to /Users/mckay/.cache/1g-form-recovery/a.json")

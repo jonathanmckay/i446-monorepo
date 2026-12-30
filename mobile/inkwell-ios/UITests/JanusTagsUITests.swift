@@ -11,6 +11,11 @@ final class JanusTagsUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        var req = URLRequest(url: URL(string: base + "/__reset")!)
+        req.httpMethod = "POST"
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: req) { _, _, _ in done.signal() }.resume()
+        _ = done.wait(timeout: .now() + 5)
         app = XCUIApplication()
         app.launchArguments += ["-janus_base", base]
         app.launch()
@@ -57,8 +62,9 @@ final class JanusTagsUITests: XCTestCase {
     func testAddRemoveAndLeaveAlone() {
         // 1. Untagged entry: type one tag, pick another, save.
         openEdit("email")
-        XCTAssertTrue(app.staticTexts["no tags"].exists, "an untagged entry says so")
         let field = app.textFields["tag-add-field"]
+        XCTAssertEqual(field.placeholderValue, "no tags · add tag (# optional)", "an untagged entry says so in the add field itself")
+        XCTAssertFalse(app.staticTexts["no tags"].exists, "no separate \"no tags\" line")
         field.tap(); field.typeText("#deep\n")
         XCTAssertTrue(app.buttons["tag-chip-deep"].waitForExistence(timeout: 3), "typed tag becomes a chip, # dropped")
         app.buttons["tag-pick--1"].tap()
@@ -77,7 +83,8 @@ final class JanusTagsUITests: XCTestCase {
         XCTAssertTrue(chip.exists, "the current tag shows as a chip")
         shot("ios-3-sheet-current-tags")
         chip.tap()
-        XCTAssertTrue(app.staticTexts["no tags"].waitForExistence(timeout: 3), "chip removed")
+        XCTAssertFalse(chip.waitForExistence(timeout: 1), "chip removed")
+        XCTAssertEqual(app.textFields["tag-add-field"].placeholderValue, "no tags · add tag (# optional)", "empty again: the field says no tags")
         shot("ios-4-sheet-removed")
         save()
         XCTAssertEqual(lastEditBody()["tags"] as? [String], [], "removing the last tag sends []")
@@ -91,5 +98,58 @@ final class JanusTagsUITests: XCTestCase {
         XCTAssertEqual(entryTags(103), ["xk20", "-1"])
         sleep(2)
         shot("ios-5-timeline-final")
+    }
+
+    /// The colour drawn at a point of an element (fractions of its frame), 0...255.
+    private func pixel(_ el: XCUIElement, dx: CGFloat = 0.12, dy: CGFloat = 0.5) -> [Int] {
+        guard let cg = el.screenshot().image.cgImage else { return [] }
+        var px = [UInt8](repeating: 0, count: 4)
+        let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let x = CGFloat(cg.width) * dx, y = CGFloat(cg.height) * dy
+        ctx.draw(cg, in: CGRect(x: -x, y: -(CGFloat(cg.height) - 1 - y), width: CGFloat(cg.width), height: CGFloat(cg.height)))
+        return [Int(px[0]), Int(px[1]), Int(px[2])]
+    }
+    private func assertFill(_ el: XCUIElement, _ hex: String, _ what: String) {
+        XCTAssertTrue(el.waitForExistence(timeout: 5), what + " exists")
+        let v = Int(hex.dropFirst(), radix: 16)!
+        let want = [(v >> 16) & 255, (v >> 8) & 255, v & 255], got = pixel(el)
+        XCTAssertTrue(got.count == 3 && zip(got, want).allSatisfy { abs($0 - $1) <= 14 }, "\(what) is \(hex) \(want), drew \(got)")
+    }
+
+    /// 2026-12-30 (Todoist 6jH9VXqh7PCQFhpc): one tag box, and colour on the
+    /// edit sheet: tags in the colour of what they stand for (a project-code
+    /// tag in its project's colour), project codes in their project colours.
+    func testOneTagBoxAndColours() {
+        openEdit("email")
+        let field = app.textFields["tag-add-field"]
+        XCTAssertEqual(field.placeholderValue, "no tags · add tag (# optional)")
+        XCTAssertFalse(app.buttons["tag-add-button"].exists, "no separate add button")
+        // Quick picks in their own colours; the day's m5x2 tag in the m5x2 project red.
+        assertFill(app.buttons["tag-pick--1"], "#00bfa5", "pick -1")
+        assertFill(app.buttons["tag-pick--2"], "#2979ff", "pick -2")
+        assertFill(app.buttons["tag-pick-xk20"], "#ff9100", "pick xk20")
+        // Project code chips in project colours (the entry's own, i9, is ringed).
+        assertFill(app.buttons["code-pick-epcn"], "#00bfa5", "project chip epcn")
+        assertFill(app.buttons["code-pick-g245"], "#00e676", "project chip g245")
+        shot("ios-6-colours-empty")
+        // Type a project code as a tag, then a free tag with a space: both become chips in the same box.
+        field.tap(); field.typeText("m5x2 deep ")
+        assertFill(app.buttons["tag-chip-m5x2"], "#d50032", "tag m5x2, a project code")
+        XCTAssertTrue(app.buttons["tag-chip-deep"].exists, "a space commits the typed tag")
+        XCTAssertEqual(field.placeholderValue, "add tag", "with tags, the same field just says add tag")
+        app.buttons["tag-pick-xk20"].tap()
+        assertFill(app.buttons["tag-chip-xk20"], "#ff9100", "tag xk20")
+        // The field sits in the chips' box: on the last chip's line, to its right.
+        let last = app.buttons["tag-chip-xk20"].frame
+        XCTAssertTrue(field.frame.minX >= last.maxX && abs(field.frame.midY - last.midY) < 12,
+                      "add field follows the last chip on its line: field \(field.frame), chip \(last)")
+        shot("ios-7-colours-tagged")
+        save()
+        XCTAssertEqual(lastEditBody()["tags"] as? [String], ["m5x2", "deep", "xk20"])
+        XCTAssertEqual(entryTags(102), ["m5x2", "deep", "xk20"])
+        sleep(2)
+        shot("ios-8-colours-timeline")
     }
 }

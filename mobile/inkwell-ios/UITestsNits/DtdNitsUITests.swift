@@ -64,17 +64,32 @@ final class DtdNitsUITests: XCTestCase {
     /// Task 6hq5JQ3jjfVJxWw6: a full left swipe on a row sends /api/start for
     /// that row and nothing else.
     func testSwipeLeftStartsTimer() {
+        // The banner is up for 2 s in the app; 8 s here so XCUITest (about a
+        // second a query) can read it, then watch it go.
+        app.terminate()
+        app = Nits.launch(extra: ["-dtd_start_banner_secs", "8"])
         let r = row("review rent roll")
         XCTAssertTrue(r.waitForExistence(timeout: 20), "fixture row")
         Nits.shot("dtd-start-1-before")
         XCTAssertEqual(Nits.list("starts").count, 0)
         fullSwipe(r, left: true, velocity: 1500)
+        // Task 6jH9VXpHjGJ8ppXc: the started row says why it jumped. For 2 s it
+        // is a green "start now" banner, already in its new place at the top.
+        let banner = app.staticTexts["start-now-banner"]
+        XCTAssertTrue(banner.waitForExistence(timeout: 2), "the started row shows the start now banner")
+        XCTAssertEqual(banner.label, "▶ start now")
+        let win = app.windows.firstMatch
+        let px = Nits.pixel(win, dx: (banner.frame.minX - 6) / win.frame.width, dy: banner.frame.midY / win.frame.height)
+        Nits.shot("dtd-start-2a-banner")
+        XCTAssertTrue(px.g > px.r + 0.25 && px.g > px.b + 0.15, "the banner row is green, got \(px)")
+        XCTAssertLessThan(banner.frame.minY, row("write the proof note").frame.minY, "the banner is on the top row")
         XCTAssertTrue(Nits.wait { Nits.list("starts").count == 1 }, "one /api/start after a left swipe")
         let body = Nits.list("starts")[0]
         XCTAssertEqual(body["id"] as? String, "fx3")
         XCTAssertEqual(body["content"] as? String, "review rent roll (30) [40]")
         XCTAssertEqual(Nits.list("dones").count, 0, "a left swipe completes nothing")
         XCTAssertTrue(app.staticTexts["🧮"].waitForExistence(timeout: 5), "the started row shows the running abacus")
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 10), "the banner gives way to the normal running row")
         sleep(1)
         Nits.shot("dtd-start-2-after")
         // The started row is now the first row of the list.

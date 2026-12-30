@@ -8427,6 +8427,7 @@ def _on_enter(event):
         if not text:
             flash("edit cancelled")
             return
+        raw_text = text   # as typed: what a failed apply puts back in the box
         # A typed per-domain split ("[102] @xk87 [102] @家") is carried whole
         # to did-fast; points is its total (2026-11-26).
         text, split = _split_edit_pairs(text)
@@ -8721,7 +8722,20 @@ def _on_enter(event):
             except Exception as e:  # noqa: BLE001 — a stale/deleted id (e.g. trimmed
                 # by did-fast's overlap handling since this row rendered) must flash,
                 # not crash the app
-                flash(f"edit failed: {e}", 6.0)
+                if _ask_armed() or input_buffer.text.strip():
+                    flash(f"edit failed: {e}", 6.0)   # JM has moved on: leave the box alone
+                else:
+                    # Nothing typed is lost (the _reject rule above; 12-29
+                    # 12:27, hotspot down: "vibing @i9 1200-" and a second
+                    # edit failed on "Network is unreachable" and both had
+                    # to be selected and typed again). Same row, same text:
+                    # Enter retries. The iOS outbox already keeps a failed
+                    # edit; mobile.py's web form (saveEdit) still closes
+                    # before the POST and drops it.
+                    STATE.edit_target = target
+                    input_buffer.text = raw_text
+                    input_buffer.cursor_position = len(raw_text)
+                    flash(f"edit failed: {e} · your edit is back in the box, Enter retries", 6.0)
             event.app.invalidate()
             await asyncio.to_thread(fetch_current)
             await asyncio.to_thread(fetch_today, True)

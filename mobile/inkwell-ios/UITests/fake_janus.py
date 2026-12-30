@@ -42,7 +42,11 @@ def _e(eid, sh, sm, eh, em, desc, code, tags):
             "duration": int((en - st).total_seconds()), "project_id": mod.PROJECT_MAP.get(code), "tags": list(tags)}
 ENTRIES = [_e(101, 0, 5, 0, 45, "deep work", "i9", ["-2"]),
            _e(102, 0, 45, 1, 15, "email", "i9", []),
-           _e(103, 1, 15, 1, 40, "math", "xk87", ["xk20", "-1"])]
+           _e(103, 1, 15, 1, 40, "math", "xk87", ["xk20", "-1"]),
+           # 2026-12-30: a tag that is a project code, for the colour check.
+           _e(104, 1, 40, 2, 0, "rent roll", "m5x2", ["m5x2"])]
+import copy
+FIXTURE = copy.deepcopy(ENTRIES)
 LOCK = threading.Lock(); UPDATES = []; EDIT_BODIES = []
 
 class FakeToggl:
@@ -67,6 +71,16 @@ def _record():
     from flask import request
     if request.path == "/api/edit":
         EDIT_BODIES.append(request.get_json(force=True, silent=True))
+
+@app.route("/__reset", methods=["POST"])
+def _reset():
+    """Back to the fixture, so each test starts from the same day."""
+    with LOCK:
+        ENTRIES[:] = copy.deepcopy(FIXTURE); UPDATES.clear(); EDIT_BODIES.clear()
+    for name in ("_TIMELINE_CACHE", "_ENTRIES_CACHE"):
+        c = getattr(mod, name, None)
+        if hasattr(c, "clear"): c.clear()
+    return {"ok": True}
 
 @app.route("/__state")
 def _state():

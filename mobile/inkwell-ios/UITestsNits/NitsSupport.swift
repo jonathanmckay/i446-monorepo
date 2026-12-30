@@ -9,11 +9,12 @@ enum Nits {
 
     /// Every endpoint the app knows is pointed at the fake, and the vault
     /// token is a dummy, so no build secret leaves the simulator.
-    static func launch() -> XCUIApplication {
+    static func launch(extra: [String] = []) -> XCUIApplication {
         post("/__reset")
         let app = XCUIApplication()
         app.launchArguments += ["-dtd_base", base, "-janus_base", base, "-dashboard_url", base + "/",
                                 "-vault_base", base, "-vault_token", "e2e"]
+        app.launchArguments += extra
         app.launch()
         return app
     }

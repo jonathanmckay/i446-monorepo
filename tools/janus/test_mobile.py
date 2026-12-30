@@ -1470,3 +1470,24 @@ def test_client_id_expires_and_is_bound_to_its_route(jm, monkeypatch):
 def test_ping_answers_without_toggl(jm, monkeypatch):
     monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: pytest.fail("ping touched Toggl"))
     assert jm.app.test_client().get("/api/ping").get_json() == {"ok": True, "pong": True}
+
+
+def test_projects_carries_the_edit_dialog_palette(jm):
+    """2026-12-30: the web edit dialog draws tags and project codes in colour
+    from /api/projects; `codes` is unchanged for the iOS app."""
+    d = jm.app.test_client().get("/api/projects").get_json()
+    assert d["ok"] and d["codes"] == sorted(jm.PROJECT_MAP.keys())
+    assert d["colors"]["m5x2"] == jm.COLORS["m5x2"] and set(d["colors"]) == set(d["codes"])
+    assert d["tag_picks"] == ["-1", "-2", "-3", "xk20", "xk22", "xk26"]
+    # Each chip is tag_chip's: a project-code tag wears its project's colour.
+    assert d["tag_chips"]["m5x2"] == jm.tag_chip("m5x2") == {"text": "m5x2", "bg": jm.COLORS["m5x2"], "ink": "#ffffff"}
+    assert d["tag_chips"]["-2"]["bg"] == "#2979ff" and d["tag_chips"]["xk20"]["ink"] == "#000000"
+    assert all(c["bg"] for c in d["tag_chips"].values()), "only tags that have a colour are sent"
+
+
+def test_edit_dialog_has_one_tag_box(jm):
+    """The page's edit dialog: chips and the add field share one box whose
+    placeholder says "no tags"; there is no second tags input."""
+    page = jm.app.test_client().get("/").get_data(as_text=True)
+    assert page.count('id="e-tags"') == 1 and 'placeholder="no tags · add tag (# optional)"' in page
+    assert 'id="e-chips"' in page and 'id="e-picks"' in page and 'id="e-codes"' in page

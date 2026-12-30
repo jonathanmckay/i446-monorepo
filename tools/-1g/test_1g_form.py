@@ -471,3 +471,95 @@ def test_save_daily_checks_the_0g_close_not_the_refresh(form, monkeypatch, tmp_p
     assert form.save_daily(["daily goal"], out=io.StringIO()) == 0
     assert ["0g"] in calls and ["--refresh-cache"] in calls
     assert f.read_text() == "CARD1G\n", "a confirmed 0g close keeps the hide; the refresh's empty stdout must not unhide"
+
+
+# ── 2026-12-29 12:27: hotspot down for six minutes. Both forms made one ssh
+# attempt, dumped the goals to RECOVERY_DIR and stopped; nothing reads that
+# directory, so the 0g goal was never written. The detached child now waits.
+def _offline_then_back(form, monkeypatch, tmp_path, fails, rc=255):
+    """ssh to ix fails `fails` times, then answers. Returns the ssh call log."""
+    calls = []
+
+    def _run(cmd, **kw):
+        if cmd[0] != "ssh":
+            return _RC()
+        calls.append(cmd)
+        if len(calls) <= fails:
+            r = _RC(rc)
+            r.stderr = "ssh: Could not resolve hostname ix.local: nodename nor servname provided, or not known"
+            return r
+        r = _RC()
+        r.stdout = '["a goal {15}"]' if "python3" in cmd else ""
+        return r
+    monkeypatch.setattr(form, "_on_ix", lambda: False)
+    monkeypatch.setattr(form, "RECOVERY_DIR", tmp_path / "rec")
+    monkeypatch.setattr(form.subprocess, "run", _run)
+    monkeypatch.setattr(form.time, "sleep", lambda s: None)
+    monkeypatch.setattr(form, "_run_did_fast", lambda *a, **k: None)
+    monkeypatch.setattr(form, "_zerog_sync", lambda: _RC())
+    monkeypatch.setenv("DTD_HDR_FILE", str(tmp_path / "hdr"))
+    return calls
+
+
+def test_detached_daily_save_waits_for_ix_and_then_writes(form, monkeypatch, tmp_path):
+    calls = _offline_then_back(form, monkeypatch, tmp_path, fails=3)
+    monkeypatch.setenv(form.form_detach.ENV_PARENT, "999999")
+    hdrs = []
+    monkeypatch.setattr(form, "_hdr", hdrs.append)
+    out = io.StringIO()
+    assert form.save_daily(["a goal", "", ""], out=out) == 0
+    assert len(calls) == 4                                  # 3 unreachable, then the write
+    assert hdrs[0].startswith("⏳ 0g: Ix unreachable") and "✗" not in hdrs[0] and "failed" not in hdrs[0].lower()
+    assert hdrs[-1].startswith("✓ 0g: 1 goals")
+    assert not list((tmp_path / "rec").glob("*.json"))      # written: the saved copy is gone
+
+
+def test_detached_block_save_waits_for_ix_and_then_writes(form, monkeypatch, tmp_path):
+    calls = _offline_then_back(form, monkeypatch, tmp_path, fails=2)
+    monkeypatch.setenv(form.form_detach.ENV_PARENT, "999999")
+    monkeypatch.setattr(form.nb, "current_block", lambda h: "未")
+    created = []
+    monkeypatch.setitem(sys.modules, "todoist", type("T", (), {
+        "create_task": staticmethod(lambda c, **k: created.append(c))}))
+    out = io.StringIO()
+    assert form.save(["a goal {15}", "", ""], block="未", out=out) == 0
+    assert len(calls) == 3 and created == ["a goal {15}"]
+    assert not list((tmp_path / "rec").glob("*.json"))
+
+
+def test_wait_gives_up_at_the_deadline_with_one_saved_copy(form, monkeypatch, tmp_path):
+    calls = _offline_then_back(form, monkeypatch, tmp_path, fails=10 ** 6)
+    monkeypatch.setenv(form.form_detach.ENV_PARENT, "999999")
+    monkeypatch.setenv("JM_1G_RETRY_S", "60")
+    clock = iter(range(0, 10 ** 6, 25))                     # each look at the clock is 25s later
+    monkeypatch.setattr(form.time, "time", lambda: next(clock))
+    out = io.StringIO()
+    assert form.save_daily(["a goal", "", ""], out=out) == 1
+    last = out.getvalue().strip().splitlines()[-1]
+    assert last.startswith("✗ 0g FAILED") and "still unreachable after 1 min" in last
+    recs = list((tmp_path / "rec").glob("*.json"))
+    assert len(recs) == 1 and str(recs[0]) in last          # one copy, and the message names it
+    assert 2 <= len(calls) < 10
+
+
+def test_block_goal_is_not_written_into_a_later_block(form, monkeypatch, tmp_path):
+    calls = _offline_then_back(form, monkeypatch, tmp_path, fails=1)
+    monkeypatch.setenv(form.form_detach.ENV_PARENT, "999999")
+    monkeypatch.setattr(form.nb, "current_block", lambda h: "申")   # 未 is over
+    monkeypatch.setitem(sys.modules, "todoist", type("T", (), {
+        "create_task": staticmethod(lambda *a, **k: pytest.fail("no task"))}))
+    out = io.StringIO()
+    assert form.save(["a goal", "", ""], block="未", out=out) == 1
+    assert len(calls) == 1 and "block 未 ended" in out.getvalue()
+    assert len(list((tmp_path / "rec").glob("*.json"))) == 1
+
+
+def test_no_wait_in_the_foreground_or_when_ix_itself_refuses(form, monkeypatch, tmp_path):
+    # foreground caller (no detached-child marker): fails at once, as before
+    calls = _offline_then_back(form, monkeypatch, tmp_path, fails=5)
+    monkeypatch.delenv(form.form_detach.ENV_PARENT, raising=False)
+    assert form.save_daily(["a goal", "", ""], out=io.StringIO()) == 1 and len(calls) == 1
+    # detached, but ix answered and its python refused (rc 1): retrying would repeat it
+    calls = _offline_then_back(form, monkeypatch, tmp_path, fails=5, rc=1)
+    monkeypatch.setenv(form.form_detach.ENV_PARENT, "999999")
+    assert form.save_daily(["a goal", "", ""], out=io.StringIO()) == 1 and len(calls) == 1

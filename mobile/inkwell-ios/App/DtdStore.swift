@@ -20,6 +20,7 @@ final class DtdStore: ObservableObject {
     @Published private(set) var sort = DtdSort.standard      // ctrl-t view (2026-11-08); resets each launch
     @Published private(set) var revealId: String? = nil      // just-added row to scroll to and flash
     @Published private(set) var revealTick = 0               // bumps when revealId should be scrolled to
+    @Published private(set) var startedId: String? = nil     // row just started: green "start now" for 2 s
 
     private let api = Api()
     private let outbox = Outbox("dtd")
@@ -325,6 +326,16 @@ final class DtdStore: ObservableObject {
         guard !t.isLocal else { toast.show("added offline: start it once it syncs"); return }
         Platform.haptic(.commit)   // medium impact the instant the timer starts
         promoteToTop(t, running: true)
+        // Say why the row jumped (JM 2026-12-30: "a green background with
+        // 'start now' ... so I know why it disappeared to the top"): the row
+        // is green and reads "start now" for 2 s in its new place at the top.
+        startedId = t.id
+        // `-dtd_start_banner_secs N` holds it longer (the UI test reads the row while it is up).
+        let hold = UserDefaults.standard.double(forKey: "dtd_start_banner_secs")
+        Task {
+            try? await Task.sleep(for: .seconds(hold > 0 ? hold : 2))
+            if startedId == t.id { startedId = nil }
+        }
         startsPending += 1; writeGen &+= 1
         Task {
             let r = await api.post(base + "/api/start", Bodies.start(t))
