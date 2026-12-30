@@ -129,3 +129,11 @@ def test_did_fast_and_unpointed_agree_on_the_stacking_tags():
     sys.modules["df_stack"] = df              # dataclasses look the module up by name
     spec.loader.exec_module(df)
     assert u.STACKING_TAGS == set(df.DOMAIN_TAG_HABITS) | {df.XK87_TAG}
+
+
+def test_companions_top_up_runs_for_today_in_progress_or_a_named_past_day():
+    # s+hcbp counts logged entries only, so today is allowed (JM 2026-12-29)
+    today = u.companions_cmd(None)
+    assert today[-3:] == ["--weekly-time", "--companions", "--today"]
+    assert today[1].endswith("tools/0t/0t-fast.py")
+    assert u.companions_cmd(dt.date(2026, 12, 28))[-3:] == ["--weekly-time", "--companions", "2026-12-28"]

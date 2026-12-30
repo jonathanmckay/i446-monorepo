@@ -56,10 +56,10 @@ final class NeonWatchVoiceUITests: XCTestCase {
     }
 
     /// Launches with `said` as the dictated text and opens the ritual list.
-    private func open(saying said: String, appBase: String? = nil) {
+    private func open(saying said: String?, appBase: String? = nil) {
         app = XCUIApplication()
         app.launchEnvironment["NEON_E2E_BASE"] = appBase ?? (base + "/neg1n")
-        app.launchEnvironment["NEON_E2E_VOICE"] = said
+        if let said { app.launchEnvironment["NEON_E2E_VOICE"] = said }
         app.launch()
         // Any element type: once a status is cached the home row is one button with no text child.
         let home = element("label BEGINSWITH %@", "-1n")
@@ -195,5 +195,30 @@ final class NeonWatchVoiceUITests: XCTestCase {
         XCTAssertTrue(labelled("retry: worked on the reorg").waitForExistence(timeout: 5), "a retry row holds the words")
         shot("6-unreachable")
         XCTAssertEqual((state()["requests"] as? [Any])?.count, 0, "nothing reached the proof server")
+    }
+
+    /// Without the hook, as on the wrist: the mic row opens the system text
+    /// input sheet (dictation, scribble, keyboard). Typed there and confirmed
+    /// with Done, the words take the real TextFieldLink onSubmit path.
+    func test6_theSystemInputSheetSubmitsWhatWasEntered() {
+        open(saying: nil)
+        let row = labelled("-1t")
+        XCTAssertTrue(row.waitForExistence(timeout: 15))
+        row.tap()
+        let field = app.textViews.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "the system input sheet, prompt \"last 2 hours\"")
+        shot("7-system-input-sheet")
+        XCTAssertEqual((state()["describes"] as? [Any])?.count, 0, "opening the sheet sends nothing")
+        field.typeText("reorg draft then lunch with the kids")
+        shot("8-system-input-typed")
+        app.buttons["Done"].tap()
+        // No lengths were given, so the two activities share the 75 free minutes.
+        XCTAssertEqual(toast("logged 3:").label, "logged 3: reorg draft 37m, lunch with the kids 38m")
+        shot("9-system-input-confirmation")
+        let s = state()
+        XCTAssertEqual((s["describes"] as? [[String: Any]])?.compactMap { $0["text"] as? String },
+                       ["reorg draft then lunch with the kids"])
+        XCTAssertEqual((s["toggl_created"] as? [Any])?.count, 3)
+        XCTAssertEqual(s["toggl_overlaps"] as? Int, 0)
     }
 }

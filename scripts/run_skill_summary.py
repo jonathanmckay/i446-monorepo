@@ -67,6 +67,10 @@ def neg1l(label: str, time_msg: str, sweep_raw: str) -> tuple[str, str]:
         parts.append(f"{len(needs)} {what} ({times}{', …' if len(needs) > 4 else ''})")
     elif not d.get("dry"):
         parts.append("all priced")
+    # Companion top-up (s+hcbp): minutes the week cell was short, now added.
+    for hdr, add in sorted((d.get("companions") or {}).items()):
+        if hdr != "error" and add:
+            parts.append(f"{hdr} +{add}")
     if d.get("closed"):
         parts.append("✅ closed")
     return "ok", " · ".join(parts)

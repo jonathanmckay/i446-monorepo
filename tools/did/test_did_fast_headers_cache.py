@@ -157,3 +157,32 @@ def test_refresh_headers_has_no_raw_applescript():
     src = (HERE / "did-fast.py").read_text()
     body = src[src.index("def refresh_headers("):src.index("# Task queue cache")]
     assert "tell application" not in body and "ix_run(" not in body
+
+
+# --- 2026-12-29: five fixture cells replaced 56 habit columns ----------------
+
+def test_a_read_with_under_half_the_last_good_headers_keeps_the_old_set(df, monkeypatch, capsys):
+    good = {"refreshed": "2026-12-27T08:00:00-08:00",
+            "0n": {f"h{i}": i for i in range(1, 57)}, "1n": {f"w{i}": "C" for i in range(37)}}
+    df.HEADERS_PATH.write_text(json.dumps(good))
+    _excel(df, monkeypatch, n0={3: "255.7", 4: "0.0"}, n1={0: "0.0"})      # what a mocked 0分 row looks like
+    data = df.refresh_headers()
+    assert data["0n"] == good["0n"] and data["1n"] == good["1n"]
+    assert json.loads(df.HEADERS_PATH.read_text())["0n"] == good["0n"]
+    assert "under half the last good 56+37" in capsys.readouterr().err
+
+
+def test_a_first_read_or_a_modest_change_is_still_written(df, monkeypatch):
+    _excel(df, monkeypatch, n0={3: "睡觉", 4: "cpap"}, n1={0: "1 xk88"})     # no previous set: nothing to compare
+    assert set(df.refresh_headers()["0n"]) == {"睡觉", "cpap"}
+    _excel(df, monkeypatch, n0={3: "睡觉"}, n1={0: "1 xk88"})                 # 2 -> 1 is exactly half: allowed
+    assert set(json.loads(df.HEADERS_PATH.read_text())["0n"]) == {"睡觉", "cpap"}
+    assert set(df.refresh_headers()["0n"]) == {"睡觉"}
+
+
+def test_a_test_run_never_writes_the_real_cache(df, monkeypatch, tmp_path):
+    real = tmp_path / "real" / "headers.json"
+    monkeypatch.setattr(df, "HEADERS_PATH", real)
+    monkeypatch.setattr(df, "_REAL_HEADERS_PATH", real)                      # a test that forgot to redirect
+    _excel(df, monkeypatch, n0={3: "睡觉"}, n1={0: "1 xk88"})
+    assert set(df.refresh_headers()["0n"]) == {"睡觉"} and not real.exists()

@@ -10,6 +10,10 @@
 #   python3 UITests/fake_neg1n.py 5598 &
 #   xcodebuild test -project InkwellUITest.xcodeproj -scheme neonwatchUITests \
 #     -destination 'platform=watchOS Simulator,name=Apple Watch Series 11 (46mm)' -derivedDataPath /private/tmp/neonwatch-uitest-dd
+# Neon Watch voice test (same scheme; 2026-12-29) needs a server that also answers
+# /api/neg1n/describe and /__fail with Toggl and Todoist stubbed, on 18431 or NEON_E2E_FAKE:
+# the proof server described in ~/vault/i447/proofs/2026-12-29-neon-watch-voice-input.md.
+#   TEST_RUNNER_NEON_E2E_FAKE=http://127.0.0.1:18431 xcodebuild test ... -only-testing:neonwatchUITests/NeonWatchVoiceUITests
 include:
   - path: project.yml
 name: InkwellUITest

@@ -67,6 +67,7 @@ _atexit.register(_write_phase_timing)
 # ---------------------------------------------------------------------------
 
 HEADERS_PATH = Path.home() / ".claude/skills/did/headers.json"
+_REAL_HEADERS_PATH = HEADERS_PATH   # refresh_headers never writes this one under pytest
 import sys as _sys; _sys.path.insert(0, str(Path.home() / "i446-monorepo" / "lib")); import state_paths as _sp
 import daytime as _daytime  # noqa: E402  shared "now"/"today" resolution — see lib/daytime.py
 TASK_QUEUE_PATH = _sp.TASK_QUEUE
@@ -1325,11 +1326,29 @@ def refresh_headers() -> dict:
             prev = {}
         headers_0n, headers_1n = prev.get("0n") or {}, prev.get("1n") or {}
 
+    # A read that comes back with under half the headers the last good set
+    # had is not the sheet: keep the old set (2026-12-29: a janus test's
+    # mocked read_range answered this refresh once the cache passed 24 h, and
+    # five fixture cells replaced 56 habit columns here and, by Syncthing, on Ix).
+    try:
+        prev = json.loads(HEADERS_PATH.read_text())
+    except (OSError, ValueError):
+        prev = {}
+    p0, p1 = prev.get("0n") or {}, prev.get("1n") or {}
+    if (len(headers_0n) * 2 < len(p0)) or (len(headers_1n) * 2 < len(p1)):
+        print(f"ERROR: refresh_headers read {len(headers_0n)}+{len(headers_1n)} headers, "
+              f"under half the last good {len(p0)}+{len(p1)}; keeping the last good set",
+              file=sys.stderr)
+        headers_0n, headers_1n = p0, p1
+
     data = {
         "refreshed": _daytime.local_now().isoformat(),
         "0n": headers_0n,
         "1n": headers_1n,
     }
+    # A test run never writes the real cache: only a path a test redirected.
+    if os.environ.get("PYTEST_CURRENT_TEST") and HEADERS_PATH == _REAL_HEADERS_PATH:
+        return data
     HEADERS_PATH.parent.mkdir(parents=True, exist_ok=True)
     HEADERS_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n")
     return data

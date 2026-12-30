@@ -109,3 +109,65 @@ def test_rates_and_tags_match_did_fast():
     for tag, habit in tag_habits.items():
         header = "relax {60}" if habit == "relax" else habit
         assert tag in H[header]["tags"]
+
+
+# ── s+hcbp: a companion habit (JM 2026-12-29) ───────────────────────────────
+# Two ski days with the kids were logged through the "1 kids nature" card, so
+# did-fast's s+hcbp companion never fired: the week had 697 logged minutes of
+# exercise with a person tag and the cell read 207.
+HC = {1: "s897", 2: "家", 3: "xk88", 4: "hcbp", 5: "xk87"}
+
+
+def comp(by_day, cell=0, floor=0, logged=None):
+    logged = {d: set(map(str, ids)) for d, ids in (logged or {}).items()}
+    return wt.plan_companion(H["s+hcbp"], by_day, cell, floor, logged, HC.get)
+
+
+def test_companion_tops_up_logged_social_exercise_newest_day_first():
+    by_day = {D[0]: [e(1, 310, pid=4, tags=("xk20", "自然")), e(2, 27, pid=4, tags=("xk87", "家"))],
+              D[1]: [e(3, 60, pid=4, tags=("xk22",)), e(4, 120, pid=4, tags=("xk20",)),
+                     e(5, 180, pid=4, tags=("xk20",))]}
+    p = comp(by_day, cell=207, logged={D[0]: [1, 2], D[1]: [3, 4, 5]})
+    assert p["toggl"] == 697 and p["add"] == 490
+    assert p["credits"] == {D[1]: 360, D[0]: 130} and sum(p["credits"].values()) == 490
+    assert p["record"] == {}          # the entries' own points are not touched
+
+
+def test_companion_ignores_unlogged_entries_so_a_later_swipe_cannot_double_pay():
+    by_day = {D[0]: [e(1, 60, pid=4, tags=("xk88",))]}
+    assert comp(by_day)["add"] == 0
+    assert comp(by_day, logged={D[0]: [1]})["add"] == 60
+
+
+def test_companion_needs_the_project_and_a_person_tag():
+    by_day = {D[0]: [e(1, 40, pid=4),                       # hcbp alone
+                     e(2, 40, pid=4, tags=("xk87", "自然")),  # xk87 is not a person tag
+                     e(3, 40, pid=5, tags=("xk20",)),        # a person tag off hcbp
+                     e(4, 40, pid=4, tags=("家",))]}
+    p = comp(by_day, logged={D[0]: [1, 2, 3, 4]})
+    assert p["toggl"] == 40 and p["credits"] == {D[0]: 40}
+
+
+def test_companion_never_lowers_and_respects_the_queued_write_floor():
+    by_day = {D[0]: [e(1, 50, pid=4, tags=("s897",))]}
+    assert comp(by_day, cell=80, logged={D[0]: [1]})["add"] == 0
+    assert comp(by_day, cell=0, floor=50, logged={D[0]: [1]})["add"] == 0
+
+
+def test_project_habits_still_match_on_project_alone():
+    assert wt.matches(H["s897"], e(1, 10, pid=1), CODES.get)
+    assert wt.matches(H["family"], e(1, 10, pid=2, tags=("xk87",)), CODES.get)
+    assert not wt.matches(H["relax {60}"], e(1, 10, pid=2), CODES.get)
+
+
+def test_companion_project_and_tags_match_did_fast():
+    tree = ast.parse((ROOT / "tools/did/did-fast.py").read_text(encoding="utf-8"))
+    vals = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                and getattr(node.targets[0], "id", "") in ("SOCIAL_HCBP_PROJECT", "SOCIAL_HCBP_TAGS",
+                                                            "SOCIAL_HCBP_HABIT"):
+            vals[node.targets[0].id] = ast.literal_eval(node.value)
+    h = H[vals["SOCIAL_HCBP_HABIT"]]
+    assert h["companion"] and h["project"] == vals["SOCIAL_HCBP_PROJECT"]
+    assert set(h["tags"]) == vals["SOCIAL_HCBP_TAGS"]

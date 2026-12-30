@@ -11,6 +11,8 @@ Habits (minutes in the week cell, 1分/min unless RATES says otherwise):
   family      <- entries on project 家
   relax {60}  <- entries tagged relax / 放松
   业写        <- entries tagged 业写 (4/3 分/min, did-fast VARIABLE_1N_RATES)
+  s+hcbp      <- LOGGED entries on project hcbp carrying a person tag
+                 (did-fast SOCIAL_HCBP_TAGS); a companion habit, see below
 Not 长冥想 / 长o314 / 一起饭 / aos: their cells hold points, not minutes.
 
 Rule, per Sun-Sat week touched by the sweep days, per habit:
@@ -26,6 +28,20 @@ Rule, per Sun-Sat week touched by the sweep days, per habit:
     paid already;
   * every fresh entry of the week is recorded in entry_points (0 when the cap
     left it nothing), so janus refuses a later swipe of it.
+
+Companion habits (s+hcbp, JM 2026-12-29: two ski days with the kids were
+logged through the "1 kids nature" card, so did-fast's s+hcbp companion never
+fired and 490 of the week's 697 minutes were missing from the cell). The
+habit's minutes are a second credit on top of the entry's own 分, so its rule
+differs (plan_companion):
+  * only entries a client already logged count. An unlogged entry may still be
+    swiped, and that swipe pays the companion itself; counting it here first
+    would pay it twice;
+  * 分 = the cell delta, at the habit rate, newest day first, capped at each
+    day's logged minutes (runs are daily or per block, so what is missing is
+    almost always the latest day's);
+  * nothing is written to entry_points: the entry's own points are untouched.
+Safe to run mid-day (after /-1l has priced the block), unlike the habits above.
 
 Known limit: minutes in the cell that are not in Toggl (a "/did s897 60" with
 no timer) mask a separate Toggl session of the same week: the week gets the
@@ -55,6 +71,10 @@ HABITS = (
     {"header": "family", "project": "家"},
     {"header": "relax {60}", "tags": ("relax", "放松")},
     {"header": "业写", "tags": ("业写",), "rate": 4 / 3},
+    # Keep "project" / "tags" in step with did-fast SOCIAL_HCBP_PROJECT /
+    # SOCIAL_HCBP_TAGS (test_weekly_time checks both).
+    {"header": "s+hcbp", "project": "hcbp", "tags": ("xk88", "xk20", "xk22", "s897", "家"),
+     "companion": True},
 )
 
 
@@ -65,10 +85,12 @@ def _minutes(e: dict) -> float:
 def matches(habit: dict, e: dict, code_of) -> bool:
     if _minutes(e) <= 0:
         return False
-    if habit.get("project"):
-        return (code_of(e.get("project_id")) or "") == habit["project"]
+    if habit.get("project") and (code_of(e.get("project_id")) or "") != habit["project"]:
+        return False
+    if not habit.get("tags"):
+        return bool(habit.get("project"))
     tags = {str(t).lower() for t in (e.get("tags") or [])}
-    return any(t.lower() in tags for t in habit.get("tags", ()))
+    return any(t.lower() in tags for t in habit["tags"])   # with a project: both must hold
 
 
 def plan_week(habit: dict, entries_by_day: dict, cell: float, floor: float,
@@ -105,6 +127,32 @@ def plan_week(habit: dict, entries_by_day: dict, cell: float, floor: float,
             paid.add(eid)
     return {"toggl": toggl, "cell": round(float(cell or 0)), "add": add,
             "credits": credits, "record": record}
+
+
+def plan_companion(habit: dict, entries_by_day: dict, cell: float, floor: float,
+                   logged_by_day: dict, code_of) -> dict:
+    """One companion habit, one week (module docstring). Same return shape as
+    plan_week; "toggl" is the LOGGED matching minutes and "record" is empty."""
+    rate = habit.get("rate", 1.0)
+    by_day: dict = {}
+    for day, entries in entries_by_day.items():
+        logged = logged_by_day.get(day, set())
+        mins = sum(_minutes(e) for e in entries
+                   if matches(habit, e, code_of) and str(e.get("id")) in logged)
+        if mins > 0:
+            by_day[day] = round(mins)
+    toggl = sum(by_day.values())
+    have = max(round(float(cell or 0)), round(float(floor or 0)))
+    add = max(0, toggl - have)
+    left = add
+    credits: dict = {}
+    for day in sorted(by_day, reverse=True):
+        take = min(by_day[day], left)
+        left -= take
+        if round(rate * take) > 0:
+            credits[day] = round(rate * take)
+    return {"toggl": toggl, "cell": round(float(cell or 0)), "add": add,
+            "credits": credits, "record": {}}
 
 
 def weeks_for(last: dt.date, days: int) -> list[tuple[dt.date, list[dt.date]]]:
@@ -196,9 +244,10 @@ def _landed(resp) -> bool:
     return bool(neon_excel.is_queued(resp) or ((resp or {}).get("ok") and not (resp or {}).get("fallback")))
 
 
-def run(last: dt.date, days: int, fetch, dry: bool = False) -> dict:
+def run(last: dt.date, days: int, fetch, dry: bool = False, only=None) -> dict:
     """Reconcile every week touched by `last` and the `days`-1 days before it.
-    `fetch(day)` returns that local day's finished Toggl entries."""
+    `fetch(day)` returns that local day's finished Toggl entries. `only` = a
+    set of headers: just those habits (/-1l runs the companions alone)."""
     try:
         from neon import cols as neon_cols, excel as neon_excel
         from neon.weeks import fiscal_week_label
@@ -222,6 +271,8 @@ def run(last: dt.date, days: int, fetch, dry: bool = False) -> dict:
         paid: set = set()
         for h in HABITS:
             hdr = h["header"]
+            if only and hdr not in only:
+                continue
             key = f"{sunday.isoformat()}|{hdr}"
             try:
                 col = _col_1n(neon_cols, hdr)
@@ -233,7 +284,10 @@ def run(last: dt.date, days: int, fetch, dry: bool = False) -> dict:
             except Exception as e:   # noqa: BLE001
                 wk[hdr] = {"error": f"read: {e}"}
                 continue
-            p = plan_week(h, entries, cell, floors.get(key, 0), logged, paid, PROJECT_NAMES.get)
+            if h.get("companion"):
+                p = plan_companion(h, entries, cell, floors.get(key, 0), logged, PROJECT_NAMES.get)
+            else:
+                p = plan_week(h, entries, cell, floors.get(key, 0), logged, paid, PROJECT_NAMES.get)
             res = {"toggl": p["toggl"], "cell": p["cell"], "add": p["add"],
                    "fen": {d.isoformat(): v for d, v in p["credits"].items()},
                    "fen_col": fen}

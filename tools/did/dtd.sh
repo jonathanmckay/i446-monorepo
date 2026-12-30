@@ -3166,6 +3166,22 @@ for t in unique:
         prefix = _pane + '✅ ' + prefix
     elif is_claimed:
         prefix = _pane + '🕐 ' + prefix
+    # Lead glyphs count against the truncation budget (2026-12-29, 'these
+    # tasks are getting around the code that does the haiku shortener'). The
+    # fallback truncation above runs before the prefix exists, so a row lifted
+    # to a top tier (spinner + pane + 😈, 🕐, ✅, the running timer's minutes
+    # and 🧮, an adopted corner) came out wider than its unclaimed self by the
+    # width of that lead, and fzf cut the tail, which is where [points] sits.
+    # Re-cut from the untruncated name with the budget reduced by the lead.
+    # The row's own repeat/group glyph stays out of the count, as it always
+    # was, so an unclaimed, started or skipped row is unchanged.
+    _lead_w = _dwidth(prefix) - _dwidth(repeat + dom_tag)
+    if _lead_w > 0 and _dwidth(display) > cols - 7 - _lead_w:
+        tail_m = re.search(r'[ ]*[\(\[\{]\d*[\)\]\}][ ]*[\(\[\{]\d*[\)\]\}].*$', display)
+        if not tail_m:
+            tail_m = re.search(r'[ ]*[\(\[\{]\d*[\)\]\}][^()\[\]{}]*$', display)
+        tail = tail_m.group() if tail_m else display[-15:]
+        line = _dtrunc(display, max(10, cols - _lead_w - _dwidth(tail) - 7)) + '…' + tail
     # Build the full visible row, then right-justify its trailing estimates so
     # they align in a column regardless of the prefix. ANSI is added after.
     body = rjust_est(prefix + line, cols)

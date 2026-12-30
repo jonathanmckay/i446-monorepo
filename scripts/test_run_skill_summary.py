@@ -67,3 +67,13 @@ def test_neg1l_pricing_that_could_not_run_is_a_failure():
     from run_skill_summary import neg1l
     st, msg = neg1l("/-1l", "✓ /-1t · no holes", json.dumps({"ok": False, "error": "janus-mobile down"}))
     assert st == "fail" and "分 not assigned" in msg
+
+
+def test_neg1l_flash_names_a_companion_top_up():
+    # JM 2026-12-29: logged exercise with the kids whose s+hcbp minutes were missing
+    from run_skill_summary import neg1l
+    raw = json.dumps({"ok": True, "priced": [], "needs": [], "companions": {"s+hcbp": 490}})
+    status, msg = neg1l("/-1l", "✓ /-1t · no holes", raw)
+    assert status == "ok" and "s+hcbp +490" in msg
+    raw = json.dumps({"ok": True, "priced": [], "needs": [], "companions": {"error": "x"}})
+    assert "error" not in neg1l("/-1l", "✓ /-1t · no holes", raw)[1]

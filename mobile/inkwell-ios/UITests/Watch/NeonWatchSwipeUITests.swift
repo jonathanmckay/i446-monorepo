@@ -118,11 +118,16 @@ final class NeonWatchSwipeUITests: XCTestCase {
         shot("3-after")
     }
 
-    /// XCUITest's stock swipeRight() (a quick flick) on another row. No tap.
-    func test2_stockSwipeRightCompletesRowB() {
-        row(ibx).swipeRight()
+    /// A quick flick on another row: 80 pt at XCUITest's fast velocity, finger
+    /// lifted at once. No tap. (XCUITest's stock swipeRight() is not used: on
+    /// the watchOS 27.3 Simulator it completed nothing, at either velocity,
+    /// while explicit flicks of 60, 80 and 120 pt all did, 2026-12-29.)
+    func test2_quickFlickCompletesRowB() {
+        let from = row(ibx).coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 80, dy: 0)),
+                   withVelocity: .fast, thenHoldForDuration: 0)
         assertOnlyCompleted(ibx, untouched: [prayer, timelog])
-        shot("4-after-swipeRight")
+        shot("4-after-flick")
     }
 
     /// Below the threshold, or not mostly horizontal, completes nothing.

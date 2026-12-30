@@ -83,6 +83,15 @@ left unpriced.
    Ask JM for its points in the same way and credit them with a 分 log:
    `python3 ~/i446-monorepo/tools/did/did-fast.py "+N @<domain> <task name>"`
    (ledger only: no Todoist match, no timer).
+5b. **companions.** After pricing (never on `dry`), top up the companion
+   habits, which the headless sweep does itself:
+   `python3 ~/i446-monorepo/tools/0t/0t-fast.py --weekly-time --companions --today`
+   (a past day: the date in place of `--today`). It adds to the `s+hcbp` week
+   cell and the hcb column whatever logged `@hcbp` entries with a person tag
+   (`#xk20 #xk22 #xk88 #s897 #家`) are still missing there, and only those:
+   an entry not yet logged is left for its own swipe. Report a non-zero `add`
+   as `s+hcbp +N`. JM 2026-12-29, after two ski days with the kids reached
+   "1 kids nature" but not s+hcbp.
 6. **close_card.** When step 2's list is empty after pricing (re-run `list`),
    and step 5 left nothing unpointed:
    ```bash

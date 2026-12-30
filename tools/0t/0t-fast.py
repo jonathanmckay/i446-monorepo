@@ -8,6 +8,7 @@ Usage:
     python3 0t-fast.py [YYYY-MM-DD]   # date = yesterday (default)
     python3 0t-fast.py --kid-time [YYYY-MM-DD] [--days N] [--dry-run]
     python3 0t-fast.py --weekly-time [YYYY-MM-DD] [--days N] [--dry-run]
+    python3 0t-fast.py --weekly-time --companions [--today] [--dry-run]
 """
 from __future__ import annotations
 
@@ -668,13 +669,13 @@ def run_kid_time(argv: list[str], local_today: date) -> None:
         sys.exit(1)
 
 
-def weekly_time_sweep(last: date, days: int, dry: bool = False) -> dict:
+def weekly_time_sweep(last: date, days: int, dry: bool = False, only=None) -> dict:
     """weekly_time.run over every week `last` and the days before it touch."""
     try:
         # Seed TOGGL_API_KEY first: run() imports mcp.toggl_server.config,
         # which freezes the key at import, before its first live fetch.
         _toggl_api()
-        return weekly_time_mod.run(last, days, day_entries, dry=dry)
+        return weekly_time_mod.run(last, days, day_entries, dry=dry, only=only)
     except Exception as e:   # noqa: BLE001
         return {"error": str(e)}
 
@@ -688,8 +689,24 @@ def _has_error(tree) -> bool:
 def run_weekly_time(argv: list[str], local_today: date) -> None:
     """--weekly-time [YYYY-MM-DD] [--days N] [--dry-run]: the 1n+ week-cell
     backstop alone."""
-    last, days, dry = _sweep_args(argv, "--weekly-time", local_today)
-    out = weekly_time_sweep(last, days, dry=dry)
+    # --companions [--today]: the companion habits alone (s+hcbp), which only
+    # count logged entries and so may run on a day still in progress (/-1l).
+    only = None
+    if "--companions" in argv:
+        only = {h["header"] for h in weekly_time_mod.HABITS if h.get("companion")}
+        argv = [a for a in argv if a != "--companions"]
+    today = "--today" in argv
+    argv = [a for a in argv if a != "--today"]
+    if today and not only:
+        usage_exit("--today needs --companions: the other habits wait for the day to close")
+    if today:
+        # No positional date with --today: _sweep_args would refuse an unfinished day.
+        _, days, dry = _sweep_args([a for a in argv if a.startswith("--") or a.isdigit()],
+                                   "--weekly-time", local_today)
+        last = local_today
+    else:
+        last, days, dry = _sweep_args(argv, "--weekly-time", local_today)
+    out = weekly_time_sweep(last, days, dry=dry, only=only)
     print(json.dumps({"weekly_time": out}, ensure_ascii=False, indent=2))
     if _has_error(out):
         sys.exit(1)

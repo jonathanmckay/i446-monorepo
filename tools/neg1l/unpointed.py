@@ -182,6 +182,40 @@ def _close_card() -> bool:
         return False
 
 
+def companions_cmd(day: dt.date | None) -> list:
+    """The companion-habit top-up for `day` (None = today, still in progress):
+    0t-fast's weekly-time backstop limited to companions (s+hcbp). It counts
+    only entries already logged, so it runs after the sweep has priced them
+    (JM 2026-12-29: skiing with the kids was logged but its s+hcbp minutes
+    never reached the week cell)."""
+    cmd = [sys.executable, str(Path(__file__).resolve().parents[1] / "0t" / "0t-fast.py"),
+           "--weekly-time", "--companions"]
+    return cmd + (["--today"] if day is None else [day.isoformat()])
+
+
+def _companions(day: dt.date | None) -> dict:
+    """{habit: minutes added}, or {"error": ...}. Never raises: the top-up is
+    a backstop and /0t runs it again at day close."""
+    import subprocess
+    try:
+        r = subprocess.run(companions_cmd(day), capture_output=True, text=True, timeout=120)
+        weeks = (json.loads(r.stdout or "{}").get("weekly_time") or {})
+        if "error" in weeks:
+            return {"error": str(weeks["error"])[:200]}
+        out: dict = {}
+        for wk in weeks.values():
+            for hdr, res in wk.items():
+                if not isinstance(res, dict):
+                    continue
+                if res.get("error"):
+                    out.setdefault("error", f"{hdr}: {res['error']}"[:200])
+                elif res.get("add"):
+                    out[hdr] = out.get(hdr, 0) + int(res["add"])
+        return out
+    except Exception as ex:  # noqa: BLE001
+        return {"error": str(ex)[:200]}
+
+
 def main(argv: list) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("cmd", choices=["list", "log", "zero", "sweep"])
@@ -218,6 +252,7 @@ def main(argv: list) -> int:
                         body["date"] = day.isoformat()
                     return _http("/api/log", body)
                 out = sweep(entries, _log, relist)
+                out["companions"] = _companions(day)
                 out["closed"] = bool(a.close_card and may_close_card(now, day, out["left"])
                                      and _close_card())
             out.update(date=target.isoformat(), cutoff=cutoff)
