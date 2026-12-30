@@ -9009,6 +9009,14 @@ def _on_enter(event):
         elif not re.search(r"\d{3,4}", bare):
             desc = " ".join(w for w in bare.split()
                             if not w.startswith("@") and not re.fullmatch(r"[+\[(]\d+[\])]?", w))
+            # 中文 with no #xk20 / #xk22: tg-fast refuses it (lib/janus_done,
+            # 2026-12-29), so no timer is painted for the 20s optimistic hold.
+            _words = bare.split()
+            if janus_done.zhongwen_missing_kid(
+                    " ".join(w for w in _words if not w.startswith(("@", "#"))),
+                    next((w[1:] for w in _words if w.startswith("@")), ""),
+                    [w[1:] for w in _words if w.startswith("#")]):
+                desc = ""
             if desc:
                 # dtd: spinner + 🧮 on this card now, the old card loses its 🧮
                 # (clears the old hint when the name matches no dtd task).

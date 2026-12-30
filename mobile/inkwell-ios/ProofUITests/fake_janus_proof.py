@@ -3,10 +3,13 @@
 proofs (2026-12-29): the real tools/janus/mobile.py Flask app over an
 in-memory fake Toggl that has one RUNNING entry. No socket connect and no
 subprocess can leave this process, so nothing reaches Toggl / Neon / Todoist
-/ Ix. Every POST body is recorded at /__state. Fault injection for replay
-tests: /__mode?hang=N (the next N POSTs are processed, then the answer is
-held 50 s so the client times out) and /__mode?reset=N (the next N POSTs are
-cut off before they are processed)."""
+/ Ix. Every POST body is recorded at /__state.
+
+A control server on PORT+1 stays up while the main one is taken down, so a
+UI test can make "Ix" unreachable and bring it back: /down, /up, /__state,
+and fault injection for replay tests: /__mode?hang=N (the next N POSTs are
+processed, then the answer is held 50 s so the client times out) and
+/__mode?reset=N (the next N POSTs are cut off before they are processed)."""
 import datetime as dt, importlib.util, itertools, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
@@ -37,6 +40,10 @@ excel.lookup_row = lambda *a, **k: None
 excel.read_range = lambda *a, **k: {"ok": False}
 mod._fetch_events_today = lambda *a, **k: []
 mod._habit_strip = lambda *a, **k: None
+# did-fast's header cache expires, then it asks excel-http (blocked here) and
+# calls sys.exit(3), which kills the request thread: every timeline came back
+# as an empty reply (seen 2026-12-29 16:47). No habit names are needed.
+mod.registered_habit_names = lambda: set()
 mod.clear_dtd_running_hint = lambda *a, **k: None
 if hasattr(mod, "_read_cache_on"): mod._read_cache_on = lambda: False
 
@@ -95,6 +102,12 @@ mod.toggl_api = FakeToggl()
 # queues, "HHMM desc [@code]" = start a timer at HH:MM.
 import re
 def _fake_tg(text):
+    rng = re.match(r"^(.+?)\s+(\d{2})(\d{2})-(\d{2})(\d{2})$", text.strip())
+    if rng:                                        # "tea 0100-0115": a closed entry
+        st = dt.datetime.combine(NOW.date(), dt.time(int(rng.group(2)), int(rng.group(3))), TZ)
+        en = dt.datetime.combine(NOW.date(), dt.time(int(rng.group(4)), int(rng.group(5))), TZ)
+        mod.toggl_api.create_entry(rng.group(1), _iso(st), _iso(en), int((en - st).total_seconds()))
+        return {"ok": True, "msg": f"tracked {rng.group(1)}"}
     m = re.match(r"^(\d{2})(\d{2})\s+(.+)$", text.strip())
     start, desc = (None, text.strip())
     if m:
@@ -130,20 +143,41 @@ def _hang(resp):
     if request.environ.get("proof.fate") == "processed-then-hung": time.sleep(50)
     return resp
 
-@app.route("/__mode")
 def _mode():
     with LOCK:
         for k in MODE:
             if k in request.args: MODE[k] = int(request.args[k])
         return jsonify(MODE)
 
-@app.route("/__state")
 def _state():
     with LOCK:
         return jsonify({"fixture": "running", "posts": POSTS, "toggl_updates": UPDATES, "blocked": BLOCKED,
-                        "created": CREATED, "mode": MODE,
+                        "created": CREATED, "mode": MODE, "up": SRV["s"] is not None,
                         "entries": [{"id": e["id"], "desc": e["description"], "start": e["start"], "stop": e["stop"],
                                      "project_id": e["project_id"], "tags": e["tags"],
                                      "project": mod.PROJECT_NAMES.get(e["project_id"] or 0, "")} for e in ENTRIES]})
+app.add_url_rule("/__mode", "proof_mode", _mode)
+app.add_url_rule("/__state", "proof_state", _state)
 
-app.run(host="127.0.0.1", port=PORT, debug=False, threaded=True)
+# ---- main server, taken down and brought back by the control server -------
+from werkzeug.serving import make_server
+import flask
+SRV = {"s": None}
+def _up():
+    if SRV["s"] is None:
+        SRV["s"] = make_server("127.0.0.1", PORT, app, threaded=True)
+        threading.Thread(target=SRV["s"].serve_forever, daemon=True).start()
+def _down():
+    if SRV["s"] is not None:
+        SRV["s"].shutdown(); SRV["s"].server_close(); SRV["s"] = None
+
+ctl = flask.Flask("proof_ctl")
+@ctl.route("/down")
+def c_down(): _down(); return jsonify({"up": False})
+@ctl.route("/up")
+def c_up(): _up(); return jsonify({"up": True})
+ctl.add_url_rule("/__mode", "m", _mode)
+ctl.add_url_rule("/__state", "s", _state)
+
+_up()
+make_server("127.0.0.1", PORT + 1, ctl, threaded=True).serve_forever()

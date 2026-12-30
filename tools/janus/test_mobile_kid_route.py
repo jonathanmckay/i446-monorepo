@@ -122,3 +122,17 @@ def test_fill_gap_refuses_zhongwen_without_theo_or_ren(jm, monkeypatch):
     assert jm.fill_gap("中文", "16:00", "16:30", project="xk20")["ok"]
     assert made[-1][1]["tags"] == ["xk20"]
     assert jm.fill_gap("math", "16:00", "16:30")["ok"]   # the rule is 中文 only
+
+
+def test_run_command_reports_a_tg_fast_refusal_as_an_error(jm, monkeypatch):
+    """tg-fast prints "err: ..." and exits 0. The command bar used to show
+    that as success ("err: 中文 needs a kid tag ... ✓", headless Chrome
+    2026-12-29) and clear the typed text."""
+    class P:
+        returncode = 0
+        stdout = "err: 中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)\n"
+        stderr = ""
+    monkeypatch.setattr(jm.subprocess, "run", lambda *a, **k: P())
+    assert jm._run_tg_cmd("中文") == {"ok": False, "error": "中文 needs a kid tag: #xk20 (Theo) or #xk22 (Ren)"}
+    P.stdout = "Started: lego → xk87 [id:1]\n"
+    assert jm._run_tg_cmd("lego") == {"ok": True, "msg": "Started: lego → xk87 [id:1]"}

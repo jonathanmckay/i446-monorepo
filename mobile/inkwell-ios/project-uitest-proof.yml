@@ -1,0 +1,37 @@
+# XcodeGen spec for the janus proof UI tests (2026-12-29): editing the running
+# entry, and what the offline queue does when Ix is unreachable. Kept apart
+# from project.yml so deploy.sh's Inkwell.xcodeproj never carries a test
+# target; JanusProof.xcodeproj is gitignored. Simulator only, against the fake
+# server (no Toggl / Neon / Todoist is reachable; control port = port + 1).
+# Each class wants a fresh fake (the fixture has one running entry):
+#   python3 ProofUITests/fake_janus_proof.py 18163 &
+#   xcodegen generate --spec project-uitest-proof.yml
+#   xcodebuild test -project JanusProof.xcodeproj -scheme janusProof \
+#     -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath /private/tmp/janus-proof-dd \
+#     CODE_SIGNING_ALLOWED=NO -only-testing:janusProofUITests/JanusRunningEditUITests
+#   (restart the fake, then) ... -only-testing:janusProofUITests/JanusOfflineReplayUITests
+include:
+  - path: project.yml
+name: JanusProof
+targets:
+  janusProofUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ProofUITests
+    dependencies:
+      - target: janus
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.janusProofUITests
+        TEST_TARGET_NAME: janus
+schemes:
+  janusProof:
+    build:
+      targets:
+        janus: all
+        janusProofUITests: [test]
+    test:
+      targets:
+        - janusProofUITests

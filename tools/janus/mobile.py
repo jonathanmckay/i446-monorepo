@@ -2552,6 +2552,11 @@ def _run_tg_cmd(text: str) -> dict:
     msg = lines[-1] if lines else ""
     if proc.returncode != 0:
         return {"ok": False, "error": msg or f"tg-fast exit {proc.returncode}"}
+    if msg.startswith("err:"):
+        # tg-fast prints a refusal ("err: 中文 needs a kid tag ...") and exits
+        # 0. Seen in headless Chrome 2026-12-29: the bar showed it as a green
+        # "err: ... ✓" and cleared the typed text. Same test as /ate below.
+        return {"ok": False, "error": msg[4:].strip()}
     return {"ok": True, "msg": msg}
 
 
@@ -3112,7 +3117,7 @@ PAGE = r"""<!doctype html>
   .toast { position:fixed; left:50%; bottom:calc(env(safe-area-inset-bottom) + 20px);
     transform:translateX(-50%) translateY(16px); background:var(--go); color:#003;
     font-weight:700; padding:9px 18px; border-radius:8px; opacity:0; transition:.22s;
-    z-index:20; }
+    z-index:20; pointer-events:none; }  /* faded out it still sat over the dialog's save button (2026-12-29) */
   .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
   .toast.err { background:#ff4081; color:#2a0010; }
   #dlg, #editDlg { position:fixed; inset:0; background:#000a; z-index:10; display:none;
