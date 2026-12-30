@@ -1,0 +1,55 @@
+# XcodeGen spec for the dtd / Inkwell proof tests (2026-12-29). Kept apart from
+# project.yml and project-uitest.yml; generate the project OUTSIDE the repo:
+#   python3 UITestsNits/fake_nits.py 18411 &
+#   xcodegen generate --spec project-uitest-nits.yml --project /private/tmp/ios-nits-proj
+#   xcodebuild test -project /private/tmp/ios-nits-proj/InkwellNits.xcodeproj -scheme dtdNits \
+#     -destination 'platform=iOS Simulator,name=<your sim>' -derivedDataPath /private/tmp/ios-nits-dd CODE_SIGNING_ALLOWED=NO
+# (and -scheme inkwellNits). Each test points its app at the fake by launch
+# argument, so no Toggl / Neon / Todoist / vault is reachable.
+include:
+  - path: project.yml
+name: InkwellNits
+targets:
+  dtdNits:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITestsNits
+        includes: ["NitsSupport.swift", "DtdNitsUITests.swift"]
+    dependencies:
+      - target: dtd
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.dtdNits
+        TEST_TARGET_NAME: dtd
+  inkwellNits:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITestsNits
+        includes: ["NitsSupport.swift", "InkwellListUITests.swift"]
+    dependencies:
+      - target: Inkwell
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.inkwellNits
+        TEST_TARGET_NAME: Inkwell
+schemes:
+  dtdNits:
+    build:
+      targets:
+        dtd: all
+        dtdNits: [test]
+    test:
+      targets:
+        - dtdNits
+  inkwellNits:
+    build:
+      targets:
+        Inkwell: all
+        inkwellNits: [test]
+    test:
+      targets:
+        - inkwellNits

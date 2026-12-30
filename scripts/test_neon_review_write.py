@@ -136,6 +136,45 @@ def test_merge_top_missing_export_or_sheet_is_an_error(w, tmp_path):
         w.merge_top("hcbi", "Z", 295, _xlsx(tmp_path))
 
 
+# --- 2026-12-29: off Ix the probe reads Ix's export, never the local OneDrive mirror ---
+
+def test_export_path_off_ix_fetches_from_ix_and_never_reads_the_local_mirror(w, tmp_path, monkeypatch):
+    src = _xlsx(tmp_path)
+    local = tmp_path / "local-mirror.xlsx"
+    local.write_text("stale")                                  # would break openpyxl if it were read
+    monkeypatch.setattr(w, "V14_EXPORT", local)
+    monkeypatch.setattr(w.socket, "gethostname", lambda: "Straylight-Refit.local")
+    seen = []
+
+    def fake_run(cmd, **kw):
+        seen.append(cmd)
+        Path(cmd[-1]).write_bytes(src.read_bytes())
+        return w.subprocess.CompletedProcess(cmd, 0, "", "")
+    monkeypatch.setattr(w.subprocess, "run", fake_run)
+    assert w.merge_top("0s897", "Z", 301) == 295
+    assert seen and seen[0][0] == "scp" and seen[0][-2] == "ix:" + w.IX_EXPORT
+    assert Path(seen[0][-1]) != local
+
+
+def test_export_path_fetch_failure_is_an_error_not_a_local_read(w, tmp_path, monkeypatch):
+    local = _xlsx(tmp_path)                                    # a readable local copy exists
+    monkeypatch.setattr(w, "V14_EXPORT", local)
+    monkeypatch.setattr(w.socket, "gethostname", lambda: "Straylight-Refit.local")
+    monkeypatch.setattr(w.subprocess, "run",
+                        lambda cmd, **kw: w.subprocess.CompletedProcess(cmd, 1, "", "ssh: connect to host ix: timed out"))
+    with pytest.raises(RuntimeError, match="could not fetch .* from ix"):
+        w.merge_top("0s897", "Z", 301)
+
+
+def test_export_path_on_ix_is_its_own_file(w, monkeypatch):
+    monkeypatch.setattr(w.socket, "gethostname", lambda: "ix.local")
+    monkeypatch.setattr(w.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no fetch on Ix")))
+    assert w.export_path() == w.V14_EXPORT
+
+
 def test_no_applescript_left(w):
     src = Path(w.__file__).read_text()
-    assert "Microsoft Excel" not in src and "IX_OSA" not in src and "subprocess" not in src
+    # "subprocess" was banned here as a stand-in for osascript until 2026-12-29,
+    # when the off-Ix probe began fetching Ix's export with scp (its one use).
+    assert "Microsoft Excel" not in src and "IX_OSA" not in src
+    assert src.count("subprocess.") == 2 and 'subprocess.run(["scp"' in src   # run, SubprocessError, nothing else

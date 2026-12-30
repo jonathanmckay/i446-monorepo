@@ -1,0 +1,25 @@
+include:
+  - path: project.yml
+name: JanusProof
+targets:
+  janusProofUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: ProofUITests
+    dependencies:
+      - target: janus
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.mckay.janusProofUITests
+        TEST_TARGET_NAME: janus
+schemes:
+  janusProof:
+    build:
+      targets:
+        janus: all
+        janusProofUITests: [test]
+    test:
+      targets:
+        - janusProofUITests

@@ -26,7 +26,10 @@ import argparse
 import datetime as dt
 import json
 import re
+import socket
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -38,7 +41,27 @@ from neon import excel  # noqa: E402
 # with the book's contents, rewritten daily, so its merged ranges are v12.2's.
 V14_EXPORT = (Path.home() / "Library" / "CloudStorage" / "OneDrive-Personal" / "vault-excel"
               / "Neon分v14-export.xlsx")
+IX_EXPORT = "OneDrive/vault-excel/Neon分v14-export.xlsx"       # under Ix's home
 COL_RE = re.compile(r"^[A-Z]{1,3}$")
+
+
+def export_path() -> Path:
+    """The v14 export to probe: Ix's own file on Ix, a copy fetched from Ix
+    anywhere else. Never another Mac's OneDrive mirror: Straylight's ran days
+    behind and holds no copy by design since 2026-12-29. A failed fetch is an
+    error, not a reason to read a local file."""
+    if socket.gethostname().lower().startswith("ix"):
+        return V14_EXPORT
+    tmp = Path(tempfile.mkdtemp(prefix="neon-export-")) / V14_EXPORT.name
+    try:
+        r = subprocess.run(["scp", "-q", "-o", "ConnectTimeout=10", "-o", "BatchMode=yes",
+                            f"ix:{IX_EXPORT}", str(tmp)], capture_output=True, text=True, timeout=60)
+        err = (r.stderr or "").strip()[:120] if r.returncode else ""
+    except (OSError, subprocess.SubprocessError) as e:
+        err = str(e)[:120]
+    if err or not tmp.exists():
+        raise RuntimeError(f"merge probe failed: could not fetch {V14_EXPORT.name} from ix ({err or 'no file'})")
+    return tmp
 NUM_RE = re.compile(r"^-?\d+(\.\d+)?$")
 # The daemon runs each /batch_write as one osascript call under a 15 s cap;
 # 0s.py found four prose cells per call to be the safe size (2026-10-26).
@@ -82,7 +105,7 @@ def merge_top(sheet: str, col: str, row: int, path: Path | None = None) -> int:
     over 5, 6 or 7 rows, so the check is not implied by the date."""
     import openpyxl
     from openpyxl.utils import column_index_from_string
-    path = path or V14_EXPORT
+    path = path or export_path()
     if not Path(path).exists():
         raise RuntimeError(f"merge probe failed: no {Path(path).name}")
     wb = openpyxl.load_workbook(path)            # merged_cells needs the full (not read-only) load

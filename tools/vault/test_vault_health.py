@@ -461,6 +461,7 @@ def _stamp(tmp_path, host, synced_at, neon="absent"):
 def test_neon_peer_copy_six_weeks_behind_is_called_out(tmp_path, monkeypatch):
     """Straylight's copy stopped syncing on 10-12; the review on Ix said "fresh"."""
     vh = _load()
+    monkeypatch.setattr(vh, "NEON_NO_COPY_HOSTS", ())        # the comparison itself, exemption off
     monkeypatch.setattr(vh.socket, "gethostname", lambda: "ix.local")
     now = dt.datetime(2026, 11, 22, 8, 30, tzinfo=vh.TZ)
     stale = dt.datetime(2026, 10, 12, 12, 34, tzinfo=vh.TZ).timestamp()
@@ -472,6 +473,7 @@ def test_neon_peer_copy_six_weeks_behind_is_called_out(tmp_path, monkeypatch):
 
 def test_neon_peer_copy_in_step_or_absent_is_fine(tmp_path, monkeypatch):
     vh = _load()
+    monkeypatch.setattr(vh, "NEON_NO_COPY_HOSTS", ())        # the comparison itself, exemption off
     monkeypatch.setattr(vh.socket, "gethostname", lambda: "ix.local")
     now = dt.datetime(2026, 11, 22, 8, 30, tzinfo=vh.TZ)
     _stamp(tmp_path, "straylight", now.timestamp() - 600, {"mtime": int(now.timestamp() - 3 * 3600), "error": None})
@@ -483,6 +485,7 @@ def test_neon_peer_copy_in_step_or_absent_is_fine(tmp_path, monkeypatch):
 
 def test_neon_peer_without_a_usable_stamp_is_never_reported_in_step(tmp_path, monkeypatch):
     vh = _load()
+    monkeypatch.setattr(vh, "NEON_NO_COPY_HOSTS", ())        # the comparison itself, exemption off
     monkeypatch.setattr(vh.socket, "gethostname", lambda: "ix.local")
     now = dt.datetime(2026, 11, 22, 8, 30, tzinfo=vh.TZ)
     assert vh._neon_peer_copies(now, now.timestamp(), tmp_path)["unknown"] == ["straylight"]      # no file
@@ -493,6 +496,37 @@ def test_neon_peer_without_a_usable_stamp_is_never_reported_in_step(tmp_path, mo
     _stamp(tmp_path, "straylight", now.timestamp() - 600, {"mtime": None, "error": "PermissionError: Operation not permitted"})
     r = vh._neon_peer_copies(now, now.timestamp(), tmp_path)
     assert r["unknown"] == ["straylight"] and "could not read" in r["detail"][0]
+
+
+def test_straylight_holds_no_neon_copy_by_design_and_is_not_compared(tmp_path, monkeypatch):
+    """2026-12-29: Straylight was decoupled from personal OneDrive; its leftover
+    copy, however stale, must not fail the weekly review again."""
+    vh = _load()
+    assert "straylight" in vh.NEON_NO_COPY_HOSTS
+    monkeypatch.setattr(vh.socket, "gethostname", lambda: "ix.local")
+    now = dt.datetime(2026, 12, 29, 8, 30, tzinfo=vh.TZ)
+    stale = dt.datetime(2026, 12, 22, 12, 10, tzinfo=vh.TZ).timestamp()
+    _stamp(tmp_path, "straylight", now.timestamp() - 600, {"mtime": int(stale), "error": None})
+    r = vh._neon_peer_copies(now, now.timestamp(), tmp_path)
+    assert r["behind"] == [] and r["unknown"] == []
+    assert "not compared" in r["detail"][0] and "12-22 12:10" in r["detail"][0]
+    (tmp_path / "straylight.json").unlink()                      # no stamp at all: still not a finding
+    r = vh._neon_peer_copies(now, now.timestamp(), tmp_path)
+    assert r["behind"] == [] and r["unknown"] == [] and "by design" in r["detail"][0]
+
+
+def test_onedrive_neon_run_on_straylight_is_ok_with_or_without_a_leftover_copy(tmp_path, monkeypatch):
+    vh = _load()
+    monkeypatch.setattr(vh.socket, "gethostname", lambda: "Straylight-Refit.local")
+    monkeypatch.setattr(vh, "ix", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not ask Ix")))
+    now = dt.datetime(2026, 12, 29, 8, 30, tzinfo=vh.TZ)
+    monkeypatch.setattr(vh, "NEON", tmp_path / "gone.xlsx")
+    f = vh.check_onedrive_neon(now)
+    assert f.status == "ok" and not f.review and "by design" in f.summary
+    (tmp_path / "left.xlsx").write_text("x")
+    monkeypatch.setattr(vh, "NEON", tmp_path / "left.xlsx")
+    f = vh.check_onedrive_neon(now)
+    assert f.status == "ok" and not f.review and "leftover copy" in f.detail[0]
 
 
 # --- meta-work + skill-prune (2026-11-24, jm-ai-risks risks 4 and 3) ---------

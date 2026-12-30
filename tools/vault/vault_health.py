@@ -962,6 +962,10 @@ def check_perm_sync(now: dt.datetime) -> Finding:
 
 NEON_PEER_MAX_GAP_H = 24      # a peer's copy may trail Ix's by this much
 NEON_STAMP_MAX_AGE_H = 48     # older than this, the peer's stamp says nothing about now
+# Macs that hold no copy of the workbook by design: nothing on them reads one
+# (their scripts fetch Ix's), so a leftover file there is named, never compared.
+# 2026-12-29: Straylight's personal-OneDrive mirror kept falling days behind.
+NEON_NO_COPY_HOSTS = ("straylight",)
 
 
 def _neon_peer_copies(now: dt.datetime, m_ix: float, state_dir: Path | None = None) -> dict:
@@ -974,6 +978,16 @@ def _neon_peer_copies(now: dt.datetime, m_ix: float, state_dir: Path | None = No
     me = socket.gethostname().split(".")[0].lower()
     for host in PERM_SYNC_HOSTS:
         if host == me or me.startswith(host):
+            continue
+        if host in NEON_NO_COPY_HOSTS:
+            left = None
+            try:
+                left = (json.loads(((state_dir or PERM_SYNC_DIR) / f"{host}.json").read_text()).get("neon") or {}).get("mtime")
+            except (OSError, ValueError, AttributeError):
+                pass
+            out["detail"].append(f"{host}: not compared, holds no copy by design" + (
+                f" (a leftover copy from {dt.datetime.fromtimestamp(float(left), TZ):%m-%d %H:%M} is still on its disk; nothing reads it)"
+                if left is not None else ""))
             continue
         try:
             data = json.loads(((state_dir or PERM_SYNC_DIR) / f"{host}.json").read_text())
@@ -1006,6 +1020,12 @@ def check_onedrive_neon(now: dt.datetime) -> Finding:
     def mtime_local():
         return NEON.stat().st_mtime if NEON.exists() else None
     m_here = mtime_local()
+    me = socket.gethostname().split(".")[0].lower()
+    if any(me.startswith(h) for h in NEON_NO_COPY_HOSTS):
+        left = (f"; a leftover copy from {dt.datetime.fromtimestamp(m_here, TZ):%m-%d %H:%M} is still on disk, nothing reads it"
+                if m_here is not None else "")
+        return Finding("onedrive-neon", "ok", "this Mac holds no copy by design",
+                       [f"{me}: not compared{left}"])
     if m_here is None:
         return Finding("onedrive-neon", "fail", "Neon workbook not found in OneDrive on this host", review=True)
     age_h = (now.timestamp() - m_here) / 3600
@@ -1768,7 +1788,7 @@ CHECK_WHAT = {
     "github-contrib": "What GitHub holds and credits for ~/i446-monorepo and ~/vault: the pushed branch under 24h old, commits attributed to the account, nothing stranded off the default branch for over a week, at least half of the week's default-branch commits credited, a contribution on each of the last 7 days, and a week total at least half the prior 4-week average.",
     "skills-backup": "~/.claude/skills on Ix has a git auto-commit within 24h (cron runs every 10 min).",
     "perm-sync": "Both Ix and Straylight ran the hourly Claude permission-allowlist sync within 48h (state files in i446-monorepo/scripts/.perm-sync).",
-    "onedrive-neon": "Ix's Neon workbook was modified within 3 days, and every other Mac's copy (from its hourly stamp) is within 24h of it or absent. A Mac with no usable stamp is reported as not compared, never as in step.",
+    "onedrive-neon": "Ix's Neon workbook was modified within 3 days, and every other Mac's copy (from its hourly stamp) is within 24h of it or absent. A Mac with no usable stamp is reported as not compared, never as in step. Straylight holds no copy by design (2026-12-29) and is not compared.",
     "time-machine": "A Time Machine destination is configured and the latest backup is at most 2 days old (Ix; Straylight is exempt).",
     "ix-cron": "Ix's live crontab matches the committed config/ix.crontab.",
     "launchd": "Ix's com.jm.* launch agents: any that is stopped with a non-zero last exit code (a job failing on every run).",
