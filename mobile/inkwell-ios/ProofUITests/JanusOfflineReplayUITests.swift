@@ -141,6 +141,7 @@ final class JanusOfflineReplayUITests: XCTestCase {
         XCTAssertTrue(text("▶ milk").waitForExistence(timeout: 10), "the kept copy of the day is on screen")
         type("juice 0200-0215")
         XCTAssertTrue(wait(10) { self.title.contains("⇡1") }, "juice queued: \(title)")
+        sleep(62)                                 // times are HH:MM: a stop in milk's own first minute is refused ("end must be after start")
         app.buttons["checkmark.circle.fill"].tap()
         XCTAssertTrue(wait(10) { self.title.contains("⇡2") }, "stopping the server's timer offline is queued: \(title)")
         XCTAssertFalse(app.buttons["checkmark.circle.fill"].waitForExistence(timeout: 2), "and the timer card is gone")
