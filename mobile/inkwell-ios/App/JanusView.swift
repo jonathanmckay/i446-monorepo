@@ -564,6 +564,7 @@ struct EditSheet: View {
     @State private var codes: [String] = []
     @State private var tags: [String] = []
     @State private var newTag = ""
+    @FocusState private var tagFocused: Bool
 
     private func addTag(_ raw: String) {
         tags = TagEdit.adding(raw, to: tags)
@@ -609,8 +610,10 @@ struct EditSheet: View {
                     .onChange(of: newTag) { _, v in
                         if let last = v.last, last == " " || last == "," || last == "，" { addTag(v) }
                     }
+                    .focused($tagFocused)
                     .accessibilityIdentifier("tag-add-field")
             }
+            .id("tag-box")
             let picks = TagEdit.suggestions(current: tags, rows: dayRows)
             if !picks.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -658,6 +661,7 @@ struct EditSheet: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             Form {
                 TextField("description", text: $desc)
                 TextField("start HH:MM", text: $start)
@@ -676,6 +680,16 @@ struct EditSheet: View {
                     Button("split ▲ (keep top)") { onSplit("top"); dismiss() }
                     Button("split ▼ (keep bottom)") { onSplit("bottom"); dismiss() }
                 }
+            }
+            // The tag box sits low on the sheet: once the keyboard is up,
+            // bring it (and the picks under it) above the key row.
+            .onChange(of: tagFocused) { _, on in
+                guard on else { return }
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    withAnimation { proxy.scrollTo("tag-box", anchor: .center) }
+                }
+            }
             }
             .font(Theme.mono)
             .navigationTitle("edit \(row.start)–\(row.end)")

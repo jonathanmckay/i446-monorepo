@@ -136,6 +136,8 @@ final class JanusTagsUITests: XCTestCase {
         shot("ios-6-colours-empty")
         // Type a project code as a tag, then a free tag with a space: both become chips in the same box.
         field.tap(); field.typeText("m5x2 deep ")
+        // Focused, the box is scrolled clear of the keyboard and its key row.
+        XCTAssertLessThan(field.frame.maxY, app.keyboards.firstMatch.frame.minY - 44, "the add field is above the keyboard's key row")
         assertFill(app.buttons["tag-chip-m5x2"], "#d50032", "tag m5x2, a project code")
         XCTAssertTrue(app.buttons["tag-chip-deep"].exists, "a space commits the typed tag")
         XCTAssertEqual(field.placeholderValue, "add tag", "with tags, the same field just says add tag")
