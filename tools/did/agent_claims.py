@@ -31,6 +31,8 @@ Usage:
   agent_claims.py regrab          UserPromptSubmit: a follow-up in the thread that ✅'d a task
                                   claims it back (see "regrab" below)
   agent_claims.py release         hand this session's task back (stays at the top of dtd, 🕐)
+  agent_claims.py waiting <query> ONE task is stopped on JM (a decision, a credential, a step
+                                  only he can take): 🕐 on that row, other claims kept
   agent_claims.py list            JSON of claims (+ derived working flag)
   agent_claims.py note            Stop hook: post a two-sentence 😈 summary of the turn
                                   as a Todoist comment on each task the session holds
@@ -157,6 +159,31 @@ def mark_done(session: str, ids: list[str] | None = None, root: Path = CLAIMS_DI
     except OSError:
         old = []
     _write(pend, "".join(i + "\n" for i in dict.fromkeys(old + list(targets))))
+    return targets
+
+
+def mark_waiting(session: str, ids: list[str], root: Path = CLAIMS_DIR,
+                 now: float | None = None) -> list[str]:
+    """The agent has stopped on JM (2026-12-29: "if the agent reaches a
+    stopping point or where it needs my input there should be an emoji for
+    that"): a decision, a credential, a step only he can take. State
+    'released', the one dtd already draws as 🕐, for the named tasks only;
+    the session keeps its other claims, which `release` would hand back too.
+    The id leaves the session index so later turns' hooks don't flip it back
+    to working, and it is queued for this turn's note, which should say what
+    is needed from him. A later `claim --also <id>` takes it back."""
+    mine = held(session, root)
+    targets = [t for t in ids if (root / f"{t}.json").exists()]
+    for tid in targets:
+        set_state(tid, "released", now, root)
+    _set_held(session, [i for i in mine if i not in targets], root)
+    if targets:
+        pend = root / "by-session" / f"{session}.note"
+        try:
+            old = pend.read_text().split()
+        except OSError:
+            old = []
+        _write(pend, "".join(i + "\n" for i in dict.fromkeys(old + targets)))
     return targets
 
 
@@ -1562,6 +1589,23 @@ def main(argv: list[str]) -> int:
         push()
         print(json.dumps({"ok": True, "done": done}))
         return 0
+    if cmd == "waiting":
+        if not rest:
+            print(json.dumps({"ok": False, "error": "usage: waiting <task id | query> (one task; `release` hands back all)"}))
+            return 1
+        if rest in load():
+            ids = [rest]
+        else:
+            df = _did()
+            c = candidates(rest, all_tasks(df.load_task_queue()), df)
+            if len(c) != 1:
+                print(json.dumps({"ok": False, "error": f"{len(c)} tasks match {rest!r}"}, ensure_ascii=False))
+                return 2
+            ids = [str(c[0]["id"])]
+        waiting = mark_waiting(session, ids)
+        push()
+        print(json.dumps({"ok": bool(waiting), "waiting": waiting}))
+        return 0 if waiting else 2
     if cmd == "new" and rest:
         rec = claim(new_task(rest), session)
         push()

@@ -116,6 +116,23 @@ the Stop hook posts a two-sentence first-person summary of the turn as a
 that say concretely what changed and where it stands; that text is the
 summary's main source.
 
+## When you are stopped on JM (2026-12-29)
+
+A claimed task that cannot move until JM acts (a decision only he can make, a
+credential, a step in a browser or on a device) is marked waiting, so its dtd
+row shows 🕐 and not the working 😈:
+
+```bash
+python3 ~/i446-monorepo/tools/did/agent_claims.py waiting <task id>
+```
+
+One task at a time; the session keeps its other claims (`release` hands back
+all of them). Run it in the turn that asks him, and end that turn with what
+is needed from him: the turn note on the card is built from it. Waiting on
+your own work (a deploy you will run, a subagent still building) is not
+waiting on JM: leave those 😈. When his answer arrives, take the task back
+with `agent_claims.py claim --also <task id>`.
+
 ## When you think the claimed work is done (2026-10-22)
 
 As soon as you (or a subagent you launched) believe a claimed task is finished,

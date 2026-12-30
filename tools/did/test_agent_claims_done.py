@@ -238,3 +238,18 @@ def test_prompt_after_fin_voids_the_exit_request_and_the_tab_marker(tmp_path):
     _sh(tmp_path, "working", {"session_id": "S1", "prompt": "one more thing"})
     assert not (root / "by-session/S1.exit").exists()
     assert not (fin / "cc-mine").exists() and (fin / "cc-other").exists()
+
+
+def test_waiting_marks_one_task_and_keeps_the_rest(tmp_path):
+    """2026-12-29: stopped on JM for one task of several; 🕐 on that row only."""
+    ac.claim({"id": "a", "content": "A"}, "S", tmp_path)
+    ac.claim({"id": "b", "content": "B"}, "S", tmp_path, also=True)
+    assert ac.mark_waiting("S", ["a"], tmp_path) == ["a"]
+    claims = ac.load(tmp_path)
+    assert claims["a"]["state"] == "released" and not claims["a"]["done"] and not claims["a"]["working"]
+    assert claims["b"]["state"] != "released"
+    assert ac.held("S", tmp_path) == ["b"]
+    assert (tmp_path / "by-session" / "S.note").read_text().split() == ["a"]     # this turn's note says what is needed
+    assert ac.mark_waiting("S", ["nope"], tmp_path) == []                         # no record: nothing invented
+    ac.claim({"id": "a", "content": "A"}, "S", tmp_path, also=True)              # his answer came: take it back
+    assert ac.load(tmp_path)["a"]["state"] != "released" and ac.held("S", tmp_path) == ["b", "a"]

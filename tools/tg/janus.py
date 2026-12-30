@@ -2565,7 +2565,9 @@ def _note_error(msg: str, label: str = "janus error", blame: bool = True, hourly
 def flash(msg: str, secs: float = 4.0, style: str = ""):
     if _FLASH_FAIL.search(msg or ""):
         JE.emit("outcome", "error", (), msg)
-        if not _transient_network_poll(msg):
+        # A rule refusal is the tool working, not a bug to file (2026-12-29:
+        # each untagged 中文 was landing in new-notes as a "janus error").
+        if not _transient_network_poll(msg) and janus_done.ZHONGWEN_KID_ERROR not in (msg or ""):
             _note_error(msg)
         secs = max(secs, ERROR_FLASH_SECS)
     elif "cancel" in (msg or "").lower():
@@ -10538,7 +10540,12 @@ async def _sigusr1_refresh(quiet: bool = False, base: int | None = None):
     await asyncio.to_thread(fetch_short_names)  # /did may have rewritten the cache
     # If entry count grew (task completed → new entry, or timer stopped),
     # flash purple as a prayer/mindfulness prompt
-    if not quiet and (len(STATE.entries) != old_count or STATE.current is None):
+    # An error still on the footer outranks the prompt: with no timer running
+    # the ☀️ replaced "err: 中文 needs a kid tag ..." within a second (tmux,
+    # 2026-12-29), so a refused command looked like nothing had happened.
+    _err_showing = (time.monotonic() < STATE.flash_until
+                    and bool(_FLASH_FAIL.search(STATE.flash or "")))
+    if not quiet and not _err_showing and (len(STATE.entries) != old_count or STATE.current is None):
         flash("☀️", 6.0, style="bold fg:#aa00ff")
     app.invalidate()
     _bg_fetch(app, fetch_points)  # slowest, repaints itself when done

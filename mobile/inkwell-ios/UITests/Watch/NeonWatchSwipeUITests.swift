@@ -72,7 +72,8 @@ final class NeonWatchSwipeUITests: XCTestCase {
         app.launch()
         // Setup taps, all before any swipe: the first-launch notification
         // prompt, then the home row that opens the ritual list.
-        let home = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "-1n")).firstMatch
+        // Any element type: on watchOS 27 the home row is one button with no text child.
+        let home = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "-1n")).firstMatch
         if !home.waitForExistence(timeout: 15) {
             for label in ["Allow", "Don’t Allow", "Don't Allow"] {
                 let b = XCUIApplication(bundleIdentifier: "com.apple.Carousel").buttons[label]

@@ -117,12 +117,18 @@ final class NeonWatchVoiceUITests: XCTestCase {
     func test2_goalsForTheCurrentBlockFromTheFootMic() {
         let said = "finish the reorg draft, call the tenant about renewal"
         open(saying: said)
+        XCTAssertTrue(labelled("-1t").waitForExistence(timeout: 15), "the ritual list")
         let mic = labelled("goals")
-        XCTAssertTrue(mic.waitForExistence(timeout: 15), "the goals mic at the foot of the list")
+        for _ in 0..<4 where !mic.exists {                    // the foot of the list is below the fold
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)))
+        }
+        shot("3a-foot-mic")
+        XCTAssertTrue(mic.waitForExistence(timeout: 5), "the goals mic at the foot of the list")
         mic.tap()
         let line = element("label ENDSWITH %@", ": 2 goals set")
         XCTAssertTrue(line.waitForExistence(timeout: 20), "the watch shows \"<block>: 2 goals set\"")
-        shot("3-goal-confirmation")
+        shot("3b-goal-confirmation")
 
         let s = state()
         XCTAssertEqual((s["goals"] as? [[String: Any]])?.compactMap { $0["text"] as? String }, [said])
