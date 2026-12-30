@@ -269,6 +269,10 @@ do {
     eq(Bodies.fill(desc: "nap", start: "13:00", end: "")["end"] as? String, "", "fill open end")
     check(Bodies.fill(desc: "nap", start: "13:00", end: "")["project"] == nil, "fill omits empty project")
     eq(Bodies.fill(desc: "nap", start: "13:00", end: "", project: "hcb")["project"] as? String, "hcb", "fill carries project")
+    eq(Bodies.kidTag(id: "9", kid: "xk20")["kid"] as? String, "xk20", "kid-tag carries the kid")
+    check(Bodies.kidTag(id: "9", kid: "xk20")["dismiss"] == nil, "kid-tag with a kid is not a dismissal")
+    eq(Bodies.kidTag(id: "9", kid: nil)["dismiss"] as? Bool, true, "kid-tag nil = dismissed")
+    eq(Bodies.kidTag(id: "9", kid: nil)["id"] as? String, "9", "kid-tag dismissal names the entry")
     // Event delete hides from janus only (2026-11-12: "swipe left should hide from janis only").
     let del = Bodies.deleteEvent(tl.rows[4])
     eq(del["hide_only"] as? Bool, true, "delete-event body carries hide_only")
@@ -410,7 +414,7 @@ do {
     check(pend.isPending && !pend.isLocal && !r.isPending, "optimistic start row is pending, not local")
 
     check(Outbox.isOffline("offline") && Outbox.isOffline("unreachable (tailnet down?)"), "offline errors queue")
-    check(!Outbox.isOffline("timed out") && !Outbox.isOffline("HTTP 500"), "timeouts/server errors don't queue")
+    check(!Outbox.isOffline("timed out") && !Outbox.isOffline("HTTP 500"), "timeouts/server errors are not \"offline\"")
     let ob = Outbox("corecheck"); ob.clear()
     ob.enqueue(url: "http://x/api/done", body: ["id": "1"], label: "done a")
     ob.enqueue(url: "http://x/api/done", body: ["id": "2"], label: "done b")
@@ -824,6 +828,184 @@ do {
     let para = ReadsExcerpt.cut(word(50) + "\n" + word(49) + "\n" + word(100))
     check(para.cut && para.text.contains("\n") && !para.text.hasSuffix("\n…"), "paragraph break kept")
     eq(ReadsExcerpt.cut("").text, "", "empty")
+}
+
+// Replay of an idempotent queue (janus, 2026-12-29 airplane mode): a stub
+// server that does each client_id once, with scripted faults per attempt.
+// "lost" = the write is done, then the answer never arrives (a timeout);
+// "cut" = the connection drops before the server sees it; "502" = a gateway
+// page; "500" = a crash page; "refuse" = the server's own ok:false.
+final class FaultNet: URLProtocol {
+    static var script: [String] = []            // one fault per request, then "ok"
+    static var done: [String: String] = [:]     // client_id → desc, what the server holds
+    static var created: [String] = []           // every entry the server made
+    static var attempts: [(desc: String, cid: String)] = []
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        var data = request.httpBody
+        if data == nil, let s = request.httpBodyStream {
+            s.open(); var d = Data(); var buf = [UInt8](repeating: 0, count: 4096)
+            while s.hasBytesAvailable { let n = s.read(&buf, maxLength: buf.count); if n <= 0 { break }; d.append(buf, count: n) }
+            s.close(); data = d
+        }
+        let body = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let desc = body["desc"] as? String ?? "", cid = body["client_id"] as? String ?? ""
+        FaultNet.attempts.append((desc, cid))
+        let fault = FaultNet.script.isEmpty ? "ok" : FaultNet.script.removeFirst()
+        func fail(_ code: Int) { client?.urlProtocol(self, didFailWithError: NSError(domain: NSURLErrorDomain, code: code)) }
+        func reply(_ status: Int, _ text: String) {
+            let resp = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: resp, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: text.data(using: .utf8)!)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        func apply() { if cid.isEmpty || FaultNet.done[cid] == nil { FaultNet.created.append(desc); if !cid.isEmpty { FaultNet.done[cid] = desc } } }
+        switch fault {
+        case "cut": fail(NSURLErrorNetworkConnectionLost)
+        case "lost": apply(); fail(NSURLErrorTimedOut)
+        case "502": reply(502, "<html>Bad Gateway</html>")
+        case "500": reply(500, "<html>Internal Server Error</html>")
+        case "refuse": reply(200, #"{"ok":false,"error":"overlaps a logged entry"}"#)
+        case "busy": reply(503, #"{"ok":false,"retry":true,"error":"still running, retry"}"#)
+        default: apply(); reply(200, #"{"ok":true}"#)
+        }
+    }
+    override func stopLoading() {}
+}
+
+do {
+    let cfg = URLSessionConfiguration.ephemeral
+    cfg.protocolClasses = [FaultNet.self]
+    let api = Api(configuration: cfg)
+    typealias Run = (sent: Int, rejected: [String], refs: [String])
+    func flush(_ ob: Outbox) -> Run {
+        let sema = DispatchSemaphore(value: 0)
+        var r: Run = (0, [], [])
+        Task { r = await ob.flush(api); sema.signal() }
+        sema.wait()
+        return r
+    }
+    func count(_ d: String) -> Int { FaultNet.created.filter { $0 == d }.count }
+    let ob = Outbox("corecheck-idem", idempotent: true); ob.clear()
+    for d in ["juice", "soda", "tea"] {
+        ob.enqueue(url: "http://ix/api/fill", body: ["desc": d, "start": "02:00", "end": "02:15"], label: "fill \(d)")
+    }
+    // juice: done, answer lost. The item must stay, and nothing behind it goes.
+    FaultNet.script = ["lost"]
+    var r = flush(ob)
+    eq(r.sent, 0, "answer lost: not counted as sent"); eq(ob.count, 3, "answer lost: the item is kept")
+    check(r.rejected.isEmpty, "answer lost: not reported as refused")
+    eq(count("juice"), 1, "the server did juice once")
+    // Replay: juice again (same id → the server does nothing new), then soda
+    // is cut before the server sees it: kept, tea not attempted.
+    FaultNet.script = ["ok", "cut"]
+    r = flush(ob)
+    eq(r.sent, 1, "juice confirmed on replay"); eq(ob.count, 2, "connection cut: soda is kept")
+    check(r.rejected.isEmpty, "connection cut: not reported as refused")
+    eq(count("juice"), 1, "timeout then replay: still one juice")
+    eq(count("soda"), 0, "soda has not landed yet")
+    // A gateway page, then the server saying "still running": both keep it.
+    FaultNet.script = ["502"]; r = flush(ob); eq(ob.count, 2, "502 page keeps the item")
+    FaultNet.script = ["busy"]; r = flush(ob); eq(ob.count, 2, "retry:true keeps the item")
+    check(r.rejected.isEmpty, "neither is a refusal")
+    r = flush(ob)
+    eq(r.sent, 2, "soda and tea land"); eq(ob.count, 0, "queue empty")
+    eq([count("juice"), count("soda"), count("tea")], [1, 1, 1], "exactly one entry each, none lost")
+    let ids = Dictionary(grouping: FaultNet.attempts, by: \.desc).mapValues { Set($0.map(\.cid)) }
+    check(ids.values.allSatisfy { $0.count == 1 && !($0.first ?? "").isEmpty }, "every attempt of one write carries the same client_id")
+    eq(FaultNet.attempts.filter { $0.desc == "juice" }.count, 2, "juice was sent twice")
+    eq(FaultNet.attempts.filter { $0.desc == "soda" }.count, 4, "soda was sent four times")
+
+    // The server's own refusal drops the item and reports it; the next goes on.
+    ob.enqueue(url: "http://ix/api/fill", body: ["desc": "bad"], label: "fill bad")
+    ob.enqueue(url: "http://ix/api/fill", body: ["desc": "good"], label: "fill good")
+    FaultNet.script = ["refuse"]
+    r = flush(ob)
+    eq(r.rejected, ["fill bad: overlaps a logged entry"], "a JSON refusal is dropped and reported")
+    eq(r.sent, 1, "the item behind it is sent"); eq(ob.count, 0, "queue empty after a refusal")
+    // A crash page five times running: dropped then, so the queue is not held forever.
+    ob.enqueue(url: "http://ix/api/fill", body: ["desc": "poison"], label: "fill poison")
+    for i in 1..<Outbox.maxBlindTries {
+        FaultNet.script = ["500"]; r = flush(ob)
+        eq(ob.count, 1, "crash page \(i): kept"); check(r.rejected.isEmpty, "crash page \(i): not yet reported")
+    }
+    FaultNet.script = ["500"]; r = flush(ob)
+    eq(ob.count, 0, "fifth crash page: dropped"); eq(r.rejected.count, 1, "and reported")
+    // The direct attempt's id is the queued retry's id.
+    let cid = UUID()
+    ob.enqueue(url: "http://ix/api/fill", body: ["desc": "same"], label: "fill same", id: cid)
+    FaultNet.script = []; _ = flush(ob)
+    eq(FaultNet.attempts.last?.cid, cid.uuidString, "enqueue(id:) keeps the caller's client_id")
+    ob.clear()
+
+    // A queue that is not idempotent (dtd) keeps its old rule and sends no id.
+    let old = Outbox("corecheck-plain"); old.clear()
+    old.enqueue(url: "http://ix/api/done", body: ["desc": "plain"], label: "done plain")
+    FaultNet.script = ["cut"]; r = flush(old)
+    eq(old.count, 0, "plain queue: a cut connection still drops, as before")
+    old.enqueue(url: "http://ix/api/done", body: ["desc": "plain2"], label: "done plain2")
+    FaultNet.script = ["lost"]; r = flush(old); eq(old.count, 1, "plain queue: a timeout still keeps")
+    FaultNet.script = []; r = flush(old)
+    eq(FaultNet.attempts.last?.cid, "", "plain queue sends no client_id")
+    old.clear()
+
+    if case .unknown(_, let st) = Api.verdict(data: Data("<html>".utf8), status: 502) { eq(st, 502, "non-JSON → unknown") } else { check(false, "non-JSON → unknown") }
+    if case .refused(let m) = Api.verdict(data: Data(#"{"ok":false,"error":"no"}"#.utf8), status: 400) { eq(m, "no", "ok:false → refused") } else { check(false, "ok:false → refused") }
+    if case .unknown = Api.verdict(data: Data(#"{"ok":false,"retry":true,"error":"x"}"#.utf8), status: 503) {} else { check(false, "retry:true → unknown") }
+    if case .ok = Api.verdict(data: Data(#"{"ok":true}"#.utf8), status: 200) {} else { check(false, "ok → ok") }
+}
+
+// An edit shows at once and a later offline stop carries it (2026-12-29).
+do {
+    var a = TimelineRow(type: "entry"); a.id = "201"; a.desc = "write memo"; a.project = "i9"; a.start = "15:00"; a.end = "now"; a.running = true
+    var b = TimelineRow(type: "entry"); b.id = "102"; b.desc = "email"; b.start = "14:00"; b.end = "15:00"
+    let e = OptimisticEdit.edited(id: "201", desc: "write memo v2", start: "1455", end: "", project: "m5x2", tags: nil, chips: [])
+    let out = e.apply([b, a])
+    eq(out[1].desc, "write memo v2", "edited: description"); eq(out[1].start, "14:55", "edited: start, colon restored")
+    eq(out[1].project, "m5x2", "edited: project"); check(out[1].running, "edited: no end typed, still running")
+    check(out[0] == b, "edited: other rows untouched"); check(e.apply(out) == out, "edited: applying twice changes nothing")
+    let stop = OptimisticEdit.edited(id: "201", desc: "", start: "", end: "15:30", project: "", tags: nil, chips: []).apply(out)
+    check(!stop[1].running && stop[1].end == "15:30" && stop[1].desc == "write memo v2", "edited: an end stops the running entry, blanks keep")
+}
+
+// When janus goes offline (2026-12-29): no usable internet alone is enough;
+// over 80 mph it probes sooner and needs two good probes to come back.
+do {
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    var g = AirplaneGate()
+    check(!g.offline, "starts online")
+    check(g.probe(reachable: false, at: t0) && g.offline, "one failed probe, no speed at all: offline")
+    eq(g.probeInterval(at: t0), 15, "offline, slow: look again in 15 s")
+    check(g.probe(reachable: true, at: t0) && !g.offline, "slow: one good probe is enough to return")
+    eq(g.probeInterval(at: t0), 20, "online, slow: probe every 20 s"); eq(g.probeTimeout(at: t0), 4, "4 s to answer")
+
+    g.speed(40, at: t0)                                  // 89 mph, one fix
+    check(!g.fast(at: t0), "one fast fix is not enough")
+    g.speed(250, at: t0.addingTimeInterval(1))           // 559 mph
+    check(g.fast(at: t0.addingTimeInterval(1)), "two fixes over 80 mph: fast")
+    check(AirplaneGate.fastMps > 35.7 && AirplaneGate.fastMps < 35.8, "80 mph = 35.76 m/s")
+    check(!g.offline, "speed with working internet is not offline")
+    eq(g.probeInterval(at: t0.addingTimeInterval(2)), 10, "fast: probe every 10 s"); eq(g.probeTimeout(at: t0.addingTimeInterval(2)), 2, "fast: 2 s to answer")
+    g.probe(reachable: false, at: t0.addingTimeInterval(10))
+    check(g.offline, "fast + no internet: offline")
+    eq(g.probeInterval(at: t0.addingTimeInterval(10)), 60, "fast and offline: look again once a minute")
+    check(!g.probe(reachable: true, at: t0.addingTimeInterval(70)) && g.offline, "fast: one good probe does not end it")
+    g.probe(reachable: false, at: t0.addingTimeInterval(130))
+    g.probe(reachable: true, at: t0.addingTimeInterval(190))
+    check(g.offline, "fast: good, bad, good is still offline")
+    check(g.probe(reachable: true, at: t0.addingTimeInterval(250)) && !g.offline, "fast: two good probes in a row end it")
+    g.speed(-1, at: t0.addingTimeInterval(300))
+    check(g.fast(at: t0.addingTimeInterval(300)), "a fix with no speed changes nothing")
+    check(!g.fast(at: t0.addingTimeInterval(1 + AirplaneGate.fastHold + 1)), "no fast fix for 15 min: no longer fast")
+    g.speed(250, at: t0.addingTimeInterval(400)); g.speed(3, at: t0.addingTimeInterval(401))
+    check(!g.fast(at: t0.addingTimeInterval(401)), "a slow fix ends fast at once")
+
+    var f = AirplaneGate(); f.forced = true
+    check(f.offline, "forced: offline"); f.probe(reachable: true, at: t0); check(f.offline, "forced: a good probe does not lift it")
+    var p = AirplaneGate(); p.pathUp = false
+    check(p.offline, "no iOS path: offline"); p.pathUp = true; check(!p.offline, "path back: online")
+    check(AirplaneGate(unreachable: true).offline, "restored offline across a relaunch")
 }
 
 if failures == 0 { print("CoreCheck: all checks passed") } else { print("CoreCheck: \(failures) failure(s)"); exit(1) }

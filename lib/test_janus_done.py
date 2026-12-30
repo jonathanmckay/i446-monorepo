@@ -141,7 +141,11 @@ def test_did_points_prices_the_ontime_cell():
 
 def test_zhongwen_needs_theo_or_ren():
     """JM 2026-12-28: "we should make it so that 中文 requires a tag of xk20,
-    xk22". Tag or project code, either kid; nothing else satisfies it."""
+    xk22". Tag or project code, either kid; nothing else satisfies it. Since
+    2026-12-29 a miss is a warning and a question, not a refusal."""
+    assert jd.zhongwen_kid_from_answer("20") == "xk20" and jd.zhongwen_kid_from_answer("Ren") == "xk22"
+    assert jd.zhongwen_kid_from_answer("26") is None and jd.zhongwen_kid_from_answer("lego") is None
+    assert jd.ZHONGWEN_MARK_RE.search(f"Started: 中文 [id:5] {jd.ZHONGWEN_MARK} [kid:5]").group(1) == "5"
     assert jd.zhongwen_missing_kid("中文", "xk87", [])
     assert jd.zhongwen_missing_kid("中文", "", None)
     assert jd.zhongwen_missing_kid("中文 (30) [5]", "xk87", ["-1"])

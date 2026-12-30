@@ -362,6 +362,7 @@ async def ticker_skill_results(app):
 async def ticker_self_restart(app):
     while True:
         await asyncio.sleep(STALE_RESTART_POLL_S)
+        janus_done.zhongwen_sweep()  # an unanswered 中文 "which kid?" becomes its new-notes line
         if _should_self_restart(_code_is_stale(), time.monotonic(),
                                 input_text=input_buffer.text,
                                 edit_target=STATE.edit_target,
@@ -779,6 +780,9 @@ class State:
         # point value (blank = 0) and completes the /done. Consumed first,
         # same chokepoint discipline as edit_target/split_target.
         self.done_target: dict | None = None
+        # An untagged 中文 was just created and the footer asks which kid
+        # (2026-12-29): {"id": Toggl entry id}. The next Enter answers it.
+        self.kid_tag_target: dict | None = None
         # True only while ⌥↵ replays a TYPED command through the Enter
         # path: every completed range goes to did-fast (Toggl entry +
         # points in one shot) instead of tg-fast (2026-10-12).
@@ -2565,9 +2569,7 @@ def _note_error(msg: str, label: str = "janus error", blame: bool = True, hourly
 def flash(msg: str, secs: float = 4.0, style: str = ""):
     if _FLASH_FAIL.search(msg or ""):
         JE.emit("outcome", "error", (), msg)
-        # A rule refusal is the tool working, not a bug to file (2026-12-29:
-        # each untagged 中文 was landing in new-notes as a "janus error").
-        if not _transient_network_poll(msg) and janus_done.ZHONGWEN_KID_ERROR not in (msg or ""):
+        if not _transient_network_poll(msg):
             _note_error(msg)
         secs = max(secs, ERROR_FLASH_SECS)
     elif "cancel" in (msg or "").lower():
@@ -2590,7 +2592,8 @@ def ask(msg: str) -> None:
 def _ask_armed() -> bool:
     """True while some input-consuming target is waiting on the ❯ box."""
     return any(t is not None for t in (STATE.done_target, STATE.points_edit_target,
-                                       STATE.split_target, STATE.edit_target))
+                                       STATE.split_target, STATE.edit_target,
+                                       STATE.kid_tag_target))
 
 
 def pending_ask() -> str:
@@ -6791,7 +6794,7 @@ def create_todo_task(content: str) -> str:
         return f"todo err: {e}"
 
 
-def run_tg_fast(text: str) -> str:
+def run_tg_fast(text: str, kid_dialog: bool = False) -> str:
     """A single tg-fast.py call can make several Toggl API requests in
     sequence (e.g. a range create: trim_range's get_entries + the create
     itself; a backdate: current + stop + trim + start). Every request goes
@@ -6801,12 +6804,17 @@ def run_tg_fast(text: str) -> str:
     post-429 cooldown, with no bug in tg-fast.py itself. 15s was too tight
     and killed the subprocess mid-transaction (2026-08-07: a comma-delimited
     range create timed out and errored, same failure mode did-fast.py's own
-    longer timeout already exists to avoid — see run_did_fast)."""
+    longer timeout already exists to avoid — see run_did_fast).
+
+    `kid_dialog`: the caller asks "which kid?" for an untagged 中文, so
+    tg-fast marks its line (janus_done.ZHONGWEN_MARK) and holds the new-notes
+    warning for the answer instead of writing it at once."""
     try:
         proc = subprocess.run(
             ["python3", TG_FAST, text],
             capture_output=True, text=True, timeout=30,
             stdin=subprocess.DEVNULL,
+            env={**os.environ, "JM_KID_DIALOG": "1"} if kid_dialog else None,
         )
         out = (proc.stdout or proc.stderr or "").strip().splitlines()
         return out[-1] if out else "(no output)"
@@ -8224,8 +8232,59 @@ def _sel_ids() -> list:
     return list(item.get("entry_ids") or ([item["id"]] if item.get("id") else []))
 
 
+def _ask_zhongwen_kid(entry_ids) -> None:
+    """tg-fast created a 中文 with no kid tag (JM 2026-12-29: a warning with a
+    dismissable question, not a refusal). The entry exists either way; the
+    footer asks which kid and the next Enter answers (_answer_zhongwen_kid).
+    When the ❯ box is busy (another question armed, text typed while tg-fast
+    ran) nothing is asked: the hold tg-fast left runs out and the warning
+    lands in new-notes (janus_done.zhongwen_sweep). One question at a time."""
+    if not entry_ids or _ask_armed() or input_buffer.text.strip():
+        return
+    STATE.kid_tag_target = {"id": entry_ids[0]}
+    ask(f"{janus_done.ZHONGWEN_KID_PROMPT} · ⏎ or Esc = leave it untagged")
+
+
+def _dismiss_zhongwen_kid() -> None:
+    kt, STATE.kid_tag_target = STATE.kid_tag_target, None
+    STATE.pending_ask = ""
+    if kt:
+        janus_done.zhongwen_dismiss(kt["id"])
+
+
+def _answer_zhongwen_kid(event) -> bool:
+    """Enter while the 中文 question is up. True = the Enter was the answer.
+    A kid tags the entry; an empty line dismisses; anything else dismisses
+    too and is then run as the command it is (False)."""
+    text = input_buffer.text.strip()
+    kid = janus_done.zhongwen_kid_from_answer(text)
+    if not kid:
+        _dismiss_zhongwen_kid()
+        if text:
+            return False
+        flash("中文 left untagged · noted in new-notes", 5.0)
+        return True
+    kt, STATE.kid_tag_target = STATE.kid_tag_target, None
+    STATE.pending_ask = ""
+    input_buffer.reset()
+    app = event.app
+
+    async def _tag():
+        _ok, line = await asyncio.to_thread(janus_done.zhongwen_tag, kt["id"], kid, toggl_api)
+        flash(line, 5.0)
+        await asyncio.to_thread(fetch_current)
+        await asyncio.to_thread(fetch_today, True)
+        app.invalidate()
+    app.create_background_task(_guarded(app, _tag(), quiet=True))
+    return True
+
+
 @kb.add("enter")
 def _on_enter(event):
+    if STATE.kid_tag_target is not None:
+        JE.emit("action", "kid_tag", [STATE.kid_tag_target.get("id")], input_buffer.text.strip())
+        if _answer_zhongwen_kid(event):
+            return
     _t = input_buffer.text.strip()
     if STATE.done_target is not None:
         JE.emit("action", "done_points", (), _t)
@@ -8980,13 +9039,18 @@ def _on_enter(event):
 
     async def _run_and_refresh():
         results = []
+        kid_ids = []
         for cmd, is_did in resolved_pairs:
             runner = run_did_fast if is_did else run_tg_fast
-            results.append(await asyncio.to_thread(runner, cmd))
+            # tg-fast is told janus asks "which kid?" for an untagged 中文.
+            out = await asyncio.to_thread(runner, cmd, *(() if is_did else (True,)))
+            kid_ids += janus_done.ZHONGWEN_MARK_RE.findall(out)
+            results.append(janus_done.ZHONGWEN_MARK_RE.sub("", out))
             if is_did and _LAST_AGENT_NEEDED:
                 _file_intent_alert(cmd, _LAST_AGENT_NEEDED)
             event.app.invalidate()
         flash(" | ".join(results) if len(results) > 1 else results[0], 6.0)
+        _ask_zhongwen_kid(kid_ids)
         event.app.invalidate()
         if any(d for _, d in resolved_pairs):
             # did-fast's own Excel write + Toggl create has already landed
@@ -9011,14 +9075,6 @@ def _on_enter(event):
         elif not re.search(r"\d{3,4}", bare):
             desc = " ".join(w for w in bare.split()
                             if not w.startswith("@") and not re.fullmatch(r"[+\[(]\d+[\])]?", w))
-            # 中文 with no #xk20 / #xk22: tg-fast refuses it (lib/janus_done,
-            # 2026-12-29), so no timer is painted for the 20s optimistic hold.
-            _words = bare.split()
-            if janus_done.zhongwen_missing_kid(
-                    " ".join(w for w in _words if not w.startswith(("@", "#"))),
-                    next((w[1:] for w in _words if w.startswith("@")), ""),
-                    [w[1:] for w in _words if w.startswith("#")]):
-                desc = ""
             if desc:
                 # dtd: spinner + 🧮 on this card now, the old card loses its 🧮
                 # (clears the old hint when the name matches no dtd task).
@@ -10130,6 +10186,11 @@ def _(event):
 @kb.add("escape")  # snap the detail band back to now; reset to today if browsing;
                     # cancel an armed edit/selection
 def _(event):
+    if STATE.kid_tag_target is not None:
+        # The 中文 "which kid?" question: Esc dismisses it; the entry stays.
+        _dismiss_zhongwen_kid()
+        flash("中文 left untagged · noted in new-notes", 5.0)
+        return
     if NEON.tab:
         # A Neon tab is one level above everything else: Esc returns to the
         # timeline (a half-typed command is left in the input box).
@@ -10541,7 +10602,7 @@ async def _sigusr1_refresh(quiet: bool = False, base: int | None = None):
     # If entry count grew (task completed → new entry, or timer stopped),
     # flash purple as a prayer/mindfulness prompt
     # An error still on the footer outranks the prompt: with no timer running
-    # the ☀️ replaced "err: 中文 needs a kid tag ..." within a second (tmux,
+    # the ☀️ replaced an "err: ..." line within a second (tmux,
     # 2026-12-29), so a refused command looked like nothing had happened.
     _err_showing = (time.monotonic() < STATE.flash_until
                     and bool(_FLASH_FAIL.search(STATE.flash or "")))

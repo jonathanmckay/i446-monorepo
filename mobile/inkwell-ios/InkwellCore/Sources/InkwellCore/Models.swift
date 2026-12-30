@@ -704,6 +704,12 @@ public enum OptimisticEdit: Equatable {
     case removed(key: String)
     /// /api/edit with a new tag set: the entry's chips change at once.
     case retagged(id: String, tags: [String], chips: [TagChip])
+    /// /api/edit: the entry shows what the sheet saved (2026-12-29, airplane
+    /// mode: an edit queued offline has to be on screen, and a stop queued
+    /// after it has to carry it). "" = that field was left alone; an `end`
+    /// on the running entry stops it there. `tags` nil = untouched.
+    case edited(id: String, desc: String, start: String, end: String, project: String,
+                tags: [String]?, chips: [TagChip])
 
     /// A lite payload can prove an edit to a Toggl entry, never one to a
     /// calendar event (the lite pass has no events; the client carries the
@@ -730,6 +736,13 @@ public enum OptimisticEdit: Equatable {
         return true
     }
 
+    /// "1512" / "15:12" → "15:12"; nil for blank, "now" or anything else.
+    static func clock(_ t: String) -> String? {
+        let d = t.replacingOccurrences(of: ":", with: "")
+        guard d.count == 4, let n = Int(d), n / 100 < 24, n % 100 < 60 else { return nil }
+        return String(format: "%02d:%02d", n / 100, n % 100)
+    }
+
     public func apply(_ rows: [TimelineRow]) -> [TimelineRow] {
         switch self {
         case .logged(let id):
@@ -749,6 +762,17 @@ public enum OptimisticEdit: Equatable {
             return rows.map { r in
                 guard r.isEntry, r.id == id, r.tags != tags else { return r }
                 var y = r; y.tags = tags; y.tagChips = chips; return y
+            }
+        case .edited(let id, let desc, let start, let end, let project, let tags, let chips):
+            return rows.map { r in
+                guard r.isEntry, r.id == id else { return r }
+                var y = r
+                if !desc.isEmpty { y.desc = desc }
+                if let s = OptimisticEdit.clock(start) { y.start = s }
+                if let e = OptimisticEdit.clock(end) { y.end = e; y.running = false }
+                if !project.isEmpty, project != r.project { y.project = project; y.color = ProjectColors.hex(for: project) }
+                if let tags, r.tags != tags { y.tags = tags; y.tagChips = chips }
+                return y
             }
         case .started(let pendingId, let desc, let project, let at, let replacing):
             // Already there: the placeholder itself, or the real Toggl entry

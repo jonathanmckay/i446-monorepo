@@ -112,8 +112,16 @@ goes ✅ without it.
 - The check runs against the built change and observes the behaviour JM asked
   for. It fails: fix, rerun, repeat. Report what was observed, never what
   should happen.
-- After step 4 deploys, rerun the cheap part against the live service (a GET,
-  a screenshot of the real page) so the proof shows the shipped build.
+- **✅ means deployed to prod** (JM 2026-12-29: "for a task to get the check,
+  it should be deployed to prod as well"). Prod is where JM uses it: the Ix
+  service restarted on the new code, the app installed on his phone, the build
+  on his wrist. After step 4 deploys, rerun the cheap part against the live
+  service (a GET, a screenshot of the real page, `devicectl device info apps`
+  for the installed build) and put what it showed in the note. Proven but not
+  deployed: the card stays 😈 while the deploy is yours to run. When the last
+  hop needs JM (a TestFlight install on the watch, which no tool here can see
+  or push), mark it `agent_claims.py waiting` (🕐) with that one step named;
+  ✅ only once he confirms or the live check shows it.
 - A check that cannot be automated (a haptic, a notification on the wrist)
   is named in the note as the one thing JM must try, with the exact taps.
 - **Proof note:** `~/vault/i447/proofs/YYYY-MM-DD-<slug>.md` (frontmatter, no

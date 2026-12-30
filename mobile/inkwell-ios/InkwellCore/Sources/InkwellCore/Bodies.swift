@@ -41,6 +41,13 @@ public enum Bodies {
         if !project.isEmpty { b["project"] = project }
         return b
     }
+    /// /api/kid-tag, the answer to the 中文 "which kid?" alert (2026-12-29):
+    /// a kid code tags the entry; nil is "not now" and the server writes its
+    /// new-notes warning.
+    public static func kidTag(id: String, kid: String?) -> [String: Any] {
+        if let kid { return ["id": id, "kid": kid] }
+        return ["id": id, "dismiss": true]
+    }
     /// `tags` nil = the key is left out and the server keeps the entry's tags
     /// (mobile.py edit_entry: `"tags" in b`); a list, even an empty one, is
     /// the full new set, so [] clears them (2026-12-29, the edit sheet's

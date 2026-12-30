@@ -76,6 +76,7 @@ targets:
         <<: *info
         CFBundleDisplayName: janus
         NSHealthShareUsageDescription: "janus reads your Apple Watch sleep to log 睡觉 in Toggl, and cardio fitness (VO2 max) and resting heart rate for the quarterly hcbp check."
+        NSLocationWhenInUseUsageDescription: "janus reads your speed while it is open: over 80 mph with no internet it switches to airplane mode sooner and keeps your time tracking on the phone until you land. Your location is not stored or sent."
     entitlements:
       path: App/janus.entitlements
       properties:

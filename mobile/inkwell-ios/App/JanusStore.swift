@@ -29,15 +29,30 @@ final class JanusStore: ObservableObject {
     private var wantsDefaultScroll = true
 
     private let api = Api()
-    private let outbox = Outbox("janus")
+    /// Idempotent: every queued write carries its UUID as client_id and the
+    /// server does it once (2026-12-29), so a replay after a lost answer
+    /// cannot double an entry and a transport error never drops one.
+    private let outbox = Outbox("janus", idempotent: true)
     /// Writes queued while offline (⇡N in the header), replayed on reconnect.
     @Published private(set) var pending = 0
+    /// Airplane mode (App/Airplane.swift): no usable internet, so time
+    /// tracking runs from the phone's copy and syncs later. Mirrors
+    /// Airplane.shared.offline so the header redraws.
+    @Published private(set) var airplane = false
+    private var flushTask: Task<Void, Never>? = nil
+    /// Every network decision in this store asks this, not NetWatch: a path
+    /// iOS calls satisfied may still lead nowhere.
+    private var online: Bool { !Airplane.shared.offline }
     /// The server's needs_points answer (lib/janus_done.py, same rule as the
     /// CLI): neither a task with [N] nor a time-based habit/category, so the
     /// view asks for a total ("40") or a rate (".5/m") and re-sends.
     /// While it is up, waiting writes hold: a second ask would replace this
     /// one. Answering or cancelling (nil) lets them go.
     @Published var pointsAsk: PointsAsk? = nil { didSet { if pointsAsk == nil { drain() } } }
+    /// The server's kid_warn (lib/janus_done.py, JM 2026-12-29): a 中文 was
+    /// just logged with no kid tag. It exists either way; the view asks
+    /// Theo / Ren / not now and the answer goes to /api/kid-tag.
+    @Published var kidAsk: KidAsk? = nil
     /// A sheet / confirm / alert is up (the view sets it): the background
     /// poll waits, so rows don't shift under a half-finished edit or fill.
     @Published var interacting = false
@@ -91,6 +106,25 @@ final class JanusStore: ObservableObject {
             if t.date == PayloadCache.todayISO() { show(t); cachedAt = at }
         }
         pending = outbox.count
+        airplane = Airplane.shared.offline
+        Airplane.shared.onChange = { [weak self] off in self?.airplaneChanged(off) }
+        Airplane.shared.onOnlineTick = { [weak self] in self?.retryQueued() }
+    }
+
+    /// Online with writes still queued (a replay that got no answer): send
+    /// them again. Safe to repeat, the server does each client_id once.
+    private func retryQueued() {
+        guard sceneActive, !busy, !loading, flushTask == nil,
+              outbox.count > 0 || localTimers.contains(where: { $0.end == nil && !$0.queued }) else { return }
+        Task { await load() }
+    }
+
+    /// Into airplane mode: nothing to fetch, keep what is on screen. Out of
+    /// it: replay the queue, then reload (load does both, in that order).
+    private func airplaneChanged(_ off: Bool) {
+        airplane = off
+        if off { lastError = nil; rows = visible(timeline?.rows ?? []) }
+        else { Task { await load() } }
     }
 
     /// Put a parsed payload on screen, and remember its project → colour
@@ -212,13 +246,15 @@ final class JanusStore: ObservableObject {
     var title: String {
         let pts = timeline?.points.map { "\($0)分" } ?? "–分"
         let tracked = timeline.map { String(format: "%d:%02d", $0.trackedMin / 60, $0.trackedMin % 60) } ?? "0:00"
-        return "\(pts) · janus · \(tracked) tracked" + (pending > 0 ? " · ⇡\(pending)" : "")
+        return "\(pts) · janus · \(tracked) tracked" + (airplane ? " · " + Airplane.shared.badge : "")
+            + (pending > 0 ? " · ⇡\(pending)" : "")
     }
     /// Second header line: the last error (tap retries) > "cached … refreshing"
     /// before the first good load > today's neon habit status (2026-11-12: JM
     /// "the second line of janus should show the status of neon habits"; the
     /// server's one-liner, carried across lite reloads) > nothing.
     var status: String {
+        if airplane { return "offline · time tracking is kept here, syncs when back online" }
         if let e = lastError { return "⚠ " + e }
         if !loadedOnce, let at = cachedAt { return "cached \(PayloadCache.clock(at)) · refreshing…" }
         if viewingToday, let s = timeline?.habitSummary, !s.isEmpty { return s }
@@ -249,7 +285,7 @@ final class JanusStore: ObservableObject {
     /// lastError — it is a passive repaint, not a load. A load() that starts
     /// meanwhile bumps loadSeq and this result is dropped.
     func refreshLite() async {
-        guard !loading else { return }
+        guard !loading, online else { return }
         loadSeq += 1
         let seq = loadSeq
         let settling = settleable
@@ -265,6 +301,7 @@ final class JanusStore: ObservableObject {
     /// load is in flight, while a sheet / alert is up, or offline. Lite only:
     /// the full pass is too costly server-side to run every minute.
     func startPolling() {
+        Airplane.shared.start()
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -274,27 +311,47 @@ final class JanusStore: ObservableObject {
             }
         }
     }
-    func stopPolling() { pollTask?.cancel(); pollTask = nil }
+    func stopPolling() { pollTask?.cancel(); pollTask = nil; Airplane.shared.stop() }
     private func pollTick() async {
-        guard sceneActive, viewingToday, loadedOnce, !busy, !loading, !interacting, pointsAsk == nil,
-              NetWatch.shared.online else { return }
+        guard sceneActive, viewingToday, loadedOnce, !busy, !loading, !interacting, pointsAsk == nil, kidAsk == nil,
+              online else { return }
         await refreshLite()
     }
 
     /// Replay offline writes, then reload if any landed. Called on foreground,
     /// on network return (RootView's path monitor) and before every load.
     func flushOutbox() async {
+        // One replay at a time, and a caller that arrives meanwhile waits for
+        // it: load() must not fetch the timeline while writes are still going
+        // out (it would paint the day without them).
+        if let t = flushTask { await t.value; return }
+        let t = Task { await self.flushOnce() }
+        flushTask = t
+        await t.value
+        flushTask = nil
+    }
+
+    private func flushOnce() async {
+        guard outbox.count > 0 || localTimers.contains(where: { $0.end == nil && !$0.queued }) else { return }
+        // Ask before sending: a replay into a dead link costs a 45 s timeout
+        // per try, and in airplane mode there is nothing to send to.
+        if await Airplane.shared.check() { return }
         // The timer still running from offline goes last: a live Toggl timer
-        // started at its real (offline) start time.
-        if NetWatch.shared.online, let i = localTimers.firstIndex(where: { $0.end == nil && !$0.queued }) {
+        // started at its real (offline) start time. Its ref is the local
+        // timer's id, so a stop that comes before it lands can rewrite it
+        // (closeRunning) instead of adding a second write.
+        if let i = localTimers.firstIndex(where: { $0.end == nil && !$0.queued }) {
             let lt = localTimers[i]
             outbox.enqueue(url: base + "/api/fill", body: Bodies.fill(desc: lt.desc, start: Self.hhmm(lt.start), end: "",
-                                                                     project: lt.project), label: "start \(lt.desc)")
+                                                                     project: lt.project), label: "start \(lt.desc)", ref: lt.id)
             localTimers[i].queued = true
         }
         guard outbox.count > 0 else { return }
         let r = await outbox.flush(api)
         pending = outbox.count
+        // Something is still queued: the link dropped mid-replay. Look again
+        // now rather than at the next tick.
+        if pending > 0 { Task { await Airplane.shared.check() } }
         if pending == 0 {
             localTimers = []; stoppedServer = [:]
             // The queued writes have landed (or been refused): their edits
@@ -315,6 +372,11 @@ final class JanusStore: ObservableObject {
         // Superseded during the flush (a day tap, a newer reload): that one
         // owns the screen and the `loading` flag.
         guard seq == loadSeq else { return }
+        // First load of this launch: find out whether the server is there
+        // before two GETs wait 45 s on a dead link.
+        if !loadedOnce { await Airplane.shared.check() }
+        guard seq == loadSeq else { return }
+        guard online else { loading = false; rows = visible(timeline?.rows ?? []); return }
         let settling = settleable
         let offsetQ = dayOffset != 0 ? "offset=\(dayOffset)" : ""
         let liteURL = base + "/api/timeline?" + ["lite=1", offsetQ].filter { !$0.isEmpty }.joined(separator: "&")
@@ -358,7 +420,9 @@ final class JanusStore: ObservableObject {
             // cache a past-day view under the "janus" key.
             if t.isToday { PayloadCache.save("janus", j) }
         case .error(let m):
-            lastError = m
+            // A failed fetch may be the link, not the server: probe, and in
+            // airplane mode show the kept copy instead of an error.
+            lastError = await Airplane.shared.check() ? nil : m
         }
         loading = false
     }
@@ -371,7 +435,7 @@ final class JanusStore: ObservableObject {
                 d.string("mode") == "logged"
                     ? Self.loggedToast(d, fallback: "+\(r.minutes)m → \(d.string("step", "neon"))")
                     : "tracking started ✓" }
-        } else if r.running && (r.isLocal || !NetWatch.shared.online) {
+        } else if r.running && (r.isLocal || !online) {
             stopOffline(r)
         } else if r.running {
             act("/api/done-current", Bodies.doneCurrent(r),
@@ -404,6 +468,12 @@ final class JanusStore: ObservableObject {
     }
 
     /// Re-send the asked-for write with the typed answer ("40" or ".5/m").
+    /// `kid` nil = "not now": the entry stays untagged and the server writes
+    /// the warning to new-notes.
+    func answerKid(_ a: KidAsk, _ kid: String?) {
+        act("/api/kid-tag", Bodies.kidTag(id: a.id, kid: kid)) { d in d.string("msg", "ok ✓") }
+    }
+
     func answerPoints(_ a: PointsAsk, _ text: String) {
         var body = a.body
         body["points"] = text.trimmingCharacters(in: .whitespaces)
@@ -459,9 +529,13 @@ final class JanusStore: ObservableObject {
                       token: Int?, onOk: ((JSON) -> Void)?, toastText: @escaping (JSON) -> String) {
         busy = true
         Task {
-            let r: ApiResult = NetWatch.shared.online
-                ? await Platform.keepAlive { await api.post(base + path, body) }
-                : .error("offline")   // known offline: queue now, don't wait on a timeout
+            // One id for this write, on the direct attempt and on any queued
+            // retry of it, so the server does it once whichever arrives.
+            let cid = UUID()
+            var wire = body; wire["client_id"] = cid.uuidString
+            let r: Verdict = online
+                ? await Platform.keepAlive { await api.postVerdict(base + path, wire) }
+                : .unknown("offline", status: 0)   // known offline: queue now, don't wait on a timeout
             busy = false
             switch r {
             case .ok(let j) where j.bool("needs_points"):
@@ -472,16 +546,24 @@ final class JanusStore: ObservableObject {
             case .ok(let j):
                 Platform.haptic(.success); toast.show(toastText(j))
                 mark(token, .confirmed); onOk?(j); reloadOwed = true
-            case .error(let m) where offline != nil && Outbox.isOffline(m):
-                outbox.enqueue(url: base + path, body: queuedBody ?? body, label: offline!)
+                let kidId = j["kid_warn"].string("id")
+                if !kidId.isEmpty { kidAsk = KidAsk(id: kidId) }
+            // No verdict (no connection, timeout, connection lost, a gateway
+            // page): the write may or may not have landed. Queue it under the
+            // same id and let the replay settle it. A crash page (500) is
+            // shown instead: the server was there and choked on it.
+            case .unknown(let m, let status) where offline != nil && (status == 0 || (502...504).contains(status)):
+                outbox.enqueue(url: base + path, body: queuedBody ?? body, label: offline!, id: cid)
                 pending = outbox.count
                 mark(token, .queued)
                 Platform.haptic(.success)
-                toast.show("offline · queued ⇡\(pending), syncs when back online")
-            case .error(let m):
+                toast.show((m == "offline" ? "offline" : "no answer") + " · queued ⇡\(pending), syncs when back online")
+                if online { await Airplane.shared.check() }
+            case .refused(let m), .unknown(let m, _):
                 Platform.haptic(.failure)
                 rollBack(token)
                 toast.show(m.contains("needs_agent") ? "no route — use /did on desktop" : m)
+                if case .unknown = r, online { await Airplane.shared.check() }
             }
             // The next waiting write goes out now; the reload follows the
             // last of them (each one in between would only be superseded).
@@ -512,31 +594,35 @@ final class JanusStore: ObservableObject {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return }
         // Offline, a plain "start something" command becomes a local timer.
-        if !NetWatch.shared.online, let (desc, at) = Self.parseStart(t, now: Date()) {
+        if !online, let (desc, at) = Self.parseStart(t, now: Date()) {
             startOffline(desc: desc, project: "", at: at); return
         }
         // The timer card and its row switch as the command is sent, not when
         // tg-fast answers (2026-12-15); a refusal puts the old timer back.
         let started = Self.optimisticStart(t, now: Date()).map { startedEdit(desc: $0.0, project: $0.1, at: $0.2) }
         requestDefaultScroll()   // a new time resets the list (2026-10-26)
-        act("/api/run", ["text": t], offline: t, queuedBody: ["text": Self.pinStart(t, now: Date())],
+        // kid_ask: this build shows the 中文 "which kid?" alert. Not in the
+        // queued copy: nobody is looking when the offline queue drains, so
+        // the server notes an untagged 中文 itself.
+        act("/api/run", ["text": t, "kid_ask": true], offline: t, queuedBody: ["text": Self.pinStart(t, now: Date())],
             edit: started) { d in d.string("msg", "ok ✓") }
     }
 
     func fill(desc: String, start: String, end: String, project: String = "") {
-        if !NetWatch.shared.online && end.isEmpty {
+        if !online && end.isEmpty {
             startOffline(desc: desc, project: project, at: Self.todayAt(start) ?? Date()); return
         }
-        // A closed range is replay-safe; an ongoing start-now is not (its
-        // start is fixed in the body, but a duplicate would start twice).
+        // Both forms queue (2026-12-29): the start is fixed in the body and
+        // the server does a client_id once, so a replay cannot start twice.
         requestDefaultScroll()
         // Start-now on today: the placeholder timer shows at once.
         let (bare, atCode) = Self.stripAt(desc)
         let started = end.isEmpty && viewingToday
             ? startedEdit(desc: bare, project: project.isEmpty ? atCode : project, at: Self.todayAt(start) ?? Date())
             : nil
-        act("/api/fill", dated(Bodies.fill(desc: desc, start: start, end: end, project: project)),
-            offline: end.isEmpty ? nil : "fill \(desc)", edit: started) { d in
+        let body = dated(Bodies.fill(desc: desc, start: start, end: end, project: project))
+        act("/api/fill", body.merging(["kid_ask": true]) { a, _ in a },
+            offline: (end.isEmpty ? "start " : "fill ") + desc, queuedBody: body, edit: started) { d in
             d.bool("running") ? "▶ started" + (d.string("project").isEmpty ? "" : " → " + d.string("project")) + " ✓" : "saved ✓" }
     }
     /// `tags` nil = the sheet left them alone (the body carries no tags key
@@ -548,7 +634,8 @@ final class JanusStore: ObservableObject {
         let known = TagEdit.knownChips(rows)
         act("/api/edit", dated(Bodies.edit(id: r.id, desc: desc, start: start, end: end, project: project, tags: tags)),
             offline: "edit \(desc)",
-            edit: tags.map { t in .retagged(id: r.id, tags: t, chips: t.map { TagEdit.chip($0, known: known) }) }) { _ in "edited ✓" }
+            edit: .edited(id: r.id, desc: desc, start: start, end: end, project: project, tags: tags,
+                          chips: (tags ?? []).map { TagEdit.chip($0, known: known) })) { _ in "edited ✓" }
     }
     /// Resume an entry (janus full left-swipe): start a fresh ongoing Toggl
     /// timer carrying the same description + project. There is no dedicated
@@ -558,12 +645,13 @@ final class JanusStore: ObservableObject {
     /// running entry. Tags aren't carried (fill has no tags field), matching
     /// the existing fill / start-now behaviour.
     func resume(_ r: TimelineRow) {
-        if !NetWatch.shared.online { startOffline(desc: r.desc, project: r.project, at: Date()); return }
+        if !online { startOffline(desc: r.desc, project: r.project, at: Date()); return }
         let f = DateFormatter(); f.dateFormat = "HH:mm"
         let now = f.string(from: Date())
         requestDefaultScroll()
         // Resumed from a past day: the new timer runs today, so go there.
         act("/api/fill", Bodies.fill(desc: r.desc, start: now, end: "", project: r.project),
+            offline: "start \(r.desc)",
             edit: viewingToday ? startedEdit(desc: r.desc, project: r.project, at: Date()) : nil,
             onOk: { [weak self] _ in
                 guard let self, self.dayOffset != 0 else { return }
@@ -716,9 +804,20 @@ extension JanusStore {
         if let i = ts.lastIndex(where: { $0.end == nil }) {
             ts[i].end = t
             let lt = ts[i]
-            if t.timeIntervalSince(lt.start) >= 60 {
-                enqueueOffline("/api/fill", Bodies.fill(desc: lt.desc, start: Self.hhmm(lt.start), end: Self.hhmm(t),
-                                                        project: lt.project), label: "fill \(lt.desc)")
+            let closed = Bodies.fill(desc: lt.desc, start: Self.hhmm(lt.start), end: Self.hhmm(t), project: lt.project)
+            if lt.queued {
+                // Its open start is already in the outbox (a replay that did
+                // not get through). Rewrite that item in place, same id: if
+                // the server never did the start it gets the closed entry;
+                // if it did, it answers the repeat and the timer is still
+                // running there to be stopped. Never two entries.
+                if t.timeIntervalSince(lt.start) >= 60 {
+                    if !outbox.update(ref: lt.id, url: base + "/api/fill", body: closed, label: "fill \(lt.desc)") {
+                        enqueueOffline("/api/fill", closed, label: "fill \(lt.desc)")
+                    }
+                }
+            } else if t.timeIntervalSince(lt.start) >= 60 {
+                enqueueOffline("/api/fill", closed, label: "fill \(lt.desc)")
             }
             localTimers = ts
         } else if let r = rows.first(where: { $0.running && !$0.isLocal }) {
@@ -760,6 +859,11 @@ extension JanusStore {
         }
         return out
     }
+}
+
+/// A 中文 entry the server just created with no kid tag (its Toggl id).
+struct KidAsk {
+    let id: String
 }
 
 /// A pending points question for a swipe the server couldn't price.

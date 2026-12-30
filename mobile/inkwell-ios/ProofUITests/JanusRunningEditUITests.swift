@@ -12,7 +12,7 @@ final class JanusRunningEditUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
-        app.launchArguments += ["-janus_base", base]
+        app.launchArguments += ["-janus_base", base, "-janus_location_off", "YES"]
         app.launch()
     }
     private func state() -> [String: Any] {

@@ -229,6 +229,15 @@ struct JanusView: View {
         } message: { a in
             Text("\(a.desc) · \(a.minutes)m" + (a.current.map { " · now \($0)" } ?? ""))
         }
+        // 中文 logged with no kid tag (JM 2026-12-29): already saved, so this
+        // only asks. "not now" leaves it and the server notes it in new-notes.
+        .alert("中文 has no kid tag", isPresented: isPresented($store.kidAsk), presenting: store.kidAsk) { a in
+            Button("Theo") { store.answerKid(a, "xk20") }
+            Button("Ren") { store.answerKid(a, "xk22") }
+            Button("not now", role: .cancel) { store.answerKid(a, nil) }
+        } message: { _ in
+            Text("It is logged. Whose lesson was it?")
+        }
         .onChange(of: store.pointsAsk?.current) { _, cur in
             if let cur { pointsText = String(cur) }
         }

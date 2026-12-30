@@ -154,6 +154,10 @@ never only a comment. Rules: `~/vault/g245/task-style-guide.md`, Agents.
 A claimed task that is a code change (fix, feature, config that changes behaviour) needs more than a
 link to the commit: run an end-to-end check until it passes and link the proof
 note (`/inkwelltodo` section 3b, 2026-12-29). No passing check, no `done`.
+And the change must be deployed where JM uses it (Ix service restarted, app on
+the phone, build on the wrist) and seen live: proven but undeployed stays 😈
+while the deploy is yours, 🕐 (`waiting`) when the last hop is his. Not
+deployed to prod, no `done` (JM 2026-12-29).
 
 Never complete the Todoist task yourself; ✅ means "agent thinks it's done",
 JM's ⌥↵ is the real close. Fanning work out to subagents? Claim each task they

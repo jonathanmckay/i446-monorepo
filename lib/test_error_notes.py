@@ -43,3 +43,16 @@ def test_labels_do_not_suppress_each_other_and_nothing_raises(tmp_path):
     assert en.note("dtd error", "write failed", notes=notes, state=state, now=T0)
     assert not en.note("dtd error", "   ", notes=notes, state=state, now=T0)
     assert not en.note("dtd error", "x", notes=tmp_path / "no" / "dir" / "n.md", state=state, now=T0)
+
+
+def test_exact_keeps_two_messages_that_differ_only_in_digits(tmp_path):
+    """2026-12-29, the 中文 kid-tag warning: each line names one entry by its
+    time, so the digit-folding that makes "exited 1" and "exited 2" one error
+    would swallow the second entry's warning."""
+    import error_notes as en
+    notes, state = tmp_path / "n.md", tmp_path / "s.json"
+    kw = dict(notes=notes, state=state, exact=True)
+    assert en.note("janus needs you", "中文 logged 12-29 16:35 has no kid tag", **kw)
+    assert en.note("janus needs you", "中文 logged 12-29 17:40 has no kid tag", **kw)
+    assert not en.note("janus needs you", "中文 logged 12-29 17:40 has no kid tag", **kw)
+    assert len(notes.read_text().splitlines()) == 2

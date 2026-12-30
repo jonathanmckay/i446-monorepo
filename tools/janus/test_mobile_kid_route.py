@@ -1,9 +1,10 @@
-import pytest
 """2026-11-05 (JM): xk20 / xk22 / xk26 are sub-projects of xk87. The Toggl
 entry stays xk87 (+ a kid tag); logging it credits the kid's own 0n column
 ("@xk20" to did-fast), never the general xk87 0分!X, and never both.
 Toggl and did-fast are mocked."""
 import json
+
+import pytest
 
 from test_mobile import jm  # noqa: F401
 

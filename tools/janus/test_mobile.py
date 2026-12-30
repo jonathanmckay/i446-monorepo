@@ -1346,3 +1346,125 @@ def test_run_command_routes_ate_before_the_comma_split(jm, monkeypatch):
     assert seen[0]["name"] == "16oz mocha" and seen[0]["date"] == "12/24"
     monkeypatch.setattr(jm.janus_ate, "run_ate", lambda spec, date=None: "err: ate: estimate timed out")
     assert jm.run_command("/ate soup") == {"ok": False, "error": "ate: estimate timed out"}
+
+
+# ── replay-safe writes: client_id (2026-12-29, janus iOS airplane mode) ──────
+def _counting_fill(jm, monkeypatch):
+    made = []
+    monkeypatch.setattr(jm, "fill_gap", lambda desc, *a, **k: made.append(desc) or {"ok": True, "n": len(made)})
+    return made
+
+
+def test_client_id_runs_a_write_once_and_replays_its_answer(jm, monkeypatch):
+    """The phone replays a queued POST whose answer it never got: the same
+    client_id must not create a second entry, and gets the first answer."""
+    made = _counting_fill(jm, monkeypatch)
+    c = jm.app.test_client()
+    body = {"desc": "juice", "start": "02:00", "end": "02:15", "client_id": "5B0E7C1A-0000-4000-8000-00000000AAAA"}
+    first = c.post("/api/fill", json=body)
+    again = c.post("/api/fill", json=body)
+    assert made == ["juice"]
+    assert first.get_json() == again.get_json() == {"ok": True, "n": 1}
+    assert again.headers.get("X-Janus-Replayed") == "1" and "X-Janus-Replayed" not in first.headers
+    # The ledger is on disk (a server restart between the two must not matter)
+    # and inside the test's STATE_DIR, never the real one.
+    saved = json.loads((jm.STATE_DIR / "janus-mobile-client-ids.json").read_text())
+    assert list(saved) == [body["client_id"]] and saved[body["client_id"]]["path"] == "/api/fill"
+    # A different id is a different write.
+    c.post("/api/fill", json=dict(body, client_id="5B0E7C1A-0000-4000-8000-00000000BBBB"))
+    assert made == ["juice", "juice"]
+
+
+def test_no_client_id_means_no_dedupe(jm, monkeypatch):
+    """The CLI and the web UI send no client_id: every POST runs, as before,
+    and nothing is written to the ledger. A malformed id counts as none."""
+    made = _counting_fill(jm, monkeypatch)
+    c = jm.app.test_client()
+    for extra in ({}, {}, {"client_id": "x"}, {"client_id": 7}, {"client_id": "bad id with spaces"}):
+        assert c.post("/api/fill", json={"desc": "tea", "start": "01:00", "end": "01:15", **extra}).get_json()["ok"]
+    assert len(made) == 5
+    assert not (jm.STATE_DIR / "janus-mobile-client-ids.json").exists()
+
+
+def test_client_id_keeps_a_refusal_but_not_a_crash(jm, monkeypatch):
+    """A JSON refusal is the server's verdict and is replayed as is. A handler
+    that blew up gave no verdict: the id is freed and the retry runs."""
+    c = jm.app.test_client()
+    calls = []
+    def flaky(desc, *a, **k):
+        calls.append(desc)
+        if len(calls) == 1:
+            raise RuntimeError("toggl fell over")
+        return {"ok": True}
+    monkeypatch.setattr(jm, "fill_gap", flaky)
+    body = {"desc": "soda", "start": "03:00", "end": "03:15", "client_id": "5B0E7C1A-0000-4000-8000-00000000CCCC"}
+    assert c.post("/api/fill", json=body).status_code == 500
+    assert c.post("/api/fill", json=body).get_json() == {"ok": True}
+    assert c.post("/api/fill", json=body).get_json() == {"ok": True}
+    assert calls == ["soda", "soda"]
+    # 400 "no description" is a verdict: kept, the handler is not asked twice.
+    bad = {"desc": "", "client_id": "5B0E7C1A-0000-4000-8000-00000000DDDD"}
+    r1, r2 = c.post("/api/fill", json=bad), c.post("/api/fill", json=bad)
+    assert r1.status_code == r2.status_code == 400 and r2.headers.get("X-Janus-Replayed") == "1"
+    assert r2.get_json() == {"ok": False, "error": "no description"}
+
+
+def test_client_id_replay_while_the_first_is_still_running_waits_for_it(jm, monkeypatch):
+    """The 45 s phone timeout fires while did-fast is still running and the
+    phone sends the write again: the second request must wait for the first
+    and return its answer, not run the handler beside it."""
+    import threading
+    started, release, made = threading.Event(), threading.Event(), []
+    def slow(desc, *a, **k):
+        made.append(desc); started.set(); release.wait(5)
+        return {"ok": True, "n": len(made)}
+    monkeypatch.setattr(jm, "fill_gap", slow)
+    body = {"desc": "juice", "start": "02:00", "end": "02:15", "client_id": "5B0E7C1A-0000-4000-8000-00000000EEEE"}
+    out = {}
+    def post(name):
+        out[name] = jm.app.test_client().post("/api/fill", json=body)
+    t1 = threading.Thread(target=post, args=("first",)); t1.start()
+    assert started.wait(5)
+    t2 = threading.Thread(target=post, args=("second",)); t2.start()
+    t2.join(0.3)
+    assert t2.is_alive(), "the duplicate waits while the first is in flight"
+    release.set(); t1.join(5); t2.join(5)
+    assert made == ["juice"]
+    assert out["first"].get_json() == out["second"].get_json() == {"ok": True, "n": 1}
+    assert not jm._CID_PENDING
+
+
+def test_client_id_still_running_past_the_wait_says_retry(jm, monkeypatch):
+    """No verdict within the wait: 503 + retry, so the phone keeps the write."""
+    import threading
+    started, release = threading.Event(), threading.Event()
+    monkeypatch.setattr(jm, "CLIENT_ID_WAIT_SEC", 0.2)
+    monkeypatch.setattr(jm, "fill_gap", lambda *a, **k: (started.set(), release.wait(5), {"ok": True})[2])
+    body = {"desc": "juice", "start": "02:00", "end": "02:15", "client_id": "5B0E7C1A-0000-4000-8000-00000000FFFF"}
+    t = threading.Thread(target=lambda: jm.app.test_client().post("/api/fill", json=body)); t.start()
+    assert started.wait(5)
+    r = jm.app.test_client().post("/api/fill", json=body)
+    release.set(); t.join(5)
+    assert r.status_code == 503 and r.get_json() == {"ok": False, "retry": True, "error": "still running, retry"}
+    assert jm.app.test_client().post("/api/fill", json=body).get_json() == {"ok": True}
+
+
+def test_client_id_expires_and_is_bound_to_its_route(jm, monkeypatch):
+    made = _counting_fill(jm, monkeypatch)
+    c = jm.app.test_client()
+    cid = "5B0E7C1A-0000-4000-8000-000000001111"
+    body = {"desc": "tea", "start": "01:00", "end": "01:15", "client_id": cid}
+    c.post("/api/fill", json=body)
+    monkeypatch.setattr(jm, "run_command", lambda text: pytest.fail("ran: " + text))
+    r = c.post("/api/run", json={"text": "tea", "client_id": cid})
+    assert r.status_code == 409 and r.get_json()["ok"] is False
+    # Older than the keep window: pruned on the next write, so it runs again.
+    p = jm.STATE_DIR / "janus-mobile-client-ids.json"
+    d = json.loads(p.read_text()); d[cid]["at"] -= jm.CLIENT_ID_KEEP_SEC + 1; p.write_text(json.dumps(d))
+    c.post("/api/fill", json=dict(body, client_id="5B0E7C1A-0000-4000-8000-000000002222"))
+    assert cid not in json.loads(p.read_text())
+
+
+def test_ping_answers_without_toggl(jm, monkeypatch):
+    monkeypatch.setattr(jm.toggl_api, "get_entries", lambda **kw: pytest.fail("ping touched Toggl"))
+    assert jm.app.test_client().get("/api/ping").get_json() == {"ok": True, "pong": True}

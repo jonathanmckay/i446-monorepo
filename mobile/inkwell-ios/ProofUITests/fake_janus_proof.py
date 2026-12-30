@@ -8,10 +8,19 @@ subprocess can leave this process, so nothing reaches Toggl / Neon / Todoist
 A control server on PORT+1 stays up while the main one is taken down, so a
 UI test can make "Ix" unreachable and bring it back: /down, /up, /__state,
 and fault injection for replay tests: /__mode?hang=N (the next N POSTs are
-processed, then the answer is held 50 s so the client times out) and
-/__mode?reset=N (the next N POSTs are cut off before they are processed)."""
-import datetime as dt, importlib.util, itertools, socket, subprocess, sys, tempfile, threading, time
+processed, then the answer is held 50 s so the client times out),
+/__mode?reset=N (the next N POSTs are cut off before they are processed) and
+/__mode?cutafter=N (the next N POSTs are processed, then the connection is
+cut instead of answered). /api/where and a POST answered from the client_id
+ledger do not use up a fault. State is all in a temp dir (STATE_DIR, the
+client_id ledger, the usage-event log)."""
+import datetime as dt, importlib.util, itertools, os, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
+
+tmp = Path(tempfile.mkdtemp(prefix="janus-proof-"))
+# Before mobile.py is imported: its usage-event log (tools/tg/janus_events.py)
+# would otherwise be the real one in the vault.
+os.environ["JANUS_EVENTS"] = str(tmp / "janus-events.tsv")
 
 REPO = Path.home() / "code/i446"
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 18163
@@ -30,7 +39,6 @@ def _no_proc(*a, **k):
     BLOCKED.append(("subprocess", repr(a[:1])[:200])); raise OSError("e2e harness: subprocess blocked")
 subprocess.run = _no_proc; subprocess.Popen = _no_proc; subprocess.check_output = _no_proc; subprocess.call = _no_proc
 
-tmp = Path(tempfile.mkdtemp(prefix="janus-proof-"))
 mod.STATE_DIR = tmp
 mod.TASK_QUEUE = tmp / "task-queue.json"
 if hasattr(mod, "COMPLETED_TODAY"): mod.COMPLETED_TODAY = tmp / "completed-today.json"
@@ -119,28 +127,48 @@ def _fake_tg(text):
     return {"ok": True, "msg": f"started {desc}"}
 mod._run_tg_cmd = _fake_tg
 
-MODE = {"hang": 0, "reset": 0}
+MODE = {"hang": 0, "reset": 0, "cutafter": 0}
+GETS = []
 app = mod.app
 from flask import request, jsonify, abort
 
-@app.before_request
+def _cut():
+    try: request.environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)
+    except Exception as ex: BLOCKED.append(("reset-failed", repr(ex)))
+
 def _record():
-    if request.method != "POST": return
+    if request.method != "POST":
+        if request.path.startswith("/api/"):
+            with LOCK: GETS.append({"path": request.path, "at": time.strftime("%H:%M:%S")})
+        return
+    if request.path == "/api/where": return
     body = request.get_json(force=True, silent=True)
     with LOCK:
         fate = "ok"
         if MODE["reset"] > 0: MODE["reset"] -= 1; fate = "reset-before-processing"
         elif MODE["hang"] > 0: MODE["hang"] -= 1; fate = "processed-then-hung"
-        POSTS.append({"path": request.path, "body": body, "fate": fate, "at": time.strftime("%H:%M:%S")})
+        elif MODE["cutafter"] > 0: MODE["cutafter"] -= 1; fate = "processed-then-cut"
+        rec = {"path": request.path, "body": body, "fate": fate, "at": time.strftime("%H:%M:%S"), "replayed": False}
+        POSTS.append(rec)
     request.environ["proof.fate"] = fate
+    request.environ["proof.rec"] = rec
     if fate == "reset-before-processing":
-        try: request.environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)
-        except Exception as ex: BLOCKED.append(("reset-failed", repr(ex)))
-        abort(503)
+        _cut(); abort(503)
+# First in line, ahead of mobile.py's own hooks: a POST answered from the
+# client_id ledger never reaches a later before_request.
+app.before_request_funcs.setdefault(None, []).insert(0, _record)
 
 @app.after_request
 def _hang(resp):
-    if request.environ.get("proof.fate") == "processed-then-hung": time.sleep(50)
+    # Runs before mobile.py's after_request (Flask calls them newest first),
+    # so while this sleeps the write is done but its answer is not yet kept:
+    # the case of a slow did-fast outliving the phone's 45 s timeout.
+    rec = request.environ.get("proof.rec")
+    if rec is not None and resp.headers.get("X-Janus-Replayed") == "1":
+        with LOCK: rec["replayed"] = True
+    fate = request.environ.get("proof.fate")
+    if fate == "processed-then-hung": time.sleep(50)
+    elif fate == "processed-then-cut": _cut()
     return resp
 
 def _mode():
@@ -152,7 +180,8 @@ def _mode():
 def _state():
     with LOCK:
         return jsonify({"fixture": "running", "posts": POSTS, "toggl_updates": UPDATES, "blocked": BLOCKED,
-                        "created": CREATED, "mode": MODE, "up": SRV["s"] is not None,
+                        "created": CREATED, "mode": MODE, "up": SRV["s"] is not None, "gets": GETS,
+                        "client_ids": sorted(mod._client_ids_load()),
                         "entries": [{"id": e["id"], "desc": e["description"], "start": e["start"], "stop": e["stop"],
                                      "project_id": e["project_id"], "tags": e["tags"],
                                      "project": mod.PROJECT_NAMES.get(e["project_id"] or 0, "")} for e in ENTRIES]})

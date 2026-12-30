@@ -2528,6 +2528,118 @@ def _ev_end(resp):
     return resp
 
 
+# ── replay-safe writes (2026-12-29, janus iOS airplane mode) ─────────────────
+# The phone queues writes while it has no usable internet and replays them
+# later. A replay can repeat a write the server already did (the answer was
+# lost: timeout, connection cut after the handler ran), and /api/run and
+# /api/fill create a new Toggl entry every time. So a queued POST carries
+# "client_id" (the outbox item's UUID) and the server does each id once:
+#   first time      → run the handler, keep its JSON answer under the id
+#   same id again   → return the kept answer, the handler does not run
+#   same id, first one still running → wait for it, then return its answer
+# Only a JSON answer below 500 is kept; a crash or a non-JSON reply frees the
+# id so the retry runs. The in-flight claim is in memory: a server killed
+# between doing a write and saving its answer would redo it on replay (a
+# narrow window, and the loss-free side of the trade). A POST without
+# client_id (the CLI, the web UI, an older app) is untouched.
+CLIENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{7,63}$")
+CLIENT_ID_KEEP_SEC = 14 * 86400     # a queue can sit through a long trip
+CLIENT_ID_WAIT_SEC = 40             # under the phone's 45 s request timeout
+_CID_LOCK = threading.Lock()
+_CID_PENDING: dict[str, threading.Event] = {}
+
+
+def _client_ids_path() -> Path:
+    return STATE_DIR / "janus-mobile-client-ids.json"
+
+
+def _client_ids_load() -> dict:
+    try:
+        d = json.loads(_client_ids_path().read_text())
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _client_id_of_request() -> str:
+    if not _is_write_request():
+        return ""
+    cid = (request.get_json(force=True, silent=True) or {}).get("client_id")
+    return cid if isinstance(cid, str) and CLIENT_ID_RE.match(cid) else ""
+
+
+def _client_id_replay(rec: dict):
+    resp = jsonify(rec.get("body"))
+    resp.status_code = int(rec.get("status") or 200)
+    resp.headers["X-Janus-Replayed"] = "1"
+    return resp
+
+
+@app.before_request
+def _client_id_begin():
+    cid = _client_id_of_request()
+    if not cid:
+        return None
+    deadline = time.monotonic() + CLIENT_ID_WAIT_SEC
+    while True:
+        with _CID_LOCK:
+            rec = _client_ids_load().get(cid)
+            if rec and rec.get("path") == request.path:
+                return _client_id_replay(rec)
+            if rec:
+                # One id on two routes is a client bug: answer, never guess.
+                return jsonify({"ok": False, "error": "client_id reused on another route"}), 409
+            running = _CID_PENDING.get(cid)
+            if running is None:
+                _CID_PENDING[cid] = threading.Event()
+                request._client_id = cid
+                return None
+        left = deadline - time.monotonic()
+        if left <= 0 or not running.wait(left):
+            # Still running: no verdict yet. 503 + retry tells the phone to
+            # keep the write queued and ask again.
+            return jsonify({"ok": False, "retry": True, "error": "still running, retry"}), 503
+
+
+@app.after_request
+def _client_id_keep(resp):
+    cid = getattr(request, "_client_id", "")
+    if cid and resp.status_code < 500 and resp.is_json:
+        body = resp.get_json(silent=True)
+        if isinstance(body, dict):
+            now = time.time()
+            with _CID_LOCK:
+                d = {k: v for k, v in _client_ids_load().items()
+                     if isinstance(v, dict) and now - float(v.get("at") or 0) < CLIENT_ID_KEEP_SEC}
+                d[cid] = {"at": now, "path": request.path, "status": resp.status_code, "body": body}
+                try:
+                    STATE_DIR.mkdir(parents=True, exist_ok=True)
+                    tmp = _client_ids_path().with_suffix(".json.tmp")
+                    tmp.write_text(json.dumps(d, ensure_ascii=False))
+                    os.replace(tmp, _client_ids_path())
+                except OSError as e:
+                    print(f"client_id ledger write failed: {e}", file=sys.stderr, flush=True)
+    return resp
+
+
+@app.teardown_request
+def _client_id_end(_exc=None):
+    # teardown: also runs when the handler raised, so a claim never leaks.
+    cid = getattr(request, "_client_id", "")
+    if cid:
+        with _CID_LOCK:
+            ev = _CID_PENDING.pop(cid, None)
+        if ev is not None:
+            ev.set()
+
+
+@app.route("/api/ping")
+def api_ping():
+    """The phone's "is janus reachable" probe (airplane mode): no Toggl, no
+    Excel, answers in a millisecond."""
+    return jsonify({"ok": True, "pong": True})
+
+
 def _timeline_storable(p: dict) -> bool:
     """Only a clean payload is kept: a full one needs its Σ, no write still
     queued for Excel (it lands later with no request here to drop the copy;
