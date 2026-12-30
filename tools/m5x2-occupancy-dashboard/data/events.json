@@ -10828,5 +10828,15 @@
     "unit": "5",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2026-12-30",
+    "effective": "2027-01-01",
+    "kind": "leased",
+    "unit_id": "1249",
+    "prop": "tc68",
+    "unit": "D100",
+    "tenant": null,
+    "baseline": false
   }
 ]
