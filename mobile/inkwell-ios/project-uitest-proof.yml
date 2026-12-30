@@ -10,6 +10,8 @@
 #     -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath /private/tmp/janus-proof-dd \
 #     CODE_SIGNING_ALLOWED=NO -only-testing:janusProofUITests/JanusRunningEditUITests
 #   (restart the fake, then) ... -only-testing:janusProofUITests/JanusOfflineReplayUITests
+# The offline queue lives in the app's UserDefaults: after a failed run, clear it
+# with `xcrun simctl uninstall <device> com.mckay.janus` before the next one.
 include:
   - path: project.yml
 name: JanusProof

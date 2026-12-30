@@ -61,7 +61,8 @@ final class NeonWatchVoiceUITests: XCTestCase {
         app.launchEnvironment["NEON_E2E_BASE"] = appBase ?? (base + "/neg1n")
         app.launchEnvironment["NEON_E2E_VOICE"] = said
         app.launch()
-        let home = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "-1n")).firstMatch
+        // Any element type: once a status is cached the home row is one button with no text child.
+        let home = element("label BEGINSWITH %@", "-1n")
         if !home.waitForExistence(timeout: 15) {
             for label in ["Allow", "Don’t Allow", "Don't Allow"] {
                 let b = XCUIApplication(bundleIdentifier: "com.apple.Carousel").buttons[label]

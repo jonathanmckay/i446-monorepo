@@ -42,7 +42,12 @@ final class JanusOfflineReplayUITests: XCTestCase {
     private func type(_ cmd: String) {
         let bar = app.textFields.matching(NSPredicate(format: "placeholderValue CONTAINS %@", "same as the CLI")).firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 10), "command bar")
-        bar.tap(); bar.typeText(cmd + "\n")
+        // The bar takes focus by itself 350 ms after launch; tap only if it has not.
+        for _ in 0..<5 {
+            if (bar.value(forKey: "hasKeyboardFocus") as? Bool) == true { break }
+            bar.tap(); usleep(800_000)
+        }
+        bar.typeText(cmd + "\n")
     }
     private func wait(_ seconds: TimeInterval, until ok: () -> Bool) -> Bool {
         let end = Date().addingTimeInterval(seconds)
