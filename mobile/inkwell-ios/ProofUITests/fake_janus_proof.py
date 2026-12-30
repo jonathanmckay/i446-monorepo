@@ -11,8 +11,8 @@ and fault injection for replay tests: /__mode?hang=N (the next N POSTs are
 processed, then the answer is held 50 s so the client times out),
 /__mode?reset=N (the next N POSTs are cut off before they are processed) and
 /__mode?cutafter=N (the next N POSTs are processed, then the connection is
-cut instead of answered). /api/where and a POST answered from the client_id
-ledger do not use up a fault. State is all in a temp dir (STATE_DIR, the
+cut instead of answered). /api/where does not use up a fault. State is all
+in a temp dir (STATE_DIR, the
 client_id ledger, the usage-event log)."""
 import datetime as dt, importlib.util, itertools, os, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -109,7 +109,7 @@ mod.toggl_api = FakeToggl()
 # tg-fast is a subprocess (blocked): stand in for the one form the phone
 # queues, "HHMM desc [@code]" = start a timer at HH:MM.
 import re
-def _fake_tg(text):
+def _fake_tg(text, *_a, **_k):      # later arguments (kid_ask, 2026-12-29) are not needed here
     rng = re.match(r"^(.+?)\s+(\d{2})(\d{2})-(\d{2})(\d{2})$", text.strip())
     if rng:                                        # "tea 0100-0115": a closed entry
         st = dt.datetime.combine(NOW.date(), dt.time(int(rng.group(2)), int(rng.group(3))), TZ)
