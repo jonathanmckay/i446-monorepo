@@ -91,7 +91,7 @@ When in doubt, restart — it's cheap.
 
    If `ssh straylight-refit` fails, surface the error verbatim and tell JM to refresh — don't retry locally on Ix; Chrome isn't there. Since 2026-10-28 Straylight blocks inbound ssh, so from Ix this step normally fails.
 
-5. **Verify** (optional but cheap). If the change was a constant the API exposes — e.g. a card color — curl `/api/data` and confirm the new value is present. Useful when the user explicitly wants confirmation.
+5. **Prove it** (required: step 0 makes every change a declared task). Run the Web UI check from `/inkwelltodo` section 3b: the edited `dashboard.py` on a spare port with its data stubbed, driven in headless Chrome, asserting the change on the rendered page, with a screenshot. It fails: fix and rerun. After the restart, repeat the cheap part against `http://ix:5558` (a GET of `/api/data`, or a screenshot of the live page) so the proof shows the shipped build. Write the proof note in `~/vault/i447/proofs/` and put its link as the `**MM-DD done:** [proof](...)` line at the top of each task's description before `agent_claims.py done`.
 
 ## Response
 

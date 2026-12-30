@@ -82,6 +82,17 @@ installed. If you must run a broader check, pass the Bash tool an explicit
 
 Report: what was broken, what line was changed, and that tests pass.
 
+### Step 5b: Prove it end to end (declared tasks)
+
+When the bug is a declared task (a Todoist/dtd card: claimed with `/d`, filed
+by `/inkwelltodo`, or created for this fix), a passing regression test is not
+the finish. Run the check for the bug's surface from `/inkwelltodo` section 3b
+(the reported failure reproduced in a sandbox, then the same steps passing on
+the fix), loop until it passes, write the proof note in
+`~/vault/i447/proofs/`, and put its link as the `**MM-DD done:** [proof](...)`
+line at the top of the task description before `agent_claims.py done`. A bug
+fixed in passing with no card stops at Step 5.
+
 ### Step 6: Restart process (if process name was given)
 
 Restart it now that the fix is verified — **non-blocking**. The timeout people
