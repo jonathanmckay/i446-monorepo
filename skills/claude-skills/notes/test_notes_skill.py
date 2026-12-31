@@ -32,3 +32,27 @@ def test_empty_inbox_still_marks_habit_done():
         "Step 1 empty-inbox case must reference a specific step number or "
         "marking the habit done"
     )
+
+
+def test_jmreads_marker_is_an_app_block():
+    """
+    JM 2026-12-31: paragraphs under a `<jmreads>` marker in new-notes are
+    requested changes to the jm reads app and go through /inkwelltodo, like
+    the iOS app headings. Before this, /inkwelltodo counted only numbered or
+    bulleted items and ended a block at the first plain paragraph, so a
+    `<jmreads>` block had zero items and fell to /notes as ambiguous text.
+    """
+    notes = SKILL_MD.read_text()
+    inkwell = (SKILL_MD.parent.parent / "inkwelltodo" / "SKILL.md").read_text()
+    assert "<jmreads>" in notes, "/notes Step 1b must name the <jmreads> marker"
+    assert "<jmreads>" in inkwell, "/inkwelltodo must name the <jmreads> marker"
+    assert "blank-line-separated paragraph" in inkwell, (
+        "/inkwelltodo must count plain paragraphs under a marker as requests"
+    )
+    assert "runs to the next blank-line-separated non-list" not in inkwell, (
+        "the old rule ended every app block at the first plain paragraph"
+    )
+    assert "toread-add.py" in inkwell, (
+        "a link to read under <jmreads> goes to /toread, not to a code task"
+    )
+    assert "**jm reads**" in inkwell, "/inkwelltodo needs a jm reads lane"

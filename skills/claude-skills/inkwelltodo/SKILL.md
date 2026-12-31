@@ -1,6 +1,6 @@
 ---
 name: "inkwelltodo"
-description: "Pull the iOS / i446 app requests and bugs out of new-notes, file one Todoist task each ([2], @i447), start agents to build them in parallel lanes, then build, commit and deploy the apps (iPhone + Ix servers). Morning kickoff. Usage: /inkwelltodo [--dry-run]"
+description: "Pull the iOS / i446 app requests and bugs (dtd, janus, Inkwell, jmdash, jm reads) out of new-notes, file one Todoist task each ([2], @i447), start agents to build them in parallel lanes, then build, commit and deploy the apps (iPhone + Ix servers). Morning kickoff. Usage: /inkwelltodo [--dry-run]"
 user-invocable: true
 ---
 
@@ -9,16 +9,34 @@ user-invocable: true
 JM jots app requests and bugs in `~/vault/z_ibx/new-notes.md` (and phone
 captures in `~/vault/z_ibx/phone/`) under per-app headings: `dtd ios`,
 `janus ios`, `inkwell`, `dtd` / `janus` (CLI or web), with numbered items
-under each. This skill turns them into shipped work. First run: 2026-10-25.
+under each, or under an app marker in angle brackets (`<jmreads>`) with one
+request per paragraph. This skill turns them into shipped work. First run:
+2026-10-25.
 
 ## 1. Extract
 - Read `new-notes.md` and every file in `z_ibx/phone/`. An app block starts
-  at a line naming an app (dtd / janus / inkwell / dash / vault, optionally
-  with ios / cli / web) and runs to the next blank-line-separated non-list
-  paragraph. Each numbered or bulleted item with text is one request; skip
-  empty items (`5.`). Ignore everything else (o314, people notes, todos):
-  that stays for `/notes`. `/notes` calls this skill first (its Step 1b)
-  whenever the inbox holds an app block, so the usual entry point is `/notes`.
+  at a line naming an app (dtd / janus / inkwell / dash / vault / jm reads,
+  optionally with ios / cli / web). The line is written one of two ways, and
+  the way decides what counts as an item and where the block ends:
+
+  | Opening line | One request is | Block ends at |
+  |---|---|---|
+  | Bare heading (`dtd ios`, `janus`) | each numbered or bulleted item with text | the first paragraph that is not a list item |
+  | Marker in angle brackets (`<jmreads>`, `<jm reads>`, `<dtd ios>`; 2026-12-31) | each numbered or bulleted item, and each blank-line-separated paragraph | the next `<...>` marker, app heading, date header (`YYYY.MM.DD`) or labelled block (`d359`, `d358`, `o314`, `iw01`, `f692`) |
+
+  Only a marker naming one of these apps opens a block; any other `<...>`
+  is a note to the sorter and stays for `/notes`. Skip empty items (`5.`).
+  Ignore everything else (o314, people notes, todos): that stays for
+  `/notes`. `/notes` calls this skill first (its Step 1b) whenever the inbox
+  holds an app block, so the usual entry point is `/notes`.
+- **jm reads items: a change or something to read?** An item that only hands
+  over a link ("add this to the list of things to read: <url>") is content,
+  not a change to the app. Run
+  `python3 ~/i446-monorepo/tools/hcmc/toread-add.py "<url>"` (the `/toread`
+  skill), delete the line, file no task, and report it as `📚 <title>`.
+  Everything else under the marker is a request. That includes adding or
+  cutting a feed source: JM asking is the approval, so it does not wait for
+  the weekly thumbs review in `/1hcmc`.
 - **Error lines** (2026-12-17). dtd and janus append their own failures:
   `dtd error 12-17 09:41: ✗ edit form exited  (KeyError: 'due'; last action: enter 6j4r…; stderr: …)`.
   A line starting `dtd error ` or `janus error ` is one request by itself:
@@ -60,8 +78,9 @@ under each. This skill turns them into shipped work. First run: 2026-10-25.
   (refresh the cache first: `did-fast.py --refresh-cache`).
 - Filed means deleted from the inbox (JM 2026-12-12: "when notes are read
   here and put into DTD, they should be deleted from here"). As soon as an
-  item's Todoist task exists, remove its line, plus the app heading and any
-  image embed once every item under them is filed, from `new-notes.md`;
+  item's Todoist task exists, remove its line, plus the app heading or
+  `<app>` marker and any image embed once every item under them is filed,
+  from `new-notes.md`;
   leave the rest intact. An item whose task creation failed stays. This
   holds for any numbered request you file, including one that is about the
   notes flow itself or sits under no app heading: it is an item, not a
@@ -82,7 +101,8 @@ in order. Typical lanes:
 - **keys / shared UI**: EntryBar.swift, KeyRow.swift, RefreshableTextEditor.swift, sheet keyboard wiring
 - **janus**: JanusView (list, swipes, timer card), JanusStore, TimelineRow in InkwellCore, `tools/janus/mobile.py`
 - **dtd**: DtdView, DtdStore, DtdTask in InkwellCore, `tools/dtd/dtd.py`, `dtd_forms.py`
-- **Inkwell / vault**: VaultView, VaultTabStore, VaultCore, `tools/vault-mobile/`
+- **Inkwell / vault**: VaultView, VaultTabStore, VaultCore, `tools/vault-mobile/` (all of `server.py` except its `/brief*` functions)
+- **jm reads**: ReadsView.swift, ReadsExcerpt.swift in InkwellCore; the desktop page (`tools/personal-dashboard/jmreads.py`, `jmreads_stories.py`, the `/jmreads*` and `/api/reads` routes in `dashboard.py`); the phone API (only the `/brief*` functions in `tools/vault-mobile/server.py`); the feeds (`tools/jmreads-brief/`, launchd `com.jm.jmreads-*`; the Economist brief is `~/code/x953-hcmc0/feed_writer.py`, its own repo, which step 4's worktree commit does not cover); `tools/blocksite/` (the Chrome extension that sends news sites to jm reads)
 - **CLI**: `tools/did/dtd.sh`, `tools/tg/janus.py` (run `test_dtd_launch_smoke.py` after dtd.sh edits)
 
 Every agent brief must say: its files and what other lanes own; re-read a
@@ -133,7 +153,8 @@ goes ✅ without it.
   `g245/task-style-guide.md`), written before `agent_claims.py done`.
 
 ## 4. Integrate, commit, deploy (after ALL lanes report)
-1. Build all three apps once with one derived-data dir; run
+1. Build every app target the lanes touched (dtd, janus, jmdash, jmreads,
+   Inkwell) once with one derived-data dir; run
    `swift run CoreCheck` (InkwellCore) and the pytest files the lanes touched
    (`tools/dtd`, `tools/janus`, …). Fix integration breaks yourself.
 2. Commit only the lanes' files via a worktree on `origin/wip` (never a
@@ -141,7 +162,7 @@ goes ✅ without it.
    copy the files in, commit (attribution trailer), `git push origin HEAD:wip`,
    `git worktree remove`. Check `git diff origin/wip -- <file>` first so you
    only ship the lanes' hunks.
-3. iPhone: `echo "dtd janus Inkwell jmdash" > ~/files/i447/ios-deploy-trigger.txt`
+3. iPhone: `echo "dtd janus Inkwell jmdash jmreads" > ~/files/i447/ios-deploy-trigger.txt`
    (Syncthing → Straylight's `com.jm.ios-deploy-sync`, `scripts/install-ios-deploy-sync.sh`;
    works from Ix with no inbound ssh), then read `~/files/i447/ios-deploy.log` until `deploy done`; only list the apps
    that changed. "device not able to fulfill usage assertion" = the phone is
@@ -150,6 +171,14 @@ goes ✅ without it.
    `ssh ix 'launchctl kickstart -k gui/$(id -u)/com.jm.dtd'` (dtd web + phone API),
    `ssh ix 'launchctl kickstart -k gui/$(id -u)/com.jm.janus-mobile'`; smoke
    `curl -s localhost:5560/api/tasks | head -c 200` / `:5561/api/timeline?lite=1`.
+   jm reads has two servers: `com.jm.dashboard-personal` serves the desktop
+   page (smoke `curl -s localhost:5558/api/reads | head -c 200`) and
+   `com.jm.vault-mobile` serves the phone app (smoke
+   `curl -s -o /dev/null -w '%{http_code}' localhost:5571/brief`; 401 without
+   the token means it is up). Both import `tools/jmreads-brief/`, so a change
+   there restarts both. A `tools/blocksite/` change reaches Straylight by
+   Syncthing but runs only after the extension is reloaded in each Chrome
+   profile: that step is JM's, so the task goes 🕐 with it named.
 5. Terminal dtd picks up dtd.sh changes on restart: `echo local >
    /tmp/ix-tui-dtd-<wrapper pid>.switch` then POST `abort` to its fzf port
    (see the ix-tui wrapper); janus restarts itself on Ix when idle.

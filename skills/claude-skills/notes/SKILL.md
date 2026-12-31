@@ -35,8 +35,10 @@ run Step 1b.
 
 If the inbox (new-notes or phone captures) holds a `dtd error ` / `janus error `
 line (Step 1a) or an app block, as `/inkwelltodo`
-defines it (a line naming dtd / janus / inkwell / dash / vault, or a numbered
-list of requests and bugs about those apps), invoke the `/inkwelltodo` skill
+defines it (a line naming dtd / janus / inkwell / dash / vault / jm reads, a
+numbered list of requests and bugs about those apps, or an app marker in
+angle brackets such as `<jmreads>`, under which every paragraph is a
+requested change to that app; JM 2026-12-31), invoke the `/inkwelltodo` skill
 now, before routing anything else (JM 2026-12-05: "incorporate inkwelltodo
 into the standard /notes command"). It files one Todoist task per item,
 removes those lines from new-notes, and starts its lane agents in the
@@ -46,7 +48,8 @@ when the lanes report back, and its report goes after this skill's Step 6.
 
 App items never go through Steps 3-4 (no d359, d358, o314 or iw01 routing)
 and never through Step 7's action-item list: `/inkwelltodo` already filed
-them. No app block: skip this step.
+them. A paragraph under `<jmreads>` is never an ambiguous block to ask JM
+about. No app block: skip this step.
 
 ### Step 2: Read the sort instructions
 
