@@ -107,3 +107,32 @@ def test_pack_row_is_embodied_on_departure_day():
     row = next(r for r in trip.load_rows(text) if r["id"] == "pack")
     assert row["when"] == "S" and (row["n"], row["v"]) == (15, 15)
     assert task_context.infer(row["task"].split(";")[0]) == "🖐️"
+
+
+# ── one trip, one group (2026-12-31) ──
+
+def _task(i, recurring=False, **kw):
+    t = {"id": i, "content": f"{i} prep (30) [200]", "due": {"date": "2027-01-18", "is_recurring": recurring}}
+    t.update(kw)
+    return t
+
+
+def test_a_rerun_reuses_the_group_the_trip_already_has():
+    doc, arg = _task("doc"), _task("arg")
+    assert trip.choose_parent(doc, arg) == (doc, None)
+    assert trip.choose_parent(doc, None) == (doc, None)
+
+
+def test_a_recurring_task_is_never_the_parent_a_one_off_stands_in():
+    rec = _task("rec", recurring=True)
+    assert trip.choose_parent(None, rec) == (None, rec)
+    # the doc still naming the recurring card (the Dad Spa state) is not a group either
+    assert trip.choose_parent(rec, rec) == (None, rec)
+    assert trip.choose_parent(rec, None) == (None, None)
+
+
+def test_a_closed_or_deleted_group_is_not_reused():
+    arg = _task("arg")
+    assert trip.choose_parent(_task("doc", checked=True), arg) == (arg, None)
+    assert trip.choose_parent(_task("doc", is_deleted=True), None) == (None, None)
+    assert trip.choose_parent(None, None) == (None, None)

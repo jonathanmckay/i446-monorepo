@@ -207,6 +207,18 @@ class TodoistTriager:
                 print(f"\n⏭️  Skipping ritual card: {content}")
             return
 
+        # A subtask belongs to a dtd group (lib/dtd_groups.py): moving it to
+        # another project strips its parent, and an appended [N] is then
+        # drained from the outcome's value. Six of the Dad Spa trip's ten
+        # inputs were routed out of their group this way (2026-12-17, found
+        # 2026-12-31). The outcome (parent) is still triaged; its inputs
+        # follow it.
+        if task.get("parent_id"):
+            self.stats["skipped"] += 1
+            if self.verbose:
+                print(f"\n⏭️  Skipping subtask: {content}")
+            return
+
         self.stats["processed"] += 1
 
         if self.verbose:

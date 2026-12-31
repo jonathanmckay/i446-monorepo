@@ -46,3 +46,16 @@ def test_non_ritual_task_still_gets_estimated():
             "priority": 1, "due": None}
     triager._process_task(task)
     assert triager.stats["processed"] == 1
+
+
+def test_a_subtask_is_never_routed_out_of_its_group():
+    """2026-12-31: "Book remaining flights ..." under the spa trip's prep task
+    was moved to another project by keyword, which detached it."""
+    triager = _load_triager()
+    task = {"id": "6jCC8rrf3r5x9466", "parent_id": "6jHRRgPXgmjxp7qQ", "labels": ["家"],
+            "content": "Book remaining flights, lodging and ground transport", "priority": 1, "due": None}
+    with patch("requests.post") as post, patch("requests.get") as get:
+        triager._process_task(task)
+    post.assert_not_called()
+    get.assert_not_called()
+    assert triager.stats["processed"] == 0 and triager.stats["skipped"] == 1

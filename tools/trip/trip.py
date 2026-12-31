@@ -8,7 +8,9 @@
 
 The rows come from the Timeline table in ~/vault/g245/5e0/5e0-travel-protocol.md
 (edit them there, not here). Each applicable row becomes a subtask of the
-trip's prep task (a /grp group), due S+offset; a day already past lands
+trip's prep task (a /grp group), due S+offset. One trip is one group: a
+rerun reuses the doc's trip_parent, and a recurring --parent is replaced by a
+one-off outcome with its name and [N] (choose_parent); a day already past lands
 today. `daily` rows become one standalone hcbp card per trip day.
 
 The trip doc (i447/i444/<year>/<slug>.md) is created from a template when
@@ -159,6 +161,35 @@ def value_of(content: str) -> int:
     return sum(int(v) for v in _VALUE.findall(content or ""))
 
 
+# ---------------------------------------------------------------- parent
+
+def is_recurring(task: dict | None) -> bool:
+    return bool(((task or {}).get("due") or {}).get("is_recurring"))
+
+
+def is_open(task: dict | None) -> bool:
+    return bool(task) and not task.get("checked") and not task.get("is_deleted")
+
+
+def choose_parent(doc_parent: dict | None, arg_parent: dict | None) -> tuple[dict | None, dict | None]:
+    """(parent to attach to, recurring task a new one-off stands in for).
+
+    One trip is ONE dtd group (JM 2026-12-31: "make bundling the standard"):
+      1. the group this trip already has (the doc's trip_parent), while it is
+         open and not recurring, so a rerun never makes a second outcome;
+      2. else the task passed as --parent;
+      3. else a new outcome.
+    A recurring task is never the parent: dtd does not treat one as a group
+    (lib/dtd_groups.py), so the Dad Spa rows hung under an annual reminder
+    showed as ten loose cards. It is returned as the second value and the
+    caller creates a one-off outcome carrying its name and [N] instead."""
+    if is_open(doc_parent) and not is_recurring(doc_parent):
+        return doc_parent, None
+    if is_open(arg_parent):
+        return (None, arg_parent) if is_recurring(arg_parent) else (arg_parent, None)
+    return None, None
+
+
 # ---------------------------------------------------------------- plan
 
 def day(d: dt.date) -> str:
@@ -235,15 +266,24 @@ def cmd_plan(a) -> int:
     plan = build_plan(rows, a, start, end, today, already)
 
     # The outcome: an existing prep task (keep its [N]) or a new one.
-    parent = todoist.get_task(a.parent) if a.parent else None
-    if a.parent and not parent:
+    arg_parent = todoist.get_task(a.parent) if a.parent else None
+    if a.parent and not arg_parent:
         raise SystemExit(f"no task {a.parent}")
+    doc_pid = read_fm(doc_text)[0].get("trip_parent", "") if doc_text else ""
+    doc_parent = todoist.get_task(doc_pid) if doc_pid else None
+    parent, stands_for = choose_parent(doc_parent, arg_parent)
     group = [p for p in plan if not p["daily"]]
     if parent:
-        budget = value_of(parent["content"]) - sum(value_of(c["content"]) for c in open_children(a.parent))
+        budget = value_of(parent["content"]) - sum(value_of(c["content"]) for c in open_children(parent["id"]))
         if value_of(parent["content"]) and group:
             fit_values(plan, budget)
         p_name = parent["content"]
+    elif stands_for:
+        # A fresh one-off with the recurring task's name and JM's [N]: no
+        # children yet, so the whole value is the budget.
+        p_name = stands_for["content"]
+        if value_of(p_name) and group:
+            fit_values(plan, value_of(p_name))
     else:
         v = a.value or math.ceil(sum(p["v"] for p in group) * 1.25)
         p_name = f"{a.name} trip prep (15) [{v}]"
@@ -255,6 +295,10 @@ def cmd_plan(a) -> int:
           f"label {a.label}  doc {doc_rel}{'' if doc_text else ' (new)'}")
     pdue = (parent.get("due") or {}).get("date", "-") if parent else day(first_due)
     print(f"parent {'existing: ' if parent else 'new: '}{p_name}  due {pdue}")
+    if stands_for:
+        print(f"  ! {stands_for['id']} is recurring ({(stands_for.get('due') or {}).get('string', '')}) "
+              f"and cannot be a group: a one-off outcome takes its name and [N]. "
+              f"The recurring card is left as it is; skip this year's occurrence so its [N] is not paid twice.")
     if parent and (parent.get("due") or {}).get("date", "") > first_due.isoformat():
         print(f"  ! parent is due {(parent['due'] or {})['date']}, after its first input "
               f"({first_due}); dtd hides inputs until the parent is due. Not moving it.")
@@ -282,7 +326,9 @@ def cmd_plan(a) -> int:
         parent = todoist.create_task(
             p_name, labels=[a.label, GROUP_LABEL], due_date=first_due.isoformat(),
             project_id=pid, description=f"[Trip doc]({obsidian_url(doc_rel)})\n"
-                                        f"{start} to {end}")
+                                        f"{start} to {end}"
+                                        + (f"\nOne-off group standing in for the recurring card "
+                                           f"{stands_for['id']}." if stands_for else ""))
         print(f"+ {p_name}")
     daily_pid = project_id_for(DAILY_LABEL)
 

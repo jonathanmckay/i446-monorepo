@@ -40,6 +40,16 @@ genuinely unknown who-goes.
 python3 ~/i446-monorepo/tools/trip/trip.py candidates
 ```
 
+**One trip is one group.** Every prep row sits under a single outcome so dtd
+shows the trip as one block (JM 2026-12-31). The script enforces it: a rerun
+reuses the doc's `trip_parent`, and a recurring `--parent` (an annual "... trip
+prep" reminder) is never used as the parent, because dtd does not treat a
+recurring task as a group. It prints `! <id> is recurring ...` and creates a
+one-off outcome with the same name and `[N]`. When that line appears, move
+the recurring card to its next occurrence with Todoist `reschedule-tasks`
+(never complete it, never `/defer` it) and say so in the reply. Never move a
+trip input to another project: that detaches it from the group.
+
 If a task is this trip's prep ("Ski Trip prep (30) [1000]" for a ski trip),
 pass `--parent <id>`: its `[N]` is JM's value and is never changed; the
 script scales the inputs to fit under it. If its existing trip doc is not at
