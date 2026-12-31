@@ -38,6 +38,11 @@ left unpriced.
   so the entry is never asked about again. Do not send 0 through `log` (it
   would file a posthoc task). `zero` does that itself for an entry tagged
   `#家`, `#s897` or `#xk87`, so the tags still pay their 1分/min (2026-12-26).
+- **The rulebook answers first.** `log` and `sweep` look an unpriced entry up
+  in the n156 → 霓虹 rulebook, a table in the 分 doc
+  (`~/vault/g245/neon-habit-principles/fen.md`, read by
+  `lib/neon/entry_rules.py`): a row for its name prices it and the reply
+  carries `rule`. Only an entry with no row reaches JM (JM 2026-12-31).
 - **睡觉 is skipped**: `/0t` owns sleep.
 - **Stop on a write failure.** If `log` returns `ok: false`, report the error
   text and move on to the next entry; never retry with different points and
@@ -61,6 +66,7 @@ left unpriced.
    | Reply | Meaning | Do |
    |---|---|---|
    | `ok` with `points` | priced (a habit by its minutes, a task by its `[N]`) | note it |
+   | `ok` with `rule` | priced by its rulebook row (`kids time @xk87 = 1/m`) | note it, How = `rule` |
    | `already` | paid before this run (crossed-off task, open credit) | note it, no 分 added |
    | `needs_points` | janus cannot price it | queue for step 4 |
    | `needs_kid` | a math / english / 中文 entry with no kid tag | queue for step 4 |
@@ -75,6 +81,11 @@ left unpriced.
    - a total or a rate → `unpointed.py log <id> --points "<answer>" [--date D]`
    - a kid → `unpointed.py log <id> --kid <20|22|26> [--date D]`; if that
      comes back `needs_points`, ask for the points too.
+   An answer that will recur (a named activity, not a one-off) gets a row in
+   the rulebook table so it is never asked again: Entry, Project, 分 (`0`, a
+   total, or `N/m`), today's date. Write the rate JM gave for the entry
+   itself, not the multiple its tags produce ("3x" on an entry with two
+   stacking tags is a `1/m` row).
    Similar entries may share one question when JM's answer plainly covers
    them (three "vibing" slices); say so in the question.
 5. **check_tasks_pointed.** From the `find-activity` completions step 1

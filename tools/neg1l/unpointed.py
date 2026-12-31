@@ -18,7 +18,13 @@ asks nothing, and reports what is left for JM (needs_points, needs_kid, fills).
 --close-card completes the ✅ -1l ritual when nothing is left (today only,
 04:00-22:00). No model in the loop: the same calls every time.
 
-This file prices nothing itself. `log` posts the row to the janus-mobile
+`log` (with no --points) and `sweep` consult the n156 → 霓虹 rulebook, a table
+in the 分 doc (lib/neon/entry_rules.py): an entry janus answers `needs_points`
+for, whose name has a row there, is re-posted with that row's 0 / total /
+rate, and the reply carries `rule`. No row, a 😈 fill, or an entry longer
+than the rulebook's ceiling is still asked about.
+
+Beyond that lookup this file prices nothing itself. `log` posts the row to the janus-mobile
 server on Ix (tools/janus/mobile.py log_entry, the phone's swipe), which owns
 every double-credit guard: open credits, crossed-off tasks, kid routing, the
 stale-cut refusal and the shared ledger (lib/entry_points.py). Its reply is
@@ -94,6 +100,61 @@ def stacking_tags(row: dict) -> list:
     return [t for t in (row.get("tags") or []) if t in STACKING_TAGS and t != own]
 
 
+def log_body(row: dict, day: dt.date | None, points: str | None = None,
+             kid: str | None = None, kid_ask: bool = True) -> dict:
+    """One /api/log request for a timeline row (or a select() entry)."""
+    body = {"id": str(row.get("id")), "desc": row.get("desc") or "",
+            "minutes": int(row.get("minutes") or 0), "project": row.get("project") or "",
+            "tags": list(row.get("tags") or [])}
+    if kid_ask:
+        body["kid_ask"] = True
+    if day is not None:
+        body["date"] = day.isoformat()
+    if points is not None:
+        body["points"] = points
+    if kid is not None:
+        body["kid"] = kid
+    return body
+
+
+def _zero(row: dict, day: dt.date | None, target: dt.date) -> dict:
+    """0 分 for the entry. With domain tags it goes through the log route at
+    0 so did-fast's tag rule still credits each domain (JM 2026-12-26, a
+    movie @hcmc #家 #s897 #xk87); otherwise the ledger alone records it."""
+    if stacking_tags(row):
+        return _http("/api/log", log_body(row, day, points="0", kid_ask=False))
+    import entry_points
+    entry_points.record(target, {str(row.get("id")): 0}, "-1l")
+    return {"ok": True, "points": 0, "zero": True}
+
+
+def apply_rules(row: dict, reply: dict, post_fn, zero_fn, rules=None) -> dict:
+    """The n156 → 霓虹 rulebook (the table in the 分 doc, lib/neon/entry_rules.py;
+    JM 2026-12-31): an entry janus cannot price (`needs_points`) whose name
+    has a row there is answered with that row instead of being asked about.
+    `post_fn(row, points)` re-posts with the answer, `zero_fn(row)` records 0.
+    Everything else is returned untouched: a priced / already / needs_kid /
+    failed reply, a 😈 fill (never priced unasked), an entry with no rule or
+    one longer than the rulebook's ceiling. The reply gains `rule`."""
+    if not (isinstance(reply, dict) and reply.get("ok") and reply.get("needs_points")):
+        return reply
+    if AGENT_TAG in (row.get("tags") or []):
+        return reply
+    try:
+        from neon import entry_rules
+        if rules is None:
+            rules = entry_rules.load()[0]
+        rule = entry_rules.match(rules, row.get("desc"), row.get("project"), row.get("minutes"))
+    except Exception:  # noqa: BLE001 - an unreadable rulebook means ask, as before
+        return reply
+    if rule is None:
+        return reply
+    out = zero_fn(row) if rule.value == "0" else post_fn(row, rule.value)
+    if isinstance(out, dict):
+        out["rule"] = rule.label
+    return out
+
+
 def _http(path: str, body: dict | None = None) -> dict:
     req = urllib.request.Request(BASE + path, method="POST" if body is not None else "GET",
                                  data=None if body is None else json.dumps(body).encode(),
@@ -159,7 +220,8 @@ def sweep(entries: list, log_fn, relist_fn=None) -> dict:
         elif r.get("already"):
             already += 1
         else:
-            priced.append({**brief, "points": r.get("points")})
+            priced.append({**brief, "points": r.get("points"),
+                           **({"rule": r["rule"]} if r.get("rule") else {})})
     left = len(relist_fn()) if relist_fn else len(needs) + len(failed)
     return {"ok": True, "priced": priced, "already": already, "needs": needs,
             "failed": failed, "left": left}
@@ -246,11 +308,10 @@ def main(argv: list) -> int:
                        "left": len(entries)}
             else:
                 def _log(e):
-                    body = {"id": e["id"], "desc": e["desc"], "minutes": e["minutes"],
-                            "project": e["project"], "tags": e["tags"], "kid_ask": True}
-                    if day is not None:
-                        body["date"] = day.isoformat()
-                    return _http("/api/log", body)
+                    return apply_rules(
+                        e, _http("/api/log", log_body(e, day)),
+                        lambda r, pts: _http("/api/log", log_body(r, day, points=pts)),
+                        lambda r: _zero(r, day, target))
                 out = sweep(entries, _log, relist)
                 out["companions"] = _companions(day)
                 out["closed"] = bool(a.close_card and may_close_card(now, day, out["left"])
@@ -267,31 +328,15 @@ def main(argv: list) -> int:
                 out = {"ok": False, "error": "entry is still running"}
             elif row.get("logged") or str(a.id) in _logged_ids(target):
                 out = {"ok": True, "already": True}
-            elif a.cmd == "zero" and stacking_tags(row):
-                # 0 for the entry itself, but its domain tags still pay
-                # (JM 2026-12-26, a movie @hcmc #家 #s897 #xk87): through the
-                # log route, so did-fast's tag rule credits each domain.
-                body = {"id": str(a.id), "desc": row.get("desc") or "",
-                        "minutes": int(row.get("minutes") or 0), "project": row.get("project") or "",
-                        "tags": list(row.get("tags") or []), "points": "0"}
-                if day is not None:
-                    body["date"] = day.isoformat()
-                out = _http("/api/log", body)
             elif a.cmd == "zero":
-                import entry_points
-                entry_points.record(target, {str(a.id): 0}, "-1l")
-                out = {"ok": True, "points": 0, "zero": True}
+                out = _zero(row, day, target)
             else:
-                body = {"id": str(a.id), "desc": row.get("desc") or "",
-                        "minutes": int(row.get("minutes") or 0), "project": row.get("project") or "",
-                        "tags": list(row.get("tags") or []), "kid_ask": True}
-                if day is not None:
-                    body["date"] = day.isoformat()
-                if a.points is not None:
-                    body["points"] = a.points
-                if a.kid is not None:
-                    body["kid"] = a.kid
-                out = _http("/api/log", body)
+                out = _http("/api/log", log_body(row, day, points=a.points, kid=a.kid))
+                if a.points is None and a.kid is None:
+                    out = apply_rules(
+                        row, out,
+                        lambda r, pts: _http("/api/log", log_body(r, day, points=pts)),
+                        lambda r: _zero(r, day, target))
     except (urllib.error.URLError, OSError, RuntimeError, ValueError) as e:
         print(json.dumps({"ok": False, "error": f"janus-mobile on {BASE}: {e}"}, ensure_ascii=False))
         return 1

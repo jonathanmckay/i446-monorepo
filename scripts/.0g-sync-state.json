@@ -1,5 +1,14 @@
 {
   "version": 1,
-  "tasks": {},
-  "last_sync": "2026-12-31T10:00:00.979349-08:00"
+  "tasks": {
+    "tasks below 100": {
+      "todoist_id": "6jHRH67QjcXxGJ9c",
+      "minutes": 100
+    },
+    "fun evening with lx": {
+      "todoist_id": "6jHRH6CRmjmvprFC",
+      "minutes": 100
+    }
+  },
+  "last_sync": "2026-12-31T12:00:01.991721-08:00"
 }

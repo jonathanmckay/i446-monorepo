@@ -137,3 +137,69 @@ def test_companions_top_up_runs_for_today_in_progress_or_a_named_past_day():
     assert today[-3:] == ["--weekly-time", "--companions", "--today"]
     assert today[1].endswith("tools/0t/0t-fast.py")
     assert u.companions_cmd(dt.date(2026, 12, 28))[-3:] == ["--weekly-time", "--companions", "2026-12-28"]
+
+
+# ── the n156 → 霓虹 rulebook answers what janus would ask (2026-12-31) ──
+
+def _rules(text):
+    from neon import entry_rules
+    return entry_rules.parse("## n156 → 霓虹 rulebook\n| Entry | Project | 分 |\n|---|---|---|\n" + text)[0]
+
+
+def _apply(row, reply, rules):
+    calls = []
+    out = u.apply_rules(row, reply,
+                        lambda r, pts: calls.append(("post", r["id"], pts)) or {"ok": True, "points": 84},
+                        lambda r: calls.append(("zero", r["id"])) or {"ok": True, "points": 0, "zero": True},
+                        rules)
+    return out, calls
+
+
+def test_a_named_entry_is_answered_from_the_rulebook_instead_of_asked():
+    rules = _rules("| kids time | xk87 | 1/m |\n| unsure | | 0 |\n")
+    ask = {"ok": True, "needs_points": True}
+    out, calls = _apply(_e(1, desc="kids time", project="xk87", minutes=84), ask, rules)
+    assert calls == [("post", "1", "1/m")] and out["points"] == 84
+    assert out["rule"] == "kids time @xk87 = 1/m"
+    out, calls = _apply(_e(2, desc="unsure", project="infra", minutes=5), ask, rules)
+    assert calls == [("zero", "2")] and out["zero"] and out["rule"] == "unsure = 0"
+
+
+def test_the_rulebook_never_touches_a_reply_that_is_not_a_plain_ask():
+    rules = _rules("| kids time | xk87 | 1/m |\n")
+    row = _e(1, desc="kids time", project="xk87", minutes=84)
+    for reply in ({"ok": True, "points": 30}, {"ok": True, "already": True},
+                  {"ok": True, "needs_kid": True}, {"ok": False, "error": "stale"}):
+        out, calls = _apply(row, reply, rules)
+        assert out is reply and calls == []
+
+
+def test_a_fill_a_runaway_timer_and_an_unnamed_entry_are_still_asked():
+    rules = _rules("| kids time | xk87 | 1/m |\n")
+    ask = {"ok": True, "needs_points": True}
+    for row in (_e(1, desc="kids time", project="xk87", minutes=1, tags=["😈"]),
+                _e(2, desc="kids time", project="xk87", minutes=480),
+                _e(3, desc="park", project="xk87", minutes=40)):
+        out, calls = _apply(row, ask, rules)
+        assert out is ask and calls == []
+
+
+def test_sweep_counts_a_rule_priced_entry_as_priced_and_names_the_rule():
+    rules = _rules("| kids time | xk87 | 1/m |\n")
+
+    def log(e):
+        return u.apply_rules(e, {"ok": True, "needs_points": True},
+                             lambda r, pts: {"ok": True, "points": 30},
+                             lambda r: {"ok": True, "points": 0, "zero": True}, rules)
+    out = u.sweep([_e(1, desc="kids time", project="xk87"), _e(2, desc="park", project="xk87")], log)
+    assert out["priced"][0]["rule"] == "kids time @xk87 = 1/m" and out["priced"][0]["points"] == 30
+    assert [n["id"] for n in out["needs"]] == ["2"]
+
+
+def test_log_body_keeps_the_shapes_the_server_was_already_sent():
+    row = {"id": 7, "desc": "movie", "minutes": 90, "project": "hcmc", "tags": ["家"]}
+    assert u.log_body(row, None) == {"id": "7", "desc": "movie", "minutes": 90, "project": "hcmc",
+                                     "tags": ["家"], "kid_ask": True}
+    past = u.log_body(row, dt.date(2026, 12, 30), points="0", kid_ask=False)
+    assert past["date"] == "2026-12-30" and past["points"] == "0" and "kid_ask" not in past
+    assert u.log_body(row, None, kid="20")["kid"] == "20"
