@@ -208,13 +208,52 @@ def date_target(date_str) -> tuple:
     return None, None, None
 
 
-def find_row(book: calc.Book, sheet: str, date_str) -> Optional[int]:
-    """The daemon's lookup_row: first row in 2..800 whose date-column cell is
+def _ref_day(ref) -> _dt.date:
+    """The day a bare M/D is read against: a date, a journal `ts`, or today."""
+    if isinstance(ref, _dt.datetime):
+        return ref.date()
+    if isinstance(ref, _dt.date):
+        return ref
+    if isinstance(ref, str):
+        try:
+            return _dt.date.fromisoformat(ref[:10])
+        except ValueError:
+            pass
+    return _dt.date.today()
+
+
+LOOKAHEAD_DAYS = 7      # a bare M/D this far ahead is still "this one" (tomorrow's row)
+
+
+def bare_day(month: int, day: int, ref: _dt.date) -> Optional[_dt.date]:
+    """The date a bare M/D names on `ref`: its latest occurrence that is not
+    more than LOOKAHEAD_DAYS after it."""
+    limit = ref + _dt.timedelta(days=LOOKAHEAD_DAYS)
+    for y in (limit.year, limit.year - 1, limit.year - 2, limit.year - 3, limit.year - 4):
+        try:
+            d = _dt.date(y, month, day)
+        except ValueError:                          # 2/29 outside a leap year
+            continue
+        if d <= limit:
+            return d
+    return None
+
+
+def find_row(book: calc.Book, sheet: str, date_str, ref=None) -> Optional[int]:
+    """The daemon's lookup_row: the row in 2..800 whose date-column cell is
     that day (a real date matches by month/day, and year when one is given)
     or reads as the target text (a week label "11.3", at Excel's 15
     significant digits). On the daily sheets the column holds real dates,
     which the seed keeps as serial numbers; on the label sheets, numbers are
-    labels."""
+    labels.
+
+    A bare M/D means its latest occurrence no later than a week after `ref`
+    (a date or journal ts; today when omitted): "1/1" on New Year's Day is
+    this year's row, "12/31" in January is last year's, "4/1" in December is
+    a backfill of this April. A sheet with no row for that day answers None,
+    so the write fails instead of landing on another year's row. Until
+    2027-01-01 the first month/day match won, the retired AppleScript's scan:
+    hcbi and 0s897 carry two Januaries, and every "1/1" went to the 2026 row."""
     col = DATE_COL.get(sheet)
     if not col:
         return None
@@ -222,6 +261,7 @@ def find_row(book: calc.Book, sheet: str, date_str) -> Optional[int]:
     target = str(date_str).strip()
     month, day, year = date_target(target)
     dated = sheet not in LABEL_SHEETS
+    hits: list = []                                 # (date, row) for a bare M/D
     for row in range(2, 801):
         v = book.value(sheet, ci, row)
         if v is None:
@@ -230,10 +270,18 @@ def find_row(book: calc.Book, sheet: str, date_str) -> Optional[int]:
             if month is None:
                 continue
             d = calc._EPOCH + _dt.timedelta(days=int(v))
-            if d.month == month and d.day == day and (year is None or d.year == year):
-                return row
+            if d.month == month and d.day == day:
+                if year is None:
+                    hits.append((d.date() if isinstance(d, _dt.datetime) else d, row))
+                elif d.year == year:
+                    return row
             continue
         text = formula_text(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else str(v)
         if text == target:
             return row
+    if hits:
+        want = bare_day(month, day, _ref_day(ref))
+        for d, row in hits:
+            if d == want:
+                return row
     return None

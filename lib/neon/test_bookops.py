@@ -74,7 +74,15 @@ def test_find_row_dates_and_week_labels():
     b = calc.Book(cells)
     assert bookops.find_row(b, "0n", "11/22") == 327 and bookops.find_row(b, "0n", "2026-11-22") == 327
     assert bookops.find_row(b, "0n", "12/25") is None
-    assert bookops.find_row(b, "0s897", "1/3") == 10                # first match, as the script's scan
+    # a bare M/D is its latest occurrence up to a week ahead of the reference day (2027-01-01 bug)
+    assert bookops.find_row(b, "0s897", "1/3", ref=dt.date(2026, 1, 3)) == 400
+    assert bookops.find_row(b, "0s897", "1/3", ref=dt.date(2025, 12, 30)) == 400   # next week's row
+    assert bookops.find_row(b, "0s897", "1/3", ref="2025-02-01T08:00:00") == 10    # a journal ts
+    assert bookops.find_row(b, "0s897", "1/3", ref=dt.date(2025, 12, 20)) == 10    # a backfill, not next year
+    assert bookops.find_row(b, "0n", "11/22", ref=dt.date(2026, 12, 3)) == 327     # old backfill, same year
+    assert bookops.find_row(b, "0n", "1/3", ref=dt.date(2027, 1, 3)) is None       # no 2027 row: fail, not 2026's
+    assert bookops.find_row(b, "0n", "1/3", ref=dt.date(2026, 12, 31)) is None
+    assert bookops.bare_day(2, 29, dt.date(2027, 3, 1)) == dt.date(2024, 2, 29)
     assert bookops.find_row(b, "0s897", "1/3/26") == 400            # a year picks the right January
     assert bookops.find_row(b, "1分+1s", "11.3") == 47               # 11.299999999999999 reads 11.3
     assert bookops.find_row(b, "1n+", "11.4") == 52 and bookops.find_row(b, "分ledger", "11/22") is None

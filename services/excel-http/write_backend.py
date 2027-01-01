@@ -133,7 +133,7 @@ def judge_entry(b: calc.Book, path: str, e: dict, raw=None, mode=None, reapply: 
     out: dict = {"cause": None}
     target = e.get("week") or e.get("date")
     if target and sheet in bookops.DATE_COL:
-        found = bookops.find_row(b, sheet, target)
+        found = bookops.find_row(b, sheet, target, ref=e.get("ts"))
         if found != row:
             out = {"cause": "lookup", "what": "%r: book row %s, excel row %s" % (target, found, row)}
     xb, xa = e.get("before") or "", e.get("after") or ""

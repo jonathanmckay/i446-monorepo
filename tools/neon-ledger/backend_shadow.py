@@ -141,7 +141,7 @@ def judge(b: calc.Book, e: dict) -> dict:
         return {"cause": "backend", "what": "unknown sheet"}
     target = e.get("week") or e.get("date")
     if target and sheet in bookops.DATE_COL:
-        found = bookops.find_row(b, sheet, target)
+        found = bookops.find_row(b, sheet, target, ref=e.get("ts"))
         if found != row:
             out.update(cause="lookup", what=f"{target!r}: book row {found}, excel row {row}")
     mode = e.get("mode")
