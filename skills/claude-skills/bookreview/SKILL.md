@@ -1,6 +1,6 @@
 ---
 name: "bookreview"
-description: "Write a book review. Interactive: prompts for bullets, drafts in Obsidian for manual editing, publishes to the o315 blog on PUBLISH, then posts the review + stars to Goodreads via Chrome on PUSH. Usage: /bookreview <title>"
+description: "Use when JM asks to draft a book review, sends PUBLISH for a saved review, or sends PUSH to post or retry an existing review on Goodreads. Not for book recommendations or notes-only lookups. Usage: /bookreview <title>"
 user-invocable: true
 ---
 
@@ -140,12 +140,18 @@ PY
 
 ```
 Draft saved and opened in Obsidian for manual editing.
-When ready, send PUBLISH to deploy it to the o315 blog, then PUSH to post it to Goodreads.
+When ready, send PUBLISH to publish it to both the o315 blog and Goodreads.
 ```
 
 ### Step 6: Publish after manual edit
 
-Only continue when the user explicitly sends `PUBLISH` (or `publish`). Then:
+Only continue when the user explicitly sends `PUBLISH` (or `publish`).
+This is the single command for publishing to both the o315 blog and Goodreads.
+Complete the blog deployment, then continue directly to Step 6b without waiting
+for a second command. An explicit blog-only request skips Goodreads.
+Respect any confirmation required by the active tool; do not add a second
+workflow command or ask whether to continue to Goodreads.
+Then:
 
 1. Re-read the saved review file from disk so any manual Obsidian edits are included.
 
@@ -163,8 +169,10 @@ python3 ~/i446-monorepo/tools/hcmc/book-finish.py --reviewed --file ~/vault/hcmc
    to do, also on a re-publish). Surface any `WARN:` line. Publishing also
    means `draft: false` in the frontmatter: Hugo does not build drafts.
 
-2. **Goodreads is handled by PUSH** (Step 6b below), not here. Do not open
-   Goodreads or copy to the clipboard during PUBLISH.
+2. **Goodreads follows the verified blog deployment.** Run Step 6b automatically
+   after Step 6 succeeds. If Goodreads cannot be completed, report the blog URL
+   and the specific blocker; keep the blog published. `PUSH` retries Goodreads
+   only, without redeploying the blog or crediting the book again.
 
 3. **Publish to the o315 blog** by syncing generated blog copies from the vault source of truth:
 
@@ -236,12 +244,17 @@ open -a "Google Chrome" "https://jonathanmckay.com/reviews/<slug>/"
 
 If not `200`, diagnose and fix. The review is not done until it loads in prod.
 
-### Step 6b: PUSH — post the review to Goodreads
+6. **Continue to Goodreads now.** Run Step 6b using the same saved review.
+   Do not end with an instruction to send `PUSH`.
 
-Trigger: the user sends `PUSH` (or `push`, `goodreads`) after PUBLISH. Also
+### Step 6b: Post the review to Goodreads
+
+Trigger: automatically after Step 6 on `PUBLISH`, or when the user sends
+`PUSH` (or `push`, `goodreads`) to post or retry Goodreads only. Also
 accept `PUSH` on its own for a review file that is already published, and
 `/bookreview push <title>` to run only this step on an existing review.
-Posting is the user's explicit instruction; do not ask again.
+Posting is the user's explicit instruction. Do not ask for a second workflow
+command; follow any confirmation requirements of the active tool.
 
 Uses `mcp__claude-in-chrome__*` (one ToolSearch:
 `select:mcp__claude-in-chrome__tabs_context_mcp,mcp__claude-in-chrome__tabs_create_mcp,mcp__claude-in-chrome__navigate,mcp__claude-in-chrome__find,mcp__claude-in-chrome__computer,mcp__claude-in-chrome__tabs_close_mcp`).
@@ -307,10 +320,10 @@ After PUBLISH:
 ```
 Published: ~/vault/hcmc/reviews/YYYY/title.md (score: N) · finished YYYY-MM-DD
 Live at: https://jonathanmckay.com/reviews/<slug>/
-Send PUSH to post it to Goodreads.
+Goodreads: <review url> (N stars, date finished set or left unchanged)
 ```
 
-After PUSH:
+After a Goodreads-only PUSH:
 ```
 Goodreads: <review url> (N stars, date finished set)
 ```
