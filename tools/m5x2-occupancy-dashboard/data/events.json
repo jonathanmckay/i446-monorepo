@@ -10908,5 +10908,205 @@
     "unit": "A104",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "184",
+    "prop": "ms43",
+    "unit": "434",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2027-01-02",
+    "kind": "leased",
+    "unit_id": "503",
+    "prop": "ps91",
+    "unit": "918",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "266",
+    "prop": "m405",
+    "unit": "21",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "1005",
+    "prop": "kn47 K2",
+    "unit": "A206",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "911",
+    "prop": "kn47 K1",
+    "unit": "G101",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2027-01-01",
+    "kind": "movein",
+    "unit_id": "1249",
+    "prop": "tc68",
+    "unit": "D100",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "170",
+    "prop": "b101",
+    "unit": "7",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "36",
+    "prop": "s300",
+    "unit": "7",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "435",
+    "prop": "w226",
+    "unit": "2",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "752",
+    "prop": "k308",
+    "unit": "312-B",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "996",
+    "prop": "kn47 K2",
+    "unit": "A105",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "684",
+    "prop": "j312",
+    "unit": "3112",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2027-01-06",
+    "kind": "leased",
+    "unit_id": "1107",
+    "prop": "o155-Oak",
+    "unit": "B3",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2027-01-01",
+    "kind": "movein",
+    "unit_id": "718",
+    "prop": "c313",
+    "unit": "10",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2027-01-01",
+    "kind": "movein",
+    "unit_id": "974",
+    "prop": "kn47 K1",
+    "unit": "L207",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "535",
+    "prop": "rl16",
+    "unit": "A22",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "1441",
+    "prop": "c702",
+    "unit": "K203",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2027-01-26",
+    "kind": "leased",
+    "unit_id": "1182",
+    "prop": "tc68",
+    "unit": "B33",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2027-01-01",
+    "kind": "movein",
+    "unit_id": "127",
+    "prop": "a210",
+    "unit": "8",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-01",
+    "effective": "2026-12-31",
+    "kind": "moveout",
+    "unit_id": "554",
+    "prop": "rl16",
+    "unit": "B17",
+    "tenant": null,
+    "baseline": false
   }
 ]
