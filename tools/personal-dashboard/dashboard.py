@@ -4165,14 +4165,41 @@ def jmreads_delete(book_id):
 def jmreads_vote():
     """Desktop thumbs on a brief item (2026-12-07). Same ledger and item keys
     as the phone (vault-mobile /brief/feedback); tomorrow's Techmeme brief
-    reads them to pick its stories."""
+    reads them to pick its stories.
+
+    A thumbs-up also asks for the item's AI report (2027-01-02, JM: "what
+    should I know / learn based on this story?"). story_report.request only
+    marks it pending and starts a detached writer, after the vote is in the
+    ledger; whatever it does, the vote's own reply is unchanged. `report` is
+    "pending", "done", or None when none is on the way."""
     import jmreads_stories
     j = request.get_json(silent=True) or {}
-    code, err = jmreads_stories.jm_votes.record(str(j.get("story") or ""), str(j.get("key") or ""),
-                                                j.get("vote"), "desktop")
+    story, key = str(j.get("story") or ""), str(j.get("key") or "")
+    code, err = jmreads_stories.jm_votes.record(story, key, j.get("vote"), "desktop")
+    report = None
     if code == 200:
+        if j.get("vote") == 1:
+            try:
+                state = jmreads_stories.story_report.request(story, key)
+                report = state if state in ("pending", "done") else None
+            except Exception:
+                report = None
         jmreads.invalidate()
-    return jsonify({"ok": code == 200, "error": err or None}), code
+    return jsonify({"ok": code == 200, "error": err or None, "report": report}), code
+
+
+@app.route("/jmreads/report")
+def jmreads_report():
+    """The AI report on one brief item: {status: pending|done|failed|none,
+    text}. The page polls this after a thumbs-up until the writer is done;
+    a finished report drops the /api/reads cache so a reload carries it."""
+    import jmreads_stories
+    rep = jmreads_stories.story_report.get(request.args.get("story", ""), request.args.get("key", ""))
+    if rep and rep["status"] in ("done", "failed"):
+        jmreads.invalidate()
+    resp = jsonify(rep or {"status": "none", "text": ""})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
 @app.route("/jmreads/anki/<cmd>", methods=["POST"])

@@ -67,6 +67,7 @@ from merge3 import drop_delivered, merge3  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jmreads-brief"))
 import feed_policy  # noqa: E402  (jm reads: hidden sources + per-source daily card cap, 2026-12-17)
 import anki_link  # noqa: E402  (jm reads: Anki cards in the phone feed, 2026-12-18; stdlib-only at import)
+import story_report  # noqa: E402  (jm reads: AI report on a thumbs-upped item, 2027-01-02; stdlib-only at import)
 
 VAULT = Path(os.environ.get("VAULT_MOBILE_VAULT", Path.home() / "vault"))
 TOKENS_FILE = Path(os.environ.get("VAULT_MOBILE_TOKENS", Path.home() / ".config" / "vault-mobile" / "tokens.json"))
@@ -764,6 +765,12 @@ def brief():
         days = 3
     floor = (datetime.now().date() - timedelta(days=days - 1)).isoformat()
     votes = _votes()
+    # Finished AI reports (story_report.py, 2027-01-02): the text rides on its
+    # item as `report`; an item without one has no such field.
+    try:
+        reports = {k: r["text"] for k, r in story_report.load(STORIES_DIR).items() if r["status"] == "done" and r["text"]}
+    except Exception:
+        reports = {}
     out = []
     for path in STORIES_DIR.glob("*.json") if STORIES_DIR.is_dir() else []:
         try:
@@ -780,6 +787,9 @@ def brief():
             if not isinstance(sec, dict):
                 continue
             items = [dict(it, vote=votes.get((path.stem, it["key"]), 0)) for i, _, it in keyed if i == si]
+            for it in items:
+                if (path.stem, it["key"]) in reports:
+                    it["report"] = reports[(path.stem, it["key"])]
             sections.append({"name": str(sec.get("name") or ""), "sub": str(sec.get("sub") or ""),
                              "rtl": bool(sec.get("rtl")), "items": items})
         out.append({"id": path.stem, "date": day, "source": str(rec.get("source") or ""),
@@ -824,6 +834,15 @@ def brief_feedback():
         f.parent.mkdir(parents=True, exist_ok=True)
         with f.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    # A thumbs-up asks for the item's AI report (2027-01-02, JM: "what should I
+    # know / learn based on this story?"). The vote is already on disk; this
+    # only marks the report pending and starts a detached writer, and nothing
+    # it does changes the reply. The phone sees the text on its next GET /brief.
+    if vote == 1:
+        try:
+            story_report.request(story, key, stories_dir=STORIES_DIR)
+        except Exception:
+            pass
     return jsonify({"ok": True})
 
 

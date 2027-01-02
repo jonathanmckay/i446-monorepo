@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The Verge main stories for jm reads (2027-01-02). 05:20 daily on Ix.
+     Install: cp to ~/Library/LaunchAgents && launchctl bootstrap gui/$(id -u) <path>.
+     HOME + PATH set, no SessionCreate: claude -p reads the mirrored
+     ~/.claude/.credentials.json like the other headless jobs. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.jm.jmreads-verge</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>/Users/mckay/i446-monorepo/tools/jmreads-brief/verge_brief.py</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>HOME</key><string>/Users/mckay</string>
+    </dict>
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Hour</key><integer>5</integer><key>Minute</key><integer>20</integer></dict>
+    </array>
+    <key>StandardOutPath</key><string>/Users/mckay/.local/state/jmreads/verge.log</string>
+    <key>StandardErrorPath</key><string>/Users/mckay/.local/state/jmreads/verge.log</string>
+</dict>
+</plist>

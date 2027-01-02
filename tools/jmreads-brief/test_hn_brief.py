@@ -22,7 +22,8 @@ def test_write_puts_stats_first_and_links_the_discussion():
     reply = json.dumps([{"title": "Big", "text": "It happened. https://x.y"}, {"title": "", "text": "Second."}])
     items = hn_brief.write(s, ["article", ""], ask=lambda p: reply)
     assert items[0] == {"title": "Big", "text": "3,741 points · 989 comments · example.com\nIt happened.",
-                        "url": "https://news.ycombinator.com/item?id=1"}
+                        "url": "https://news.ycombinator.com/item?id=1",
+                        "src": ["https://www.example.com/a"]}   # the article, for story_report.py
     assert items[1]["title"] == "Tell HN: a text post"
 
 

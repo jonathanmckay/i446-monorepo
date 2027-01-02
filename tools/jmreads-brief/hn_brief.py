@@ -125,7 +125,8 @@ def write(stories: list[dict], bodies: list[str], ask=_claude) -> list[dict]:
     for s, r in zip(stories, rows):
         text = tb._strip_urls(str(r.get("text") or ""))
         out.append({"title": tb._strip_urls(str(r.get("title") or "")) or s["headline"],
-                    "text": stats(s) + ("\n" + text if text else ""), "url": ITEM.format(s["id"])})
+                    "text": stats(s) + ("\n" + text if text else ""), "url": ITEM.format(s["id"]),
+                    "src": tb.sources(s)})   # the linked article, for story_report.py (2027-01-02)
     return out
 
 

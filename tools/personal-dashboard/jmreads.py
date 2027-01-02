@@ -897,6 +897,13 @@ __SHARED_STYLE__
 .thumb:hover { border-color: #888; }
 .thumb.on[data-v="1"] { background: #dff3e4; border-color: #2e9d55; }
 .thumb.on[data-v="-1"] { background: #fbe3e1; border-color: #d0453a; }
+.report-slot:empty { display: none; }
+.report-slot { margin: 2px 0 12px; }
+.story-bullets .report-slot { margin: 2px 0 6px; }
+.report { border-left: 3px solid #2e9d55; padding: 2px 0 2px 10px; }
+.report summary { font: 12px ui-monospace, monospace; color: #2e9d55; cursor: pointer; }
+.report-body { font-family: Georgia, serif; font-size: 14px; line-height: 1.55; margin-top: 6px; }
+.report-wait { font: 12px ui-monospace, monospace; color: #888; }
 .story-bullets { font-family: Georgia, serif; font-size: 14px; line-height: 1.55; margin: 8px 0 10px; padding-left: 18px; }
 .story-bullets li { margin-bottom: 6px; }
 .ev.story-row { padding: 10px 0; align-items: flex-start; }
@@ -1076,8 +1083,49 @@ let STORIES = {};
 // Techmeme brief picks its stories from them. A repeat click clears the vote.
 function thumbs(sid, it) {
   const b = (v, g) => `<button class="thumb${it.vote === v ? ' on' : ''}" data-v="${v}" title="${v > 0 ? 'More like this' : 'Less like this'}">${g}</button>`;
-  return `<div class="thumbs" data-sid="${esc(sid)}" data-key="${esc(it.key)}">${b(1, '👍')}${b(-1, '👎')}<span class="thumb-msg"></span></div>`;
+  return `<div class="thumbs" data-sid="${esc(sid)}" data-key="${esc(it.key)}">${b(1, '👍')}${b(-1, '👎')}<span class="thumb-msg"></span></div>` +
+    `<div class="report-slot" data-rsid="${esc(sid)}" data-rkey="${esc(it.key)}">${reportHtml(it)}</div>`;
 }
+// AI report on a thumbs-upped item (2027-01-02, JM: "what should I know /
+// learn based on this story?"). The server writes it in the background after
+// the vote; it rides in /api/reads as it.report = {status, text} and sits
+// under the thumbs, collapsed, wherever the item shows (card and Read dialog).
+function reportHtml(it) {
+  const r = it.report;
+  if (!r) return '';
+  if (r.status === 'done') return `<details class="report"><summary>What to know · AI report</summary><div class="report-body">${esc(r.text).replace(/\\n/g, '<br>')}</div></details>`;
+  if (r.status === 'pending') return '<span class="report-wait">Writing report…</span>';
+  return '';
+}
+function paintReport(sid, it) {
+  document.querySelectorAll('.report-slot').forEach(sl => {
+    if (sl.dataset.rsid !== sid || sl.dataset.rkey !== it.key) return;
+    const open = !!sl.querySelector('details[open]');
+    sl.innerHTML = reportHtml(it);
+    if (open && sl.querySelector('details')) sl.querySelector('details').open = true;
+  });
+}
+// One poll per item, every 4 s for up to 5 minutes (the writer takes about a
+// minute; several thumbs-ups queue behind each other). The state is written
+// to the item itself, so a Read dialog opened later renders it too.
+const REPORT_POLLS = {};
+function watchReport(sid, it, tries) {
+  const id = sid + '|' + it.key;
+  if (REPORT_POLLS[id]) return;
+  let left = tries || 75;
+  const stop = () => { clearInterval(REPORT_POLLS[id]); delete REPORT_POLLS[id]; };
+  REPORT_POLLS[id] = setInterval(() => {
+    if (--left < 0) { stop(); it.report = null; paintReport(sid, it); return; }
+    fetch(PREFIX + '/jmreads/report?story=' + encodeURIComponent(sid) + '&key=' + encodeURIComponent(it.key))
+      .then(r => r.ok ? r.json() : null).then(j => {
+        if (!j || j.status === 'pending') return;
+        stop();
+        it.report = j.status === 'done' ? j : null;
+        paintReport(sid, it);
+      }).catch(() => {});
+  }, REPORT_POLL_MS);
+}
+const REPORT_POLL_MS = 4000;
 function vote(btn) {
   const box = btn.closest('.thumbs'), s = STORIES[box.dataset.sid];
   const it = s && s.sections.flatMap(x => x.items).find(x => x.key === box.dataset.key);
@@ -1100,8 +1148,16 @@ function vote(btn) {
     body: JSON.stringify({story: box.dataset.sid, key: box.dataset.key, vote: next})})
     // Only the Techmeme brief reads votes the next morning; every other
     // source's thumbs wait for the weekly /1hcmc review (2026-12-11).
-    .then(r => { if (!r.ok) throw r; say(!next ? 'Cleared' : s.source !== 'Techmeme' ? 'Saved · for the weekly review'
-      : next > 0 ? 'Saved · more like this tomorrow' : 'Saved · less like this tomorrow', 'ok'); })
+    .then(r => { if (!r.ok) throw r; return r.json().catch(() => ({})); })
+    .then(j => {
+      // A thumbs-up starts the item's AI report; show it as soon as it lands.
+      // ("done": written earlier, e.g. from the phone; the first poll fetches it.)
+      if (next > 0 && j.report && !(it.report && it.report.status === 'done')) {
+        it.report = {status: 'pending', text: ''}; paintReport(box.dataset.sid, it); watchReport(box.dataset.sid, it);
+      }
+      const what = !next ? 'Cleared' : s.source !== 'Techmeme' ? 'Saved · for the weekly review'
+        : next > 0 ? 'Saved · more like this tomorrow' : 'Saved · less like this tomorrow';
+      say(what + (next > 0 && j.report === 'pending' ? ' · report on the way' : ''), 'ok'); })
     .catch(() => { it.vote = prev; paint(prev); say('Not saved (offline?) · try again', 'err'); });
 }
 // A feed card is about 100 words; the rest is behind Read (2026-12-17, JM:
@@ -1322,6 +1378,10 @@ cachedJSON('/api/reads').then(d => {   // offline-capable, mount-prefix aware (d
       </div>
     </div>`;
   }).join('') || '<div class="muted">No updates yet.</div>';
+  // Reports still being written when the page loaded: keep watching them.
+  Object.values(STORIES).forEach(s => s.sections.forEach(sec => sec.items.forEach(it => {
+    if (it.key && it.report && it.report.status === 'pending') watchReport(s.id, it);
+  })));
 
   // One delegated handler for all book actions — the buttons appear in the
   // feed AND the Currently Reading column.

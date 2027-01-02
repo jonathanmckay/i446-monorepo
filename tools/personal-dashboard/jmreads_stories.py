@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "jmreads-brief"))
 import votes as jm_votes  # noqa: E402  (thumbs ledger shared with vault-mobile, 2026-12-07)
 import feed_policy  # noqa: E402  (hidden sources + per-source daily cap, same rules as the phone, 2026-12-17)
+import story_report  # noqa: E402  (AI report on a thumbs-upped item, 2027-01-02)
 
 STORIES_DIR = Path.home() / ".local" / "state" / "jmreads" / "stories"
 FEED_DAYS = 7
@@ -33,12 +34,13 @@ def _url(u) -> str:
     return u if re.match(r"https?://", u, re.I) else ""
 
 
-def _story(path: Path, rec: dict, votes: dict | None = None) -> dict | None:
+def _story(path: Path, rec: dict, votes: dict | None = None, reports: dict | None = None) -> dict | None:
     # Per-item key + current thumb (2026-12-07), keyed exactly as the phone's.
     keys = {}
     for si, _, it in jm_votes.brief_items(rec):
         keys.setdefault(si, []).append(it["key"])
     votes = votes or {}
+    reports = reports or {}
     sections = []
     for si, sec in enumerate(rec.get("sections") or []):
         if not isinstance(sec, dict):
@@ -46,7 +48,9 @@ def _story(path: Path, rec: dict, votes: dict | None = None) -> dict | None:
         ks = keys.get(si, [])
         raw = [i for i in sec.get("items") or [] if isinstance(i, dict)]
         items = [{"title": str(i.get("title") or ""), "text": str(i.get("text") or ""), "url": _url(i.get("url")),
-                  "key": ks[n] if n < len(ks) else "", "vote": votes.get((path.stem, ks[n]), {}).get("vote", 0) if n < len(ks) else 0}
+                  "key": ks[n] if n < len(ks) else "", "vote": votes.get((path.stem, ks[n]), {}).get("vote", 0) if n < len(ks) else 0,
+                  # {status: pending|done|failed, text} once JM has thumbs-upped the item, else None
+                  "report": reports.get((path.stem, ks[n])) if n < len(ks) else None}
                  for n, i in enumerate(raw) if i.get("title") or i.get("text")]
         if items:
             sections.append({"name": str(sec.get("name") or ""), "sub": str(sec.get("sub") or ""),
@@ -74,15 +78,23 @@ def load_stories(days: int = FEED_DAYS, today: date | None = None,
         votes = jm_votes.latest()
     except Exception:
         votes = {}
+    try:
+        reports = story_report.load(stories_dir)
+    except Exception:
+        reports = {}
     for path in stories_dir.glob("*.json"):
         try:
             if path.stat().st_mtime < cutoff:
                 path.unlink()
                 continue
-            story = _story(path, json.loads(path.read_text(encoding="utf-8")), votes)
+            story = _story(path, json.loads(path.read_text(encoding="utf-8")), votes, reports)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
         if story and story["date"] >= floor:
             out.append(story)
-    out.sort(key=lambda s: (s["date"], s["id"]), reverse=True)
+    # Newest day first; within a day the Techmeme brief leads, as on the
+    # phone (vault-mobile /brief), then the rest by file name. Before
+    # 2027-01-02 this was by file name alone, which would have put the new
+    # verge-*.json above the morning brief.
+    out.sort(key=lambda s: (s["date"], s["source"] == "Techmeme", s["id"]), reverse=True)
     return [s for s in feed_policy.apply(out) if s["sections"]]

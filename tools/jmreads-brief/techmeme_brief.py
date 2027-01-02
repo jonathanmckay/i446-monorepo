@@ -285,6 +285,14 @@ def _strip_urls(s: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", URL_RE.sub("", s)).strip()
 
 
+def sources(cluster: dict, n: int = 3) -> list[str]:
+    """The cluster's readable article URLs, lead first. Stored on the item as
+    `src` (2027-01-02) for story_report.py, which reads the article when JM
+    thumbs-ups the card. Not `url`: the cards stay link-free, `src` is not in
+    the vote key, and neither reader passes it on."""
+    return [u for u in [cluster.get("url") or "", *(cluster.get("more") or [])] if _readable(u)][:n]
+
+
 def write_with_claude(clusters: list[dict], bodies: list[str]) -> list[dict] | None:
     blocks = []
     for i, (c, b) in enumerate(zip(clusters, bodies), 1):
@@ -301,11 +309,15 @@ def write_with_claude(clusters: list[dict], bodies: list[str]) -> list[dict] | N
         return None
     out = [{"title": _strip_urls(str(i.get("title") or "")), "text": _strip_urls(str(i.get("text") or "")), "url": ""}
            for i in items if isinstance(i, dict) and i.get("text")]
+    if len(out) == len(items) == len(clusters):   # only when the reply lines up story for story
+        for o, c in zip(out, clusters):
+            o["src"] = sources(c)
     return out or None
 
 
 def fallback_items(clusters: list[dict]) -> list[dict]:
-    return [{"title": _strip_urls(c["headline"]), "text": _strip_urls(c["excerpt"]), "url": ""} for c in clusters]
+    return [{"title": _strip_urls(c["headline"]), "text": _strip_urls(c["excerpt"]), "url": "", "src": sources(c)}
+            for c in clusters]
 
 
 def build_story(items: list[dict], day: date, written: bool) -> dict:

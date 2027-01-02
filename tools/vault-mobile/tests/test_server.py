@@ -668,3 +668,37 @@ def test_anki_skip_is_200_and_a_failed_anki_link_is_502(anki):
     replies["session"] = (False, {"error": "anki_link: not logged in; run `anki_link.py login`"})
     r = c.post("/brief/anki/session")
     assert r.status_code == 502 and "not logged in" in r.get_json()["error"]
+
+
+# --- AI report on a thumbs-upped item (2027-01-02); the writer is never started
+
+def test_brief_thumbs_up_asks_for_a_report_and_brief_serves_the_finished_text(vault, tmp_path, monkeypatch):
+    server, c, sid = _feedback_setup(vault, tmp_path)
+    asked = []
+    real = server.story_report.request
+    monkeypatch.setattr(server.story_report, "request",
+                        lambda s, k, **kw: (asked.append((s, k, kw["stories_dir"])), real(s, k, spawn=lambda *a: None, **kw))[1])
+    items = [i for sec in c.get("/brief").get_json()["stories"][0]["sections"] for i in sec["items"]]
+    keys = [i["key"] for i in items]
+    assert all("report" not in i for i in items)
+    assert c.post("/brief/feedback", json={"story": sid, "key": keys[1], "vote": -1}).get_json() == {"ok": True}
+    assert c.post("/brief/feedback", json={"story": sid, "key": keys[2], "vote": 0}).status_code == 200
+    assert asked == []                                               # only a thumbs-up asks
+    assert c.post("/brief/feedback", json={"story": sid, "key": keys[2], "vote": 1}).get_json() == {"ok": True}
+    assert asked == [(sid, keys[2], server.STORIES_DIR)]
+    items = [i for sec in c.get("/brief").get_json()["stories"][0]["sections"] for i in sec["items"]]
+    assert all("report" not in i for i in items)                     # pending: nothing to show yet
+    server.story_report.generate(sid, keys[2], stories_dir=server.STORIES_DIR, ask=lambda p: "Context: x.", article=lambda u: "")
+    items = [i for sec in c.get("/brief").get_json()["stories"][0]["sections"] for i in sec["items"]]
+    assert [i.get("report") for i in items] == [None, None, "Context: x."]
+    assert (tmp_path / "jmreads" / "reports").is_dir()               # beside the fixture stories, not JM's
+
+
+def test_brief_thumbs_up_is_saved_even_when_the_report_cannot_start(vault, tmp_path, monkeypatch):
+    server, c, sid = _feedback_setup(vault, tmp_path)
+    key = c.get("/brief").get_json()["stories"][0]["sections"][0]["items"][0]["key"]
+    def boom(*a, **k):
+        raise RuntimeError("writer exploded")
+    monkeypatch.setattr(server.story_report, "request", boom)
+    assert c.post("/brief/feedback", json={"story": sid, "key": key, "vote": 1}).get_json() == {"ok": True}
+    assert '"vote": 1' in server.feedback_file().read_text()
