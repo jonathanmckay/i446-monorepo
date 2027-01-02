@@ -11108,5 +11108,25 @@
     "unit": "B17",
     "tenant": null,
     "baseline": false
+  },
+  {
+    "known": "2027-01-02",
+    "effective": "2027-01-02",
+    "kind": "movein",
+    "unit_id": "503",
+    "prop": "ps91",
+    "unit": "918",
+    "tenant": null,
+    "baseline": false
+  },
+  {
+    "known": "2027-01-02",
+    "effective": "2027-01-01",
+    "kind": "moveout",
+    "unit_id": "799",
+    "prop": "v202",
+    "unit": "13",
+    "tenant": null,
+    "baseline": false
   }
 ]
