@@ -23,10 +23,14 @@ Endpoints (all but /healthz require `Authorization: Bearer <device token>`):
   GET  /brief[?days=N]     the jmreads daily briefs (Techmeme, The Economist)
                            of the last N days (default 3, max 14), newest first,
                            for the jmreads iPhone app (2026-12-07); each item
-                           carries a server-computed `key` and JM's `vote`
+                           carries a server-computed `key` and JM's `vote`,
+                           and `report` (the AI report's text) once one is
+                           written for it (2027-01-02)
   POST /brief/feedback     {story, key, vote: 1|-1|0}: thumbs on one brief
                            item, appended to the jmreads feedback ledger
-                           (last entry per story+key wins)
+                           (last entry per story+key wins); a 1 also starts
+                           the item's AI report in the background
+                           (tools/jmreads-brief/story_report.py)
   POST /brief/anki/session ten due Anki cards as plain text (front, back, the
                            interval each grade gives), after an AnkiWeb sync
   POST /brief/anki/answer  {id, grade: 1-4, ms}: grade one handed-out card;

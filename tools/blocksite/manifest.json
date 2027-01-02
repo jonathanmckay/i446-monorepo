@@ -1,9 +1,17 @@
 {
   "manifest_version": 3,
   "name": "blocksite (jm)",
-  "version": "1.1.0",
-  "description": "All-day redirect of techmeme, economist and theverge to jm-reads.",
+  "version": "1.2.0",
+  "description": "All-day redirect of techmeme, memeorandum, economist, theverge, engadget and io9 to jm-reads.",
   "permissions": ["declarativeNetRequest"],
-  "host_permissions": ["*://*.techmeme.com/*", "*://*.economist.com/*", "*://*.theverge.com/*"],
+  "host_permissions": [
+    "*://*.techmeme.com/*",
+    "*://*.economist.com/*",
+    "*://*.theverge.com/*",
+    "*://*.memeorandum.com/*",
+    "*://*.io9.com/*",
+    "*://*.engadget.com/*",
+    "*://*.gizmodo.com/*"
+  ],
   "background": { "service_worker": "background.js" }
 }

@@ -18,7 +18,11 @@ struct BriefStory: Decodable, Identifiable, Hashable {
     /// `key` is made by the server (a hash of title + text); the app only
     /// echoes it back. Optional so a payload cached before feedback decodes.
     /// `url` is an optional link out (licensed poem pages), https only, set by the server.
-    struct Item: Decodable, Hashable { let title: String; let text: String; let key: String?; let vote: Int?; let url: String? }
+    /// `report` is the AI report the server writes after a thumbs-up
+    /// (tools/jmreads-brief/story_report.py, 2027-01-02, JM: "what should I
+    /// know / learn based on this story?"); absent until it is written, so
+    /// it shows on the load after the vote.
+    struct Item: Decodable, Hashable { let title: String; let text: String; let key: String?; let vote: Int?; let url: String?; let report: String? }
     struct Section: Decodable, Hashable { let name: String; let sub: String; let rtl: Bool; let items: [Item] }
     let id: String
     let date: String
@@ -510,6 +514,17 @@ private struct CardView: View {
                     Text(p).font(bodyFont).lineSpacing(4).foregroundStyle(Theme.fg.opacity(0.92))
                 }
             }
+            // The AI report sits under the whole item, in the sheet only: the
+            // feed card keeps its length and gets a "report ↓" button instead.
+            if full, let report = card.item.report, !report.isEmpty {
+                Text("what to know · AI report").font(Theme.monoSmall).foregroundStyle(Theme.accent)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 10)
+                ForEach(Array(paragraphs(report).enumerated()), id: \.offset) { _, p in
+                    Text(p).font(bodyFont).lineSpacing(4).foregroundStyle(Theme.fg.opacity(0.92))
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -525,6 +540,10 @@ private struct CardView: View {
                         .transition(.opacity)
                 }
                 Spacer(minLength: 0)
+                if let r = card.item.report, !r.isEmpty {
+                    Button("report ↓") { showFull = true }
+                        .buttonStyle(.plain).font(Theme.monoSmall).foregroundStyle(Theme.accent)
+                }
                 if let s = card.item.url, let u = URL(string: s), u.scheme == "https" {
                     Link("open ↗", destination: u).font(Theme.monoSmall).foregroundStyle(Theme.accent)
                 }
